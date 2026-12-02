@@ -1,0 +1,740 @@
+import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
+
+const STORAGE_KEY = 'runner-strength-progress-v1';
+const SWITCH_SECONDS = 5;
+
+// ---------------------------------------------------------------------------
+// Exercise content
+// ---------------------------------------------------------------------------
+const exercises = {
+  A: [
+    { id: 'split-squat', img: 'split-squat', name: 'Split squat', kind: 'reps', category: 'single', cue: 'Stay tall and lower straight down. Keep the front foot planted.', tip: 'Let the front knee track in the same direction as your toes.', harder: ['Hold a light weight or a loaded backpack', 'Rear foot on a low step', 'Rear foot on a chair (Bulgarian split squat)'] },
+    { id: 'glute-bridge', img: 'glute-bridge', name: 'Single-leg glute bridge', kind: 'reps', category: 'single', cue: 'Lift your hips without arching your back. Keep your pelvis level.', tip: 'Press through the whole planted foot; keep the lifted leg relaxed and steady.', harder: ['Pause 2 seconds at the top', 'Shoulders on a sofa edge (single-leg hip thrust)', 'Hip thrust with a backpack on your hips'] },
+    { id: 'straight-calf', img: 'straight-calf', name: 'Straight-knee calf raise', kind: 'reps', category: 'calf', cue: 'Rise through the ball of your foot, then lower your heel slowly.', tip: 'Use a wall for balance and keep the working knee long, not locked.', harder: ['Heel off a step edge for a bigger range', 'Wear a loaded backpack', '3-second lowering with a pause at the bottom'] },
+    { id: 'side-leg-raise', img: 'side-leg-raise', name: 'Side-lying leg raise', kind: 'reps', category: 'hip', cue: 'Keep your top leg straight and your hips stacked as you lift.', tip: 'Keep the toes pointing forward; avoid rolling your top hip backward.', harder: ['Pause 2 seconds at the top', 'Add a light ankle weight or band', 'Side plank with a top-leg lift'] },
+    { id: 'pushup-a', img: 'pushup', name: 'Push-up', kind: 'reps', category: 'pushupA', cue: 'Hands on a wall or sturdy counter. Keep your body in one line as you lower and press away.', tip: 'Move to a lower surface only when every rep stays smooth and controlled.', harder: ['Lower surface, like a chair or step', 'Knees on the floor', 'Full floor push-ups'] },
+    { id: 'dead-bug', img: 'dead-bug', name: 'Dead bug', kind: 'reps', category: 'core', cue: 'Reach one arm and the opposite leg away, then return and switch sides.', tip: 'Keep your lower back gently against the floor as you extend.', harder: ['Slower: 3 seconds out, 3 seconds back', 'Hold a light weight in your hands', 'Straighter legs as you extend'] },
+    { id: 'front-plank', img: 'front-plank', name: 'Front plank', kind: 'hold', category: 'frontPlank', cue: 'Hold a straight line from head to heels, on hands or forearms.', tip: 'For an easier version, lower your knees while keeping your torso long.', harder: ['Lift one foot for a few seconds at a time', 'Shoulder taps from a high plank', 'Plank with alternating leg lifts'] },
+  ],
+  B: [
+    { id: 'reverse-lunge', img: 'reverse-lunge', name: 'Reverse lunge', kind: 'reps', category: 'single', cue: 'Step backward before lowering. Push through the front foot to return.', tip: 'Take a comfortable step back and stay balanced.', harder: ['Hold a weight or loaded backpack', 'Front foot on a low step (deficit lunge)', 'Add a knee drive at the top'] },
+    { id: 'hip-hinge', img: 'hip-hinge', name: 'Single-leg hip hinge', kind: 'reps', category: 'single', cue: 'Keep a soft standing knee, tip from the hips, and let your free leg reach back.', tip: 'Hold a wall for balance; keep your pelvis facing the floor.', harder: ['No wall support', 'Hold a weight in the opposite hand', '3-second lowering with a pause'] },
+    { id: 'bent-calf', img: 'bent-calf', name: 'Bent-knee calf raise', kind: 'reps', category: 'calf', cue: 'Keep your knees softly bent as you raise and lower your heels.', tip: 'Use a wall for balance and make the lowering phase controlled.', harder: ['Single-leg', 'Single-leg with the heel off a step', 'Single-leg with a loaded backpack'] },
+    { id: 'step-down', img: 'step-down', name: 'Step-down', kind: 'reps', category: 'step', cue: 'Stand on a low, stable step and slowly tap the free heel to the floor.', tip: 'Keep your standing knee lined up over your foot.', harder: ['Slower: 3-second lowering', 'Higher step', 'Hold a light weight'] },
+    { id: 'side-plank', img: 'side-plank', name: 'Side plank', kind: 'hold', category: 'sidePlank', sides: true, cue: 'Stack your shoulder over your elbow and lift your hips into a straight line.', tip: 'Bend your knees to make the hold easier while keeping hips lifted.', harder: ['Straight legs instead of bent', 'Top leg lifted', 'Add slow hip dips'] },
+    { id: 'bird-dog', img: 'bird-dog', name: 'Bird dog', kind: 'reps', category: 'core', cue: 'Reach the opposite arm and leg long while keeping your hips steady.', tip: 'Move slowly and avoid twisting your trunk.', harder: ['Pause 3 seconds at full reach', 'Elbow-to-knee crunch between reps', 'Hover your knees just off the floor'] },
+    { id: 'pushup-b', img: 'pushup', name: 'Push-up practice', kind: 'reps', category: 'pushupB', cue: 'Repeat push-ups using an easier version than in Session A.', tip: 'Choose a height that lets you keep a straight body.', harder: ['Lower surface, like a chair or step', 'Knees on the floor', 'Full floor push-ups'] },
+  ],
+};
+
+const sessionNames = { A: 'Leg strength and stability', B: 'Single-leg control and core' };
+
+const warmup = [
+  { id: 'march', name: 'March or jog in place', dose: '60 sec', seconds: 60 },
+  { id: 'swing-front', name: 'Leg swings, front to back', dose: '10 each leg' },
+  { id: 'swing-side', name: 'Leg swings, side to side', dose: '10 each leg' },
+  { id: 'hip-circles', name: 'Hip circles', dose: '8 each way' },
+  { id: 'squats', name: 'Slow bodyweight squats', dose: '10 reps' },
+  { id: 'calf', name: 'Quick calf raises', dose: '15 reps' },
+  { id: 'lunge', name: 'Lunge in place', dose: '5 each side' },
+];
+
+// ---------------------------------------------------------------------------
+// Ongoing plan: 4 foundation weeks, then repeating 4-week cycles
+// (3 build weeks + 1 easy week). Later cycles add harder variations.
+// ---------------------------------------------------------------------------
+function stage(week) {
+  if (week <= 4) return { label: 'Foundation', weekIn: week, of: 4, base: week, cycle: 0 };
+  const cycle = Math.floor((week - 5) / 4) + 1;
+  const weekIn = ((week - 5) % 4) + 1;
+  return { label: `Cycle ${cycle}`, weekIn, of: 4, base: 4 + weekIn, cycle };
+}
+
+function weekFocus(week) {
+  const { base, cycle } = stage(week);
+  if (base <= 2) return 'Find your rhythm';
+  if (base <= 4) return 'Add a set';
+  if (base === 8) return 'Easy week';
+  if (base === 7) return cycle > 1 ? 'Push the harder version' : 'Strong and steady';
+  return cycle > 1 ? 'Try the harder version' : 'Build control';
+}
+
+function mainSetCount(base) {
+  return base <= 2 || base === 8 ? 2 : 3;
+}
+
+function setCount(exercise, week) {
+  const { base } = stage(week);
+  if (exercise.category === 'pushupA') return mainSetCount(base);
+  if (exercise.category === 'pushupB') return base <= 2 ? 1 : 2;
+  return mainSetCount(base);
+}
+
+function holdSeconds(exercise, week) {
+  const { base, cycle } = stage(week);
+  const extra = Math.min(15, Math.max(0, cycle - 1) * 5);
+  const table = exercise.category === 'frontPlank' ? [15, 20, 20, 25, 25, 30, 35, 20] : [15, 20, 20, 20, 25, 30, 30, 20];
+  return table[base - 1] + (base === 8 ? 0 : extra);
+}
+
+function targetText(exercise, week) {
+  const { base } = stage(week);
+  if (exercise.kind === 'hold') return `${holdSeconds(exercise, week)} sec${exercise.sides ? ' each side' : ' hold'}`;
+  if (exercise.category === 'pushupA') {
+    return ['6-8 reps, high incline', '6-8 reps, high incline', '6-8 reps', '8-10 reps', '5-8 reps, harder version', '5-8 reps', '5-8 reps, leave 1-2 in reserve', '6 easy reps'][base - 1];
+  }
+  if (exercise.category === 'pushupB') return base <= 4 ? '6-8 easy reps' : base <= 7 ? '5-8 easy reps' : '6 easy reps';
+  if (exercise.category === 'calf') return ['10 each side', '10-12 each side', '12 each side', '12-15 each side', '12-15 each side', '12-15 each side', '12-15 each side', '10 each side'][base - 1];
+  if (exercise.category === 'core') return ['8 each side', '8-10 each side', '8 each side', '8-10 each side', '10 each side', '10 each side', '10 each side', '8 each side'][base - 1];
+  if (exercise.category === 'hip') return '10-15 each side';
+  if (exercise.category === 'step') return '8-10 each side';
+  return ['8 each side', '8-10 each side', '8 each side', '8-10 each side', '8-12 each side', '8-12 each side', '8-12 each side; leave 1-2 good reps', '8 comfortable reps each side'][base - 1];
+}
+
+function harderVersion(exercise, week) {
+  const { cycle, base } = stage(week);
+  if (cycle < 2 || base === 8 || !exercise.harder) return '';
+  return exercise.harder[Math.min(cycle - 2, exercise.harder.length - 1)];
+}
+
+function weekCue(week, exercise) {
+  const { base } = stage(week);
+  if (base === 8) return 'Easy week: lighter work, finish feeling fresh.';
+  const harder = harderVersion(exercise, week);
+  if (harder) return `This cycle: ${harder}. Go back to the easier version if your form slips.`;
+  if (base >= 5 && exercise.kind === 'reps' && !exercise.category.startsWith('pushup')) {
+    return base === 5 ? 'Lower for about 3 seconds on each rep.' : 'Try a harder version only if your form stays steady.';
+  }
+  if (exercise.category === 'pushupA' && base === 7) return 'Try a lower surface only if your body stays in one line.';
+  return '';
+}
+
+// ---------------------------------------------------------------------------
+// State and storage
+// ---------------------------------------------------------------------------
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; }
+}
+
+const saved = readSaved();
+const prefersReducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+const state = {
+  week: Math.max(1, Math.floor(Number(saved.week)) || 1),
+  selectedSession: saved.selectedSession === 'B' ? 'B' : 'A',
+  completed: saved.completed && typeof saved.completed === 'object' ? saved.completed : {},
+  warmups: saved.warmups && typeof saved.warmups === 'object' ? saved.warmups : {},
+  log: Array.isArray(saved.log) ? saved.log : [],
+  restSeconds: [30, 45, 60, 90, 120].includes(Number(saved.restSeconds)) ? Number(saved.restSeconds) : 60,
+  settings: { sound: true, vibrate: true, voice: false, ...(saved.settings || {}) },
+  view: 'home', // home | warmup | workout
+  activeSession: null,
+  exerciseIndex: 0,
+  timer: null,
+  restFinished: false,
+  motionPaused: prefersReducedMotion,
+  confirmReset: false,
+  warmTimer: null,
+};
+
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      week: state.week, selectedSession: state.selectedSession, completed: state.completed,
+      warmups: state.warmups, log: state.log, restSeconds: state.restSeconds, settings: state.settings,
+    }));
+  } catch { /* still usable without storage */ }
+}
+
+// ---------------------------------------------------------------------------
+// Sound, vibration, voice and keeping the screen awake
+// ---------------------------------------------------------------------------
+let audio = null;
+function unlockAudio() {
+  if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audio = new Ctx();
+    // A silent blip unlocks audio on iOS.
+    const o = audio.createOscillator(); const g = audio.createGain();
+    g.gain.value = 0; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.01);
+  } catch { audio = null; }
+}
+
+function beep(freq = 880, duration = 0.12, volume = 0.25) {
+  if (!state.settings.sound || !audio) return;
+  try {
+    const o = audio.createOscillator(); const g = audio.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    const t = audio.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(volume, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duration + 0.02);
+  } catch { /* ignore */ }
+}
+
+function buzz(pattern) {
+  if (state.settings.vibrate && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* ignore */ } }
+}
+
+function say(text) {
+  if (!state.settings.voice || !('speechSynthesis' in window)) return;
+  try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch { /* ignore */ }
+}
+
+function alertEnd(text) {
+  beep(660, 0.15); setTimeout(() => beep(880, 0.15), 180); setTimeout(() => beep(1175, 0.35), 360);
+  buzz([250, 100, 250]);
+  if (text) say(text);
+}
+
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener?.('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) {
+      await wakeLock.release(); wakeLock = null;
+    }
+  } catch { wakeLock = null; }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (state.view !== 'home') keepAwake(true);
+    tick();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Progress helpers
+// ---------------------------------------------------------------------------
+const exerciseList = (session = state.activeSession) => exercises[session] || [];
+const keyFor = (session, exercise, week = state.week) => `${week}-${session}-${exercise.id}`;
+
+function setMarks(session, exercise, week = state.week) {
+  const prior = state.completed[keyFor(session, exercise, week)];
+  return Array.from({ length: setCount(exercise, week) }, (_, i) => Boolean(prior?.[i]));
+}
+const exerciseFinished = (session, exercise, week = state.week) => setMarks(session, exercise, week).every(Boolean);
+const sessionDone = (session = state.activeSession, week = state.week) => exercises[session].every((e) => exerciseFinished(session, e, week));
+
+function sessionCounts(session, week = state.week) {
+  const complete = exercises[session].filter((e) => exerciseFinished(session, e, week)).length;
+  return { complete, total: exercises[session].length, done: complete === exercises[session].length };
+}
+
+function setTotals(session, week = state.week) {
+  return exercises[session].reduce((sum, e) => {
+    const m = setMarks(session, e, week);
+    return { done: sum.done + m.filter(Boolean).length, total: sum.total + m.length };
+  }, { done: 0, total: 0 });
+}
+
+function firstIncomplete(session, start = 0) {
+  const list = exercises[session];
+  for (let o = 0; o < list.length; o += 1) {
+    const i = (start + o) % list.length;
+    if (!exerciseFinished(session, list[i])) return i;
+  }
+  return 0;
+}
+
+function currentSetIndex(exercise) {
+  const marks = setMarks(state.activeSession, exercise);
+  const i = marks.findIndex((c) => !c);
+  return i === -1 ? marks.length - 1 : i;
+}
+
+const weekDone = (week = state.week) => sessionDone('A', week) && sessionDone('B', week);
+
+function logSession(session) {
+  if (state.log.some((e) => e.week === state.week && e.session === session)) return;
+  state.log.push({ date: new Date().toISOString(), week: state.week, session });
+}
+
+// ---------------------------------------------------------------------------
+// Timers
+// ---------------------------------------------------------------------------
+const formatClock = (total) => {
+  const s = Math.max(0, Math.floor(total));
+  return `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
+};
+
+function timerSeconds(timer, now = Date.now()) {
+  if (!timer) return 0;
+  if (timer.mode === 'set') return Math.floor((timer.paused ? timer.elapsed : now - timer.startedAt) / 1000);
+  if (timer.paused) return Math.max(0, timer.remaining);
+  return Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
+}
+
+function nextLabelAfter() {
+  const list = exerciseList();
+  const next = list[state.exerciseIndex];
+  const marks = setMarks(state.activeSession, next);
+  const n = marks.findIndex((c) => !c) + 1;
+  return `${next.name}${marks.length > 1 ? ` · set ${n}` : ''}`;
+}
+
+function startRest() {
+  state.restFinished = false;
+  const label = nextLabelAfter();
+  state.timer = { mode: 'rest', endsAt: Date.now() + state.restSeconds * 1000, duration: state.restSeconds, nextLabel: label, paused: false, lastBeep: null };
+}
+
+function completeSet(exercise, setIndex) {
+  const marks = setMarks(state.activeSession, exercise);
+  if (marks[setIndex]) return;
+  marks[setIndex] = true;
+  state.completed[keyFor(state.activeSession, exercise)] = marks;
+  state.timer = null;
+  state.restFinished = false;
+  if (sessionDone()) {
+    logSession(state.activeSession);
+    alertEnd('Session complete. Nice work.');
+  } else {
+    state.exerciseIndex = firstIncomplete(state.activeSession, state.exerciseIndex);
+    startRest();
+  }
+  persist();
+  render();
+}
+
+function toggleSet(exercise, setIndex) {
+  const marks = setMarks(state.activeSession, exercise);
+  if (marks[setIndex]) {
+    marks[setIndex] = false;
+    state.completed[keyFor(state.activeSession, exercise)] = marks;
+    state.timer = null; state.restFinished = false;
+    persist(); render();
+    return;
+  }
+  completeSet(exercise, setIndex);
+}
+
+function startHold(exercise) {
+  const seconds = holdSeconds(exercise, state.week);
+  state.timer = {
+    mode: 'hold', exerciseId: exercise.id, setIndex: currentSetIndex(exercise), duration: seconds,
+    sides: exercise.sides ? ['Left side', 'Right side'] : null, sideIndex: 0, switching: false,
+    endsAt: Date.now() + seconds * 1000, paused: false, lastBeep: null,
+  };
+  state.restFinished = false;
+  beep(990, 0.12);
+  say(exercise.sides ? 'Left side. Hold.' : 'Hold.');
+  render();
+}
+
+function startRepSet(exercise) {
+  state.timer = { mode: 'set', exerciseId: exercise.id, startedAt: Date.now(), elapsed: 0, paused: false };
+  state.restFinished = false;
+  render();
+}
+
+function pauseTimer() {
+  const t = state.timer;
+  if (!t || t.paused) return;
+  if (t.mode === 'set') t.elapsed = Date.now() - t.startedAt; else t.remaining = timerSeconds(t);
+  t.paused = true; render();
+}
+
+function resumeTimer() {
+  const t = state.timer;
+  if (!t?.paused) return;
+  if (t.mode === 'set') t.startedAt = Date.now() - t.elapsed; else t.endsAt = Date.now() + t.remaining * 1000;
+  t.paused = false; render();
+}
+
+function countdownBeeps(t, remaining) {
+  if (remaining <= 3 && remaining >= 1 && t.lastBeep !== remaining) {
+    t.lastBeep = remaining;
+    beep(660, 0.09, 0.18);
+  }
+}
+
+function tick() {
+  // Warm-up timer
+  const w = state.warmTimer;
+  if (w) {
+    const remaining = Math.max(0, Math.ceil((w.endsAt - Date.now()) / 1000));
+    const el = document.querySelector('[data-warm-clock]');
+    if (el) el.textContent = formatClock(remaining);
+    countdownBeeps(w, remaining);
+    if (remaining === 0) {
+      state.warmTimer = null;
+      setWarm(w.id, true);
+      alertEnd();
+      render();
+    }
+  }
+  const t = state.timer;
+  if (!t || t.paused) return;
+  const remaining = timerSeconds(t);
+  const display = document.querySelector('[data-clock="active"]');
+  if (display) display.textContent = formatClock(remaining);
+  if (t.mode === 'set') return;
+  countdownBeeps(t, remaining);
+  if (remaining > 0) return;
+
+  if (t.mode === 'rest') {
+    state.timer = null;
+    state.restFinished = true;
+    alertEnd(`Rest over. Next: ${t.nextLabel}.`);
+    render();
+  } else if (t.mode === 'hold') {
+    if (t.sides && t.switching) {
+      t.switching = false; t.sideIndex = 1; t.lastBeep = null;
+      t.endsAt = Date.now() + t.duration * 1000;
+      beep(990, 0.12); say('Right side. Hold.');
+      render();
+    } else if (t.sides && t.sideIndex === 0) {
+      t.switching = true; t.lastBeep = null;
+      t.endsAt = Date.now() + SWITCH_SECONDS * 1000;
+      alertEnd('Switch sides.');
+      render();
+    } else {
+      const exercise = exercises[state.activeSession]?.find((e) => e.id === t.exerciseId);
+      if (exercise) completeSet(exercise, t.setIndex);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Warm-up
+// ---------------------------------------------------------------------------
+const warmKey = () => `${state.week}-${state.activeSession}`;
+const warmMarks = () => state.warmups[warmKey()] || {};
+function setWarm(id, value) {
+  state.warmups[warmKey()] = { ...warmMarks(), [id]: value };
+  persist();
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+const brandMark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="15.5" cy="4.5" r="2.1" fill="#f0a05a"/><path d="m13.8 7.4-3.1 3.2-3.2.4m3.2-.4 3.8 2.2 2.5-1.5m-9.5-.3 1.8 4.1-3 4.1m8.2-6.4 1 4.2 4.2 2.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+const topbar = (back) => `<header class="topbar">
+  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> Home</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>`}
+  ${back ? `<span class="topbar-meta">Week ${state.week} · Session ${state.activeSession}</span>` : ''}
+</header>`;
+
+function formatDate(iso) {
+  try { return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); } catch { return ''; }
+}
+
+function renderHome() {
+  const st = stage(state.week);
+  const bars = Array.from({ length: st.of }, (_, i) => `<span class="${i + 1 < st.weekIn ? 'past' : ''} ${i + 1 === st.weekIn ? 'current' : ''}" aria-hidden="true"></span>`).join('');
+  const cards = ['A', 'B'].map((session) => {
+    const { complete, total, done } = sessionCounts(session);
+    const selected = state.selectedSession === session;
+    return `<button class="session-card ${selected ? 'selected' : ''}" type="button" data-action="select-session" data-session="${session}" aria-pressed="${selected}">
+      <span class="session-card-top"><span class="session-letter">Session ${session}</span><span class="selection-dot ${done ? 'done' : ''}" aria-hidden="true">✓</span></span>
+      <span class="session-name">${sessionNames[session]}</span>
+      <span class="session-progress"><span>${done ? 'Done this week' : `${complete} of ${total} exercises`}</span><span class="mini-progress" aria-hidden="true"><i style="width:${Math.round((complete / total) * 100)}%"></i></span></span>
+    </button>`;
+  }).join('');
+  const count = sessionCounts(state.selectedSession);
+  const buttonLabel = count.done ? `Review Session ${state.selectedSession}` : count.complete ? `Resume Session ${state.selectedSession}` : `Start Session ${state.selectedSession}`;
+
+  const advance = weekDone() ? `<div class="advance-panel"><div><strong>Week ${state.week} complete.</strong><br/>Both sessions are done. Ready for week ${state.week + 1}?</div><button class="primary-button" type="button" data-action="next-week">Start week ${state.week + 1} <span aria-hidden="true">→</span></button></div>` : '';
+
+  const history = state.log.slice(-8).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>Week ${e.week} · Session ${e.session}</span></li>`).join('');
+  const settings = state.settings;
+  const toggle = (key, label) => `<label class="toggle"><span>${label}</span><input type="checkbox" data-setting="${key}" ${settings[key] ? 'checked' : ''}/><i aria-hidden="true"></i></label>`;
+
+  return `<div class="app-shell">
+    ${topbar(false)}
+    <section class="page">
+      <h1>Build strength for your next run.</h1>
+      <p class="lede">Two short bodyweight sessions a week, about 25 minutes each. The plan keeps progressing as long as you keep going.</p>
+
+      <div class="week-panel" aria-label="Choose training week">
+        <button class="week-step" type="button" data-action="change-week" data-delta="-1" aria-label="Previous week" ${state.week === 1 ? 'disabled' : ''}>‹</button>
+        <div class="week-info">
+          <div class="week-label-row"><span class="week-name">Week ${state.week}</span><span class="week-focus">${st.label} · ${st.weekIn} of ${st.of}</span></div>
+          <div class="week-track">${bars}</div>
+          <div class="week-sub">${weekFocus(state.week)}</div>
+        </div>
+        <button class="week-step" type="button" data-action="change-week" data-delta="1" aria-label="Next week">›</button>
+      </div>
+
+      ${advance}
+
+      <h2 class="section-title">Choose a session</h2>
+      <div class="session-grid">${cards}</div>
+      <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
+      <div class="plan-note"><strong>How to schedule it</strong><br/>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week to let your legs absorb the work.</div>
+
+      <h2 class="section-title">Recent sessions</h2>
+      ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
+
+      <h2 class="section-title">Settings</h2>
+      <div class="settings">
+        ${toggle('sound', 'Beeps at the end of rest and holds')}
+        ${toggle('vibrate', 'Vibrate (Android)')}
+        ${toggle('voice', 'Spoken cues')}
+        <div class="reset-row">${state.confirmReset
+          ? '<span>Erase all progress and history?</span><button class="danger-button" type="button" data-action="reset-confirm">Erase</button><button class="quiet-button" type="button" data-action="reset-cancel">Cancel</button>'
+          : '<span>Start over from week 1</span><button class="quiet-button" type="button" data-action="reset">Reset progress</button>'}</div>
+      </div>
+      <p class="footer-note">Progress stays on this phone. To install, open the share menu and choose “Add to Home Screen”.</p>
+    </section>
+  </div>`;
+}
+
+function renderWarmup() {
+  const marks = warmMarks();
+  const done = warmup.filter((w) => marks[w.id]).length;
+  const rows = warmup.map((w) => {
+    const running = state.warmTimer?.id === w.id;
+    const right = running
+      ? `<span class="set-status running" data-warm-clock>${formatClock(Math.ceil((state.warmTimer.endsAt - Date.now()) / 1000))}</span>`
+      : `<span class="set-status">${w.dose}${w.seconds && !marks[w.id] ? ' · tap to time' : ''}</span>`;
+    return `<button class="set-row" type="button" data-action="warm-item" data-id="${w.id}" aria-pressed="${Boolean(marks[w.id])}">
+      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">${w.name}</span>${right}</button>`;
+  }).join('');
+  return `<div class="app-shell">
+    ${topbar(true)}
+    <section class="workout-page">
+      <div class="workout-eyebrow">Warm-up · about 5 minutes</div>
+      <h1 class="workout-title">Get loose first</h1>
+      <p class="lede">A quick warm-up gets your hips, knees and ankles ready. Tap each one as you finish it.</p>
+      <div class="set-list warm-list">${rows}</div>
+      <div class="start-row"><button class="primary-button full" type="button" data-action="begin-workout">${done === warmup.length ? 'Start the workout' : 'Start the workout'} <span aria-hidden="true">→</span></button></div>
+      <button class="text-button" type="button" data-action="begin-workout">Skip the warm-up</button>
+    </section>
+  </div>`;
+}
+
+function restPanel() {
+  if (state.restFinished) {
+    return `<div class="timer-panel ready" role="status"><div class="timer-label">Rest complete</div><div class="timer-digits">Go</div><p class="timer-next">Start your next set when you're ready.</p><div class="timer-controls"><button type="button" data-action="dismiss-rest">Continue</button></div></div>`;
+  }
+  const t = state.timer;
+  if (!t || !['rest', 'hold'].includes(t.mode)) return '';
+  const remain = formatClock(timerSeconds(t));
+  const pauseBtn = `<button type="button" data-action="${t.paused ? 'resume-timer' : 'pause-timer'}">${t.paused ? 'Resume' : 'Pause'}</button>`;
+  if (t.mode === 'hold') {
+    const label = t.switching ? 'Switch sides' : t.sides ? `${t.sides[t.sideIndex]} · hold` : 'Hold steady';
+    const note = t.switching ? 'Get set on your other side.' : t.sides && t.sideIndex === 0 ? 'Right side comes next.' : 'The set is ticked off when the hold ends.';
+    return `<div class="timer-panel hold ${t.switching ? 'switching' : ''}" role="timer"><div class="timer-label">${label}</div><div class="timer-digits" data-clock="active">${remain}</div><p class="timer-next">${note}</p><div class="timer-controls">${pauseBtn}<button type="button" data-action="cancel-timer">Cancel</button></div></div>`;
+  }
+  return `<div class="timer-panel" role="timer"><div class="timer-label">Rest</div><div class="timer-digits" data-clock="active">${remain}</div><p class="timer-next">Next: ${t.nextLabel}</p><div class="timer-controls">${pauseBtn}<button type="button" data-action="skip-rest">Skip rest</button></div></div>`;
+}
+
+function renderComplete(session) {
+  const other = session === 'A' ? 'B' : 'A';
+  const both = weekDone();
+  return `<div class="app-shell">
+    ${topbar(true)}
+    <section class="completion-panel"><div class="completion-mark" aria-hidden="true">✓</div>
+      <h2>Session ${session} complete.</h2>
+      <p>${both ? `That's week ${state.week} done. Take an easy day, then start week ${state.week + 1}.` : `Next up: Session ${other} after an easy day or a rest day.`}</p>
+      <div class="completion-actions">
+        ${both ? `<button class="primary-button" type="button" data-action="next-week">Go to week ${state.week + 1}</button>` : ''}
+        <button class="${both ? 'quiet-button' : 'primary-button'}" type="button" data-action="exit-session">Back to home</button>
+      </div>
+    </section>
+  </div>`;
+}
+
+function renderWorkout() {
+  const session = state.activeSession;
+  if (sessionDone(session)) return renderComplete(session);
+  const list = exerciseList(session);
+  const exercise = list[state.exerciseIndex];
+  const marks = setMarks(session, exercise);
+  const setIndex = currentSetIndex(exercise);
+  const target = targetText(exercise, state.week);
+  const cue = weekCue(state.week, exercise);
+  const totals = setTotals(session);
+  const t = state.timer;
+
+  const setRows = marks.map((complete, i) => {
+    const current = i === setIndex && !complete;
+    return `<button class="set-row ${current ? 'current' : ''}" type="button" data-action="toggle-set" data-set="${i}" aria-pressed="${complete}" aria-label="${complete ? 'Uncheck' : 'Complete'} set ${i + 1}">
+      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? 'Done' : current ? target : 'Up next'}</span>
+    </button>`;
+  }).join('');
+
+  const repRunning = t?.mode === 'set' && t.exerciseId === exercise.id;
+  const holdRunning = t?.mode === 'hold' && t.exerciseId === exercise.id;
+  let setAction = '';
+  if (!holdRunning && !(t?.mode === 'rest' || state.restFinished)) {
+    if (exercise.kind === 'hold') {
+      setAction = `<button class="primary-button full set-action" type="button" data-action="start-hold">Start ${holdSeconds(exercise, state.week)} sec hold${exercise.sides ? ' (left side first)' : ''}</button>`;
+    } else if (repRunning) {
+      setAction = `<div class="active-clock"><span class="active-clock-label">Set ${setIndex + 1}</span><span class="clock-digits" data-clock="active">${formatClock(timerSeconds(t))}</span></div>
+        <button class="primary-button full set-action" type="button" data-action="finish-set">Done with set ${setIndex + 1} ✓</button>`;
+    } else {
+      setAction = `<button class="primary-button full set-action" type="button" data-action="start-set">Start set ${setIndex + 1}</button>`;
+    }
+  }
+
+  const dots = list.map((e, i) => `<button type="button" class="ex-dot ${i === state.exerciseIndex ? 'current' : ''} ${exerciseFinished(session, e) ? 'done' : ''}" data-action="go-exercise" data-index="${i}" aria-label="${e.name}"></button>`).join('');
+
+  return `<div class="app-shell">
+    ${topbar(true)}
+    <section class="workout-page">
+      <div class="progress-rail" aria-label="${totals.done} of ${totals.total} sets complete"><span style="width:${Math.round((totals.done / totals.total) * 100)}%"></span></div>
+      <div class="ex-dots">${dots}</div>
+      <div class="workout-grid">
+        <div class="diagram-column">
+          <div class="demo ${state.motionPaused ? 'paused' : ''}" id="demo">
+            ${hasFigure(exercise.id) ? figureSvg(exercise.id) : ''}
+            <button class="demo-toggle" type="button" data-action="toggle-motion" aria-label="${state.motionPaused ? 'Play animation' : 'Pause animation'}">${state.motionPaused ? '▶' : '❚❚'}</button>
+          </div>
+          <div class="pose-pair">
+            <figure><img src="./img/${exercise.img}-start.webp" alt="${exercise.name} start position" loading="lazy" width="480" height="360"/><figcaption>Start</figcaption></figure>
+            <figure><img src="./img/${exercise.img}-finish.webp" alt="${exercise.name} ${exercise.kind === 'hold' ? 'hold position' : 'working position'}" loading="lazy" width="480" height="360"/><figcaption>${exercise.kind === 'hold' ? 'Hold' : 'Move'}</figcaption></figure>
+          </div>
+        </div>
+        <div class="exercise-copy">
+          <div class="exercise-count">Exercise ${state.exerciseIndex + 1} of ${list.length}</div>
+          <h2 class="exercise-title">${exercise.name}</h2>
+          <div class="exercise-dose">${target} · ${marks.length} set${marks.length === 1 ? '' : 's'}</div>
+          <p class="exercise-cue">${exercise.cue}</p>
+          <p class="form-tip">${cue || exercise.tip}</p>
+          ${restPanel()}
+          ${setAction}
+          <div class="sets-heading"><h3>Sets</h3><span>Tap to tick off or undo</span></div>
+          <div class="set-list">${setRows}</div>
+          <label class="rest-choice"><span>Rest between sets</span><select data-action="set-rest">
+            ${[30, 45, 60, 90, 120].map((s) => `<option value="${s}" ${state.restSeconds === s ? 'selected' : ''}>${s} seconds</option>`).join('')}
+          </select></label>
+          <div class="exercise-nav"><button class="quiet-button" type="button" data-action="previous-exercise" ${state.exerciseIndex === 0 ? 'disabled' : ''}>‹ Previous</button><button class="quiet-button" type="button" data-action="next-exercise" ${state.exerciseIndex === list.length - 1 ? 'disabled' : ''}>Next ›</button></div>
+        </div>
+      </div>
+    </section>
+  </div>`;
+}
+
+function render() {
+  const app = document.getElementById('app');
+  const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : renderHome();
+  app.innerHTML = html;
+  document.title = state.view === 'home' ? 'Runner Strength' : `Session ${state.activeSession} · Runner Strength`;
+  drawDemo(performance.now());
+}
+
+// ---------------------------------------------------------------------------
+// Demo animation loop
+// ---------------------------------------------------------------------------
+let animStart = performance.now();
+let pausedAt = 0;
+function drawDemo(now) {
+  const svg = document.querySelector('#demo svg');
+  if (!svg) return;
+  const exercise = exerciseList()[state.exerciseIndex];
+  if (!exercise) return;
+  const seconds = state.motionPaused ? pausedAt : (now - animStart) / 1000;
+  drawFigure(svg, exercise.id, phase(exercise.id, seconds));
+}
+function frame(now) {
+  if (!state.motionPaused && state.view === 'workout') drawDemo(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+function startSession() {
+  state.activeSession = state.selectedSession;
+  state.exerciseIndex = firstIncomplete(state.activeSession);
+  state.timer = null; state.restFinished = false;
+  const anySets = setTotals(state.activeSession).done > 0;
+  state.view = anySets || sessionDone(state.activeSession) ? 'workout' : 'warmup';
+  animStart = performance.now();
+  keepAwake(true);
+  window.scrollTo(0, 0);
+  render();
+}
+
+function exitSession() {
+  state.view = 'home'; state.activeSession = null; state.timer = null; state.restFinished = false; state.warmTimer = null;
+  keepAwake(false);
+  persist(); window.scrollTo(0, 0); render();
+}
+
+function goToExercise(index) {
+  state.exerciseIndex = Math.max(0, Math.min(exerciseList().length - 1, index));
+  if (state.timer?.mode !== 'rest') state.timer = null;
+  state.restFinished = false;
+  animStart = performance.now(); pausedAt = 0;
+  render();
+}
+
+const actions = {
+  'select-session': (b) => { state.selectedSession = b.dataset.session; persist(); render(); },
+  'change-week': (b) => { state.week = Math.max(1, state.week + Number(b.dataset.delta)); state.confirmReset = false; persist(); render(); },
+  'next-week': () => {
+    state.week += 1;
+    state.selectedSession = 'A';
+    if (state.view !== 'home') exitSession(); else { persist(); render(); }
+    window.scrollTo(0, 0);
+  },
+  'start-session': startSession,
+  'exit-session': exitSession,
+  'begin-workout': () => { state.view = 'workout'; state.warmTimer = null; animStart = performance.now(); window.scrollTo(0, 0); render(); },
+  'warm-item': (b) => {
+    const item = warmup.find((w) => w.id === b.dataset.id);
+    const marks = warmMarks();
+    if (state.warmTimer?.id === item.id) { state.warmTimer = null; setWarm(item.id, true); }
+    else if (item.seconds && !marks[item.id]) state.warmTimer = { id: item.id, endsAt: Date.now() + item.seconds * 1000, lastBeep: null };
+    else setWarm(item.id, !marks[item.id]);
+    render();
+  },
+  'toggle-set': (b) => toggleSet(exerciseList()[state.exerciseIndex], Number(b.dataset.set)),
+  'start-set': () => startRepSet(exerciseList()[state.exerciseIndex]),
+  'finish-set': () => { const e = exerciseList()[state.exerciseIndex]; completeSet(e, currentSetIndex(e)); },
+  'start-hold': () => startHold(exerciseList()[state.exerciseIndex]),
+  'pause-timer': pauseTimer,
+  'resume-timer': resumeTimer,
+  'cancel-timer': () => { state.timer = null; state.restFinished = false; render(); },
+  'skip-rest': () => { state.timer = null; state.restFinished = false; render(); },
+  'dismiss-rest': () => { state.restFinished = false; render(); },
+  'toggle-motion': () => {
+    if (state.motionPaused) { animStart = performance.now() - pausedAt * 1000; state.motionPaused = false; }
+    else { pausedAt = (performance.now() - animStart) / 1000; state.motionPaused = true; }
+    render();
+  },
+  'go-exercise': (b) => goToExercise(Number(b.dataset.index)),
+  'previous-exercise': () => goToExercise(state.exerciseIndex - 1),
+  'next-exercise': () => goToExercise(state.exerciseIndex + 1),
+  reset: () => { state.confirmReset = true; render(); },
+  'reset-cancel': () => { state.confirmReset = false; render(); },
+  'reset-confirm': () => {
+    Object.assign(state, { week: 1, selectedSession: 'A', completed: {}, warmups: {}, log: [], confirmReset: false });
+    persist(); render();
+  },
+};
+
+document.getElementById('app').addEventListener('click', (event) => {
+  unlockAudio();
+  const button = event.target.closest('[data-action]');
+  if (!button || button.tagName === 'SELECT') return;
+  actions[button.dataset.action]?.(button);
+});
+
+document.getElementById('app').addEventListener('change', (event) => {
+  if (event.target.matches('[data-action="set-rest"]')) {
+    state.restSeconds = Number(event.target.value);
+    persist();
+  } else if (event.target.matches('[data-setting]')) {
+    state.settings[event.target.dataset.setting] = event.target.checked;
+    persist();
+    if (event.target.dataset.setting === 'sound' && event.target.checked) { unlockAudio(); beep(); }
+    if (event.target.dataset.setting === 'voice' && event.target.checked) say('Spoken cues on.');
+  }
+});
+
+render();
+setInterval(tick, 250);
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
