@@ -1,0 +1,157 @@
+// Browser check of the planner at iPhone size, with the Intervals proxy
+// served by the real Worker code against a fake Intervals calendar.
+// Run: python3 -m http.server 8123 (in repo root), then node tests/e2e.mjs
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import worker from '../worker/src/index.js';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+const BASE = process.env.BASE_URL || 'http://localhost:8123/';
+const PROXY = 'https://proxy.test';
+const env = { INTERVALS_API_KEY: 'k-secret-123', APP_PASSCODE: 'passcode-for-tests-1', ALLOWED_ORIGINS: new URL(BASE).origin };
+
+// Fake Intervals behind the Worker.
+const events = new Map(); let next = 500; let failNext = false; const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(url); const method = init.method || 'GET'; const p = u.pathname.replace('/api/v1/athlete/0', '');
+  const ok = (d) => new Response(JSON.stringify(d), { status: 200 });
+  if (failNext) { failNext = false; return new Response('busy', { status: 503 }); }
+  const body = init.body ? JSON.parse(init.body) : null;
+  if (p === '' ) return ok({ id: 'i1', name: 'Test Athlete' });
+  if (p === '/events/bulk') return ok(body.map((e) => { const f = [...events.values()].find((x) => x.external_id === e.external_id); if (f) return Object.assign(f, e); const ev = { ...e, id: next++ }; events.set(ev.id, ev); return ev; }));
+  if (p === '/events' && method === 'GET') return ok([...events.values()]);
+  const m = p.match(/^\/events\/(\d+)$/);
+  if (m) { const e = events.get(Number(m[1])); if (!e) return new Response('', { status: 404 }); if (method === 'PUT') Object.assign(e, body); if (method === 'DELETE') events.delete(e.id); return ok(e); }
+  if (p === '/events/bulk-delete') { for (const { external_id } of body) for (const [id, e] of events) if (e.external_id === external_id) events.delete(id); return ok({}); }
+  return realFetch(url, init);
+};
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Australia/Sydney' });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.route(`${PROXY}/**`, async (route) => {
+  const req = route.request();
+  const res = await worker.fetch(new Request(req.url(), { method: req.method(), headers: req.headers(), body: req.method() === 'POST' ? req.postData() : undefined }), env);
+  route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+});
+
+const sheet = (sel) => page.locator(`.sheet ${sel}`);
+await page.goto(BASE);
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await page.waitForSelector('.day-card');
+
+// 1. Single-date availability override
+const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date()));
+const day = page.locator(`.day-card[data-drop-date="${today}"]`);
+await day.locator('.avail-chip').click();
+await sheet('[data-avail-available]').setChecked(true, { force: true });
+await sheet('[data-avail-minutes]').fill('20');
+await sheet('[data-action="pl-avail-save"]').click();
+assert.match(await day.locator('.avail-chip').innerText(), /20 min · this week/);
+await page.click('[data-action="pl-week"][data-delta="7"]');
+const nextWeekSame = page.locator('.day-card').nth((await page.evaluate((d) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7, today)));
+assert.doesNotMatch(await nextWeekSame.locator('.avail-chip').innerText(), /this week/);
+await page.click('[data-action="pl-week"][data-delta="0"]');
+
+// 2. Add the Garmin test run and a strength session; refresh persists both
+await day.locator('.add-button').click();
+await sheet('[data-kind="custom"]').click();
+await page.selectOption('[data-builder="template"]', 'garmin-test');
+assert.match(await page.locator('.preview-totals').innerText(), /10 min/);
+await page.click('[data-action="pl-builder-save"]');
+await day.locator('.add-button').click();
+await sheet('[data-letter="A"]').click();
+await page.reload(); await page.waitForSelector('.plan-card');
+assert.equal(await day.locator('.plan-card').count(), 2);
+
+// 3. Connect the proxy and send one workout
+await page.click('[data-view="intervals"]');
+await page.fill('[data-int="endpoint"]', PROXY);
+await page.fill('[data-int="passcode"]', env.APP_PASSCODE);
+await page.click('[data-action="pl-test-conn"]');
+await page.waitForSelector('.conn.ok >> text=Connected');
+const stored = await page.evaluate(() => JSON.stringify(localStorage));
+assert.ok(!stored.includes(env.INTERVALS_API_KEY), 'API key is never in browser storage');
+await page.click('[data-view="week"]');
+await day.locator('.plan-card.run').click();
+await sheet('[data-action="pl-send-one"]').click();
+await page.waitForSelector('.plan-card.run .sync-sent');
+assert.match(await page.locator('.sheet').innerText(), /Sent to Intervals[\s\S]*confirm before the run/);
+await sheet('.sheet-close').click();
+assert.equal(events.size, 1);
+const [ev] = [...events.values()];
+assert.equal(ev.target, 'PACE'); assert.match(ev.description, /- Rest 1m intensity=rest/);
+assert.equal(ev.start_date_local, `${today}T00:00:00`);
+
+// 4. Move to tomorrow → "Update needed" → send week → still one event, new date
+await day.locator('.plan-card.run').click();
+await sheet('[data-kind="move"]').click();
+const tomorrow = await page.evaluate((d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }, today);
+await page.locator(`.sheet [data-action="pl-move-to"][data-date="${tomorrow}"]`).first().click();
+await page.goto(BASE); await page.waitForSelector('.plan-card');
+const weekStartNow = await page.evaluate(() => 0);
+void weekStartNow;
+if (!(await page.locator(`.day-card[data-drop-date="${tomorrow}"]`).count())) await page.click('[data-action="pl-week"][data-delta="7"]');
+const tmr = page.locator(`.day-card[data-drop-date="${tomorrow}"]`);
+await tmr.locator('.sync-update').waitFor();
+// failed upload keeps the plan
+failNext = true;
+await page.click('[data-action="pl-send-week"]');
+await sheet('[data-action="pl-send-week-confirm"]').click();
+await tmr.locator('.sync-failed').waitFor();
+assert.equal(await tmr.locator('.plan-card.run').count(), 1);
+await page.click('[data-action="pl-send-week"]');
+await sheet('[data-action="pl-send-week-confirm"]').click();
+await tmr.locator('.sync-sent').waitFor();
+// click send again: nothing new created
+assert.equal(events.size, 1);
+assert.equal([...events.values()][0].start_date_local, `${tomorrow}T00:00:00`);
+
+// 5. Duplicate → separate event; remove → only that one deleted
+await tmr.locator('.plan-card.run').click();
+await sheet('[data-kind="duplicate"]').click();
+await page.locator(`.sheet [data-action="pl-duplicate-to"][data-date="${tomorrow}"]`).first().click();
+const copy = tmr.locator('.plan-card.run').nth(1);
+await copy.click(); await sheet('[data-action="pl-send-one"]').click();
+await tmr.locator('.plan-card.run .sync-sent').nth(1).waitFor();
+await sheet('.sheet-close').click();
+assert.equal(events.size, 2);
+await tmr.locator('.plan-card.run').nth(1).click();
+await sheet('[data-action="pl-remove"]').click();
+await sheet('[data-action="pl-remove"]').click();
+await page.waitForSelector('.notice >> text=Removed from your plan and from Intervals');
+assert.equal(events.size, 1);
+
+// 6. Strength from the calendar uses the existing flow and logs completion
+if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
+await page.evaluate(() => {
+  const key = 'runner-strength-progress-v1';
+  const s = JSON.parse(localStorage.getItem(key) || '{}');
+  const ids = ['split-squat', 'glute-bridge', 'straight-calf', 'side-leg-raise', 'pushup-a', 'dead-bug', 'front-plank'];
+  s.week = 1; s.completed = Object.fromEntries(ids.map((id) => [`1-A-${id}`, id === 'front-plank' ? [true, false] : [true, true]]));
+  localStorage.setItem(key, JSON.stringify(s));
+});
+await page.reload(); await page.waitForSelector('.plan-card');
+await day.locator('.plan-card.strength').click();
+await sheet('[data-action="pl-start-strength"]').click();
+await page.waitForSelector('.exercise-title >> text=Front plank');
+await page.click('[data-action="toggle-set"][data-set="1"]');
+await page.waitForSelector('.completion-panel');
+await page.click('.completion-panel [data-action="exit-session"]');
+await day.locator('.plan-card.strength.completed').waitFor();
+const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
+assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
+// Strength tab still works
+await page.click('[data-view="strength"]');
+await page.waitForSelector('.session-card');
+assert.match(await page.locator('.history').innerText(), /Week 1 · Session A/);
+
+await page.click('[data-view="week"]');
+await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
+assert.deepEqual(errors, []);
+console.log('e2e: all checks passed');
+await browser.close();

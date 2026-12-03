@@ -1,0 +1,255 @@
+// Runner Strength → Intervals.icu proxy (Cloudflare Worker).
+//
+// Holds the Intervals.icu API key as a secret so it never reaches the browser,
+// Git or logs. The app calls this Worker with a separate passcode.
+//
+// Secrets (set with `wrangler secret put`):
+//   INTERVALS_API_KEY   your personal Intervals.icu API key
+//   APP_PASSCODE        a long random passcode you also paste into the app
+// Vars (wrangler.toml):
+//   ALLOWED_ORIGINS     comma-separated origins allowed to call the Worker
+//
+// The Worker only ever:
+//   GET  /test           checks the key (GET /api/v1/athlete/0) and returns id + name
+//   POST /events         creates/updates planned runs (category WORKOUT, type Run)
+//                        whose external_id starts with "strengths:run:": PUT by stored id
+//                        (after an ownership + conflict check), otherwise
+//                        reconcile by external_id, then events/bulk?upsert=true
+//   POST /events/delete  deletes only "strengths:run:" events: by id after checking its
+//                        external_id, or by external_id via events/bulk-delete
+// It never lists or clears the calendar and never touches other events.
+
+const API = 'https://intervals.icu/api/v1/athlete/0';
+const PREFIX = 'strengths:run:';
+const MAX_EVENTS = 21;
+const ALLOWED_TARGETS = ['PACE', 'HR', 'AUTO'];
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+  if (allowed.includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  return { headers, originAllowed: !origin || allowed.includes(origin) };
+}
+
+const json = (data, status, cors) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors } });
+
+function timingSafeEqual(a, b) {
+  const x = new TextEncoder().encode(a); const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) diff |= (x[i] || 0) ^ (y[i] || 0);
+  return diff === 0;
+}
+
+function authorised(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  return Boolean(env.APP_PASSCODE) && env.APP_PASSCODE.length >= 16 && token.length > 0 && timingSafeEqual(token, env.APP_PASSCODE);
+}
+
+const intervalsAuth = (env) => `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`;
+
+async function intervals(env, path, init = {}) {
+  return fetch(`${API}${path}`, {
+    ...init,
+    headers: { Authorization: intervalsAuth(env), Accept: 'application/json', 'User-Agent': 'runner-strength-proxy/1.0', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+  });
+}
+
+// Short, safe error text from Intervals (never echoes request headers).
+async function upstreamError(res) {
+  let text = '';
+  try { text = (await res.text()).slice(0, 200); } catch { /* ignore */ }
+  let detail = text;
+  try { const j = JSON.parse(text); detail = j.error || j.message || text; } catch { /* plain text */ }
+  if (res.status === 401 || res.status === 403) return 'Intervals.icu rejected the API key. Check INTERVALS_API_KEY on the proxy.';
+  if (res.status === 429) return 'Intervals.icu rate limit reached. Try again in a few minutes.';
+  return `Intervals.icu returned ${res.status}${detail ? `: ${String(detail).replace(/\s+/g, ' ').slice(0, 160)}` : ''}`;
+}
+
+const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+function validExternalId(id) {
+  if (!isStr(id, 80) || !id.startsWith(PREFIX) || !/^[A-Za-z0-9:_-]+$/.test(id)) throw new Error(`external_id must start with ${PREFIX}`);
+  return id;
+}
+function validEventId(id) {
+  const n = Number(id);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error('Event id is not valid');
+  return n;
+}
+
+const norm = (v) => String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trim();
+// Did someone change this event in Intervals since the app last sent it?
+function remoteChanged(remote, expect) {
+  if (!expect) return false;
+  return ['name', 'description'].some((k) => k in expect && norm(remote[k]) !== norm(expect[k]))
+    || ('start_date_local' in expect && String(remote.start_date_local || '').slice(0, 10) !== String(expect.start_date_local).slice(0, 10));
+}
+const remoteSummary = (r) => ({ name: r.name, start_date_local: r.start_date_local, description: r.description });
+
+// Upsert planned runs. Events with a stored Intervals id are checked (owned by
+// this app, not edited elsewhere) and updated by id. Events without an id are
+// first reconciled by external_id against the calendar for their dates, so an
+// earlier request that timed out never leads to a second copy. The remainder
+// go through events/bulk?upsert=true, which also matches on external_id.
+async function upsertEvents(env, items) {
+  const results = [];
+  const fresh = [];
+  for (const it of items) {
+    const ext = it.event.external_id;
+    if (!it.id) { fresh.push(it); continue; }
+    const got = await intervals(env, `/events/${it.id}`);
+    if (got.status === 404) { fresh.push(it); continue; }
+    if (!got.ok) { results.push({ external_id: ext, status: 'error', error: await upstreamError(got) }); continue; }
+    const remote = await got.json();
+    if (remote.external_id !== ext) { results.push({ external_id: ext, status: 'error', error: 'That Intervals event was not created for this session, so it was left alone.' }); continue; }
+    if (!it.force && remoteChanged(remote, it.expect)) { results.push({ external_id: ext, status: 'conflict', id: remote.id, remote: remoteSummary(remote) }); continue; }
+    const put = await intervals(env, `/events/${it.id}`, { method: 'PUT', body: JSON.stringify(it.event) });
+    if (!put.ok) { results.push({ external_id: ext, status: 'error', error: await upstreamError(put) }); continue; }
+    const saved = await put.json().catch(() => ({}));
+    results.push({ external_id: ext, status: 'sent', id: saved.id ?? it.id });
+  }
+
+  if (fresh.length) {
+    // Reconcile: look for events with these external_ids on the dates being sent.
+    const dates = fresh.map((it) => it.event.start_date_local.slice(0, 10)).sort();
+    const list = await intervals(env, `/events?oldest=${dates[0]}&newest=${dates[dates.length - 1]}`);
+    const existing = new Map();
+    if (list.ok) {
+      const all = await list.json().catch(() => []);
+      for (const e of Array.isArray(all) ? all : []) if (typeof e.external_id === 'string' && e.external_id.startsWith(PREFIX)) existing.set(e.external_id, e);
+    }
+    const bulk = [];
+    for (const it of fresh) {
+      const match = existing.get(it.event.external_id);
+      if (!match) { bulk.push(it); continue; }
+      const put = await intervals(env, `/events/${match.id}`, { method: 'PUT', body: JSON.stringify(it.event) });
+      if (put.ok) results.push({ external_id: it.event.external_id, status: 'sent', id: match.id, reconciled: true });
+      else results.push({ external_id: it.event.external_id, status: 'error', error: await upstreamError(put) });
+    }
+    if (bulk.length) {
+      const res = await intervals(env, '/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(bulk.map((it) => it.event)) });
+      if (!res.ok) {
+        const error = await upstreamError(res);
+        bulk.forEach((it) => results.push({ external_id: it.event.external_id, status: 'error', error }));
+      } else {
+        const created = await res.json().catch(() => []);
+        const byExt = new Map((Array.isArray(created) ? created : []).map((e) => [e.external_id, e]));
+        bulk.forEach((it, k) => {
+          const e = byExt.get(it.event.external_id) || (Array.isArray(created) && created.length === bulk.length ? created[k] : null);
+          // A success without a returned id is "uncertain": the next send reconciles by external_id.
+          results.push({ external_id: it.event.external_id, status: 'sent', id: e?.id ?? null, uncertain: !e?.id });
+        });
+      }
+    }
+  }
+  return results;
+}
+
+// Delete only this app's events: by stored id after checking its external_id,
+// otherwise by external_id through bulk-delete.
+async function deleteEvents(env, items) {
+  const results = [];
+  const byExternal = [];
+  for (const it of items) {
+    if (!it.id) { byExternal.push(it); continue; }
+    const got = await intervals(env, `/events/${it.id}`);
+    if (got.status === 404) { results.push({ external_id: it.external_id, status: 'deleted', alreadyGone: true }); continue; }
+    if (!got.ok) { results.push({ external_id: it.external_id, status: 'error', error: await upstreamError(got) }); continue; }
+    const remote = await got.json();
+    if (remote.external_id !== it.external_id) { byExternal.push(it); continue; }
+    const del = await intervals(env, `/events/${it.id}`, { method: 'DELETE' });
+    if (del.ok || del.status === 404) results.push({ external_id: it.external_id, status: 'deleted' });
+    else results.push({ external_id: it.external_id, status: 'error', error: await upstreamError(del) });
+  }
+  if (byExternal.length) {
+    const res = await intervals(env, '/events/bulk-delete', { method: 'PUT', body: JSON.stringify(byExternal.map((it) => ({ external_id: it.external_id }))) });
+    if (res.ok) byExternal.forEach((it) => results.push({ external_id: it.external_id, status: 'deleted' }));
+    else { const error = await upstreamError(res); byExternal.forEach((it) => results.push({ external_id: it.external_id, status: 'error', error })); }
+  }
+  return results;
+}
+
+// Rebuild each event from an allow-list of fields so nothing else can be sent.
+export function sanitiseEvent(e) {
+  if (!e || typeof e !== 'object') throw new Error('Event must be an object');
+  if (e.category !== 'WORKOUT') throw new Error('Only WORKOUT events are allowed');
+  if (e.type !== 'Run') throw new Error('Only Run workouts are allowed');
+  validExternalId(e.external_id);
+  if (!isStr(e.name, 120)) throw new Error('name is required');
+  if (!isStr(e.start_date_local, 19) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(e.start_date_local)) throw new Error('start_date_local must be YYYY-MM-DDTHH:MM:SS');
+  if (!isStr(e.description, 8000)) throw new Error('description is required');
+  const out = { category: 'WORKOUT', type: 'Run', name: e.name, start_date_local: e.start_date_local, description: e.description, external_id: e.external_id };
+  if (e.target !== undefined) {
+    if (!ALLOWED_TARGETS.includes(e.target)) throw new Error('target not allowed');
+    out.target = e.target;
+  }
+  if (e.moving_time !== undefined) {
+    const t = Number(e.moving_time);
+    if (!Number.isInteger(t) || t < 0 || t > 86400) throw new Error('moving_time not valid');
+    out.moving_time = t;
+  }
+  return out;
+}
+
+async function handle(request, env) {
+  const { headers: cors, originAllowed } = corsHeaders(request, env);
+  if (request.method === 'OPTIONS') return new Response(null, { status: originAllowed ? 204 : 403, headers: cors });
+  if (!originAllowed) return json({ error: 'Origin not allowed' }, 403, cors);
+
+  const url = new URL(request.url);
+  if (url.pathname === '/health') return json({ ok: true }, 200, cors);
+  if (!env.INTERVALS_API_KEY) return json({ error: 'Proxy is missing INTERVALS_API_KEY' }, 500, cors);
+  if (!authorised(request, env)) return json({ error: 'Unauthorised' }, 401, cors);
+
+  if (url.pathname === '/test' && request.method === 'GET') {
+    const res = await intervals(env, '');
+    if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
+    const a = await res.json();
+    return json({ ok: true, athlete: { id: a.id, name: a.name || a.firstname || '' } }, 200, cors);
+  }
+
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'Body must be JSON' }, 400, cors); }
+
+  if (url.pathname === '/events' && request.method === 'POST') {
+    const list = Array.isArray(body?.items) ? body.items : null;
+    if (!list || !list.length || list.length > MAX_EVENTS) return json({ error: `Send 1-${MAX_EVENTS} events` }, 400, cors);
+    let items;
+    try {
+      items = list.map((it) => ({
+        event: sanitiseEvent(it?.event),
+        id: it?.id == null ? null : validEventId(it.id),
+        expect: it?.expect && typeof it.expect === 'object' ? it.expect : null,
+        force: it?.force === true,
+      }));
+    } catch (err) { return json({ error: err.message }, 400, cors); }
+    if (new Set(items.map((i) => i.event.external_id)).size !== items.length) return json({ error: 'Duplicate external_id in request' }, 400, cors);
+    return json({ ok: true, results: await upsertEvents(env, items) }, 200, cors);
+  }
+
+  if (url.pathname === '/events/delete' && request.method === 'POST') {
+    const list = Array.isArray(body?.items) ? body.items : null;
+    if (!list || !list.length || list.length > 50) return json({ error: 'Send 1-50 items' }, 400, cors);
+    let items;
+    try { items = list.map((it) => ({ external_id: validExternalId(it?.external_id), id: it?.id == null ? null : validEventId(it.id) })); } catch (err) { return json({ error: err.message }, 400, cors); }
+    return json({ ok: true, results: await deleteEvents(env, items) }, 200, cors);
+  }
+
+  return json({ error: 'Not found' }, 404, cors);
+}
+
+export default {
+  async fetch(request, env) {
+    try { return await handle(request, env); } catch {
+      // Deliberately no details: never log or return the key or headers.
+      return json({ error: 'Proxy error' }, 500, corsHeaders(request, env).headers);
+    }
+  },
+};

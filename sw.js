@@ -1,11 +1,16 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v5';
+const CACHE = 'runner-strength-v6';
 const FILES = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./figure.js",
+  "./planner/ui.js",
+  "./planner/model.js",
+  "./planner/runs.js",
+  "./planner/dates.js",
+  "./planner/intervals.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icons/apple-touch-icon.png",

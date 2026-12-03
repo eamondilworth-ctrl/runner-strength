@@ -18,6 +18,31 @@ It opens full screen like a normal app and works offline after the first load.
 - **Cycles (week 5 onward, repeating):** three build weeks then one easy week. From cycle 2 each exercise suggests a harder variation, and holds get longer.
 - When both sessions for a week are done, the app offers to move you to the next week.
 
+## Weekly planner (This week)
+
+The app opens on a Monday–Sunday plan for running and strength (Sydney time).
+
+- Set your usual weekly availability; change a single date without touching other weeks.
+- Add runs from templates (easy, recovery, long, intervals, tempo, strides, custom) or favourites,
+  and Strength A/B from the existing program. Several sessions per day, optional start times.
+- Run builder: warmup, repeats, work and rest by time or distance, pace ranges or no target,
+  Rest vs Recovery step types, notes, “fit to N minutes”. Totals include every rep and rest.
+- Move (tap a day), duplicate, shorten, swap, pin, skip, complete with actual time, distance,
+  effort and how it felt. Planned and completed totals are kept apart.
+- “Suggest this week”: simple, explained rules; you choose what to accept.
+- Send runs to Intervals.icu (and on to Garmin) through a small private proxy. See
+  [`worker/README.md`](worker/README.md) for the one-time setup.
+
+Strength sessions started from the calendar use the normal workout flow; finishing one
+marks the calendar entry done. The strength log is never edited by the planner.
+
+## Tests
+
+```sh
+npm test                                     # unit + proxy tests (Node 20+)
+python3 -m http.server 8123 & node tests/e2e.mjs   # browser check at iPhone size (needs Playwright)
+```
+
 ## Features
 
 - Animated demo of every exercise, plus start and finish illustrations.
