@@ -250,6 +250,7 @@ export function createPlanner(ctx) {
       </div>
 
       </section>
+      ${doneToast()}
       ${renderSheet()}
     </div>`;
   }
@@ -879,10 +880,11 @@ export function createPlanner(ctx) {
       <section class="page overview-page">
         ${noticeHtml()}
         <h1 class="small-h1">Overview</h1>
-        <p class="hint">Tap a day to open it. Hold a session to drag it to another day, or swipe it left to delete.</p>
+        <p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
         ${weeks}
         <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>
       </section>
+      ${doneToast()}
       ${ui.undo ? `<div class="undo-toast" role="status"><span>Deleted ${esc(ui.undo.label)} · ${esc(formatDay(ui.undo.session.date, { weekday: 'short', day: 'numeric' }))}</span><button type="button" data-action="pl-undo-delete">Undo</button></div>` : ''}
       ${renderSheet()}
     </div>`;
@@ -1015,6 +1017,17 @@ export function createPlanner(ctx) {
   }
 
   // Make a swipe delete final: remove it from Intervals if it was there.
+  // Swipe right on a workout marks it done, with a few seconds to undo.
+  function markDone(id) {
+    const s = planner.sessions[id];
+    if (!s || s.status === 'completed') return;
+    clearTimeout(ui.doneUndo?.timer);
+    ui.doneUndo = { id, status: s.status, result: clone(s.result), label: sessionTitle(s), timer: setTimeout(() => { ui.doneUndo = null; ctx.render(); }, 5000) };
+    setStatus(planner, id, 'completed');
+    commit();
+  }
+  const doneToast = () => (ui.doneUndo ? `<div class="undo-toast done-toast" role="status"><span>✓ ${esc(ui.doneUndo.label)} marked done</span><button type="button" data-action="pl-undo-done">Undo</button></div>` : '');
+
   function finishUndo() {
     const u = ui.undo; if (!u) return;
     clearTimeout(u.timer); ui.undo = null;
@@ -1115,6 +1128,13 @@ export function createPlanner(ctx) {
       const added = planner.pendingDeletes.slice(before);
       // Intervals is only touched once Undo has had its chance.
       ui.undo = { session: copy, pending: added, label: sessionTitle(copy), timer: setTimeout(() => { finishUndo(); ctx.render(); }, 5000) };
+      commit();
+    },
+    'pl-undo-done': () => {
+      const u = ui.doneUndo; if (!u) return;
+      clearTimeout(u.timer); ui.doneUndo = null;
+      const s = planner.sessions[u.id];
+      if (s) { s.status = u.status; s.result = u.result; }
       commit();
     },
     'pl-undo-delete': () => {
@@ -1684,15 +1704,21 @@ export function createPlanner(ctx) {
       const t = e.touches[0];
       if (!press.ghost) {
         const dx = t.clientX - press.x; const dy = t.clientY - press.y;
-        // A sideways swipe on an Overview pill slides it to show Delete.
-        if (!press.swipe && press.el.matches('.glance-chip') && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        // Sideways swipes: left on an Overview pill shows Delete; right on a
+        // pill or a Home card marks it done.
+        if (!press.swipe && press.el.matches('.glance-chip, .workout-card') && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) {
           clearTimeout(press.timer); press.swipe = true;
         }
         if (press.swipe) {
           e.preventDefault();
           press.dxSwipe = dx;
           const open = ui.swipeOpen === press.id;
-          press.el.style.transform = `translateX(${Math.max(-90, Math.min(open ? 90 : 0, dx))}px)`;
+          const canDone = planner.sessions[press.id]?.status !== 'completed';
+          const min = press.el.matches('.glance-chip') ? -90 : 0;
+          const max = open ? 90 : canDone ? 110 : 0;
+          const x = Math.max(min, Math.min(max, dx));
+          press.el.style.transform = `translateX(${x}px)`;
+          press.el.classList.toggle('swipe-done-hint', !open && canDone && x > 60);
           return;
         }
         // Moved before the hold finished: it's a scroll, not a drag.
@@ -1709,9 +1735,12 @@ export function createPlanner(ctx) {
       if (!press) return;
       if (press.swipe) {
         e.preventDefault();
-        const { id, dxSwipe = 0 } = press; press.el.style.transform = '';
+        const { id, dxSwipe = 0 } = press; press.el.style.transform = ''; press.el.classList.remove('swipe-done-hint');
+        const wasOpen = ui.swipeOpen === id;
+        const isChip = press.el.matches('.glance-chip');
         clear();
-        ui.swipeOpen = dxSwipe < -45 ? id : dxSwipe > 30 ? null : ui.swipeOpen;
+        if (!wasOpen && dxSwipe > 60) { ui.swipeOpen = null; markDone(id); return; }
+        if (isChip) ui.swipeOpen = dxSwipe < -45 ? id : dxSwipe > 30 ? null : ui.swipeOpen;
         ctx.render();
         return;
       }

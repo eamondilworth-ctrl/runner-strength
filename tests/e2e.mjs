@@ -444,6 +444,32 @@ assert.equal(await page.locator('.sheet .act-box').count(), 0);
 assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).ignoredActivities.includes('i777')));
 await sheet('.sheet-close').click();
 
+// 18. Swipe right marks a workout done, with Undo (Overview pill and Home card)
+await page.click('nav.tabs [data-view="overview"]');
+const plannedChip = page.locator('.ov-week .glance-chip.planned').first();
+await plannedChip.scrollIntoViewIfNeeded();
+const doneId = await plannedChip.getAttribute('data-drag-id');
+const swipeRight = async (loc) => {
+  const bx = await loc.boundingBox();
+  const sx = bx.x + 12; const sy = bx.y + bx.height / 2;
+  await touch('touchStart', sx, sy);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', sx + i * 18, sy + 1);
+  await touch('touchEnd', sx + 90, sy + 1);
+};
+await swipeRight(plannedChip);
+await page.waitForSelector('.done-toast');
+const status = (id) => page.evaluate((i) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[i]?.status, id);
+assert.equal(await status(doneId), 'completed');
+assert.equal(await page.locator('.sheet').count(), 0, 'swipe does not open the session');
+await page.click('[data-action="pl-undo-done"]');
+assert.equal(await status(doneId), 'planned');
+await page.click('nav.tabs [data-view="week"]');
+await page.click(`.strip-day[data-date="${await page.evaluate((i) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[i].date, doneId)}"]`);
+await swipeRight(page.locator(`.workout-card[data-drag-id="${doneId}"]`));
+await page.waitForSelector('.done-toast');
+assert.equal(await status(doneId), 'completed');
+await page.click('[data-action="pl-undo-done"]');
+
 // 17. Strength rest timer: full screen, +15 s, next exercise, skip
 await page.click('nav.tabs [data-view="strength"]');
 await page.click('[data-action="select-session"][data-session="B"]');

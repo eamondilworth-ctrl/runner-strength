@@ -857,3 +857,7 @@ html, body { overscroll-behavior: none; }
 .next-card strong { font-size: 18px; }
 .next-card span:last-child { font-size: 14px; color: var(--muted); }
 .rest-inner .primary-button.full { width: 100%; }
+
+/* Swipe right to mark done */
+.glance-chip.swipe-done-hint, .workout-card.swipe-done-hint { box-shadow: 0 0 0 3px var(--green); }
+.done-toast span { font-weight: 600; }
