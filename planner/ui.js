@@ -488,7 +488,7 @@ export function createPlanner(ctx) {
     if (ui.menu) return sheetWrap(sessionTitle(s), `<div class="sheet-menu" role="menu">${menu}</div>`, false, menuButton);
     return sheetWrap(sessionTitle(s), `${act ? `${result}<h3 class="sheet-sub">Planned</h3>${details}` : `${details}${result}`}
       ${primary}
-      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton);
+      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton, isRun ? `themed ${kindCls(s)}` : '');
   }
 
   // The run as recorded by the watch, pulled from Intervals.icu.
@@ -559,7 +559,9 @@ export function createPlanner(ctx) {
       const map = L.map(el, { zoomControl: false, scrollWheelZoom: false, attributionControl: true });
       map.attributionControl.setPrefix(false);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
-      const line = L.polyline(latlngs, { color: '#225d4a', weight: 4, opacity: 0.9 }).addTo(map);
+      // Route in the run type's colour, as on the workout cards.
+      const kind = getComputedStyle(el).getPropertyValue('--k').trim() || '#225d4a';
+      const line = L.polyline(latlngs, { color: kind, weight: 5, opacity: 0.95 }).addTo(map);
       L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#1d2b24', fillOpacity: 1 }).addTo(map).bindTooltip('Finish');
       L.circleMarker(latlngs[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#2e9e6a', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
       map.fitBounds(line.getBounds(), { padding: [18, 18] });

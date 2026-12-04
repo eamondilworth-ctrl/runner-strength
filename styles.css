@@ -934,3 +934,13 @@ html, body { overscroll-behavior: none; }
 .run-map .leaflet-control-attribution { font-size: 10px; }
 .act-box .trace-charts { margin-top: 0; }
 .act-map { margin-top: 12px; }
+
+/* Completed run in the run type's colours (as on the workout cards) */
+.themed .act-box { background: color-mix(in srgb, var(--k) 13%, var(--card)); }
+.themed .act-tabs button.on { background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.themed .act-head strong { color: color-mix(in srgb, var(--k) 70%, var(--ink)); }
+.themed .act-link { color: color-mix(in srgb, var(--k) 65%, var(--ink)); }
+.themed .act-laps td { border-top-color: color-mix(in srgb, var(--k) 25%, var(--line)); }
+.themed .trace-chart.pace .line { stroke: var(--k); }
+.themed .trace-chart .scrub { stroke: color-mix(in srgb, var(--k) 60%, var(--ink)); }
+.themed .trace-map .route { stroke: var(--k); }
