@@ -883,3 +883,21 @@ html, body { overscroll-behavior: none; }
 .cal-legend .dot { display: inline-block; }
 .cal-totals { text-align: center; font-size: 13px; font-weight: 700; color: var(--ink); padding-top: 8px; border-top: 1px solid var(--soft); }
 .cal-hint { margin-top: 10px; }
+
+/* Route map and pace / heart-rate charts on a completed run */
+.trace { margin-top: 14px; }
+.trace-map { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--card); }
+.trace-map .route { fill: none; stroke: var(--green); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.trace-map .start { fill: var(--green); stroke: var(--card); stroke-width: 2; }
+.trace-map .end { fill: var(--ink); stroke: var(--card); stroke-width: 2; }
+.trace-charts { margin-top: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.trace-readout { margin: 0 0 6px; min-height: 18px; font-size: 13px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.trace-chart { margin: 0 0 6px; padding: 8px 8px 2px; border-radius: 14px; background: var(--card); }
+.trace-chart figcaption { font-size: 12px; font-weight: 700; color: var(--muted); }
+.trace-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.trace-chart text { font-size: 10px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.trace-chart .grid { stroke: var(--soft); stroke-width: 1; }
+.trace-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trace-chart.pace .line { stroke: var(--green); }
+.trace-chart.hr .line { stroke: var(--danger); }
+.trace-chart .scrub { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }

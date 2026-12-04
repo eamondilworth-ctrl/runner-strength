@@ -15,7 +15,8 @@ import {
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
-import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps } from './intervals.js';
+import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
+import { traceHtml, pointAt, readout } from './trace.js';
 import { matchActivities, slimLaps, LOOKBACK_DAYS } from './activities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +36,7 @@ export function createPlanner(ctx) {
     view: 'week',         // week | builder | suggest | availability | runs | intervals
     selectedDate: todayInSydney(),
     lapsLoading: new Set(),
+    streams: new Map(),    // activity id → points | 'loading' | 'none' (kept in memory only, not synced)
     pulling: false, lastPull: 0,
   };
 
@@ -458,6 +460,7 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const act = s.status === 'completed' && s.result?.activity;
     if (act && !act.laps && !ui.lapsLoading.has(s.id)) loadLaps(s.id);
+    if (act && !ui.streams.has(act.id)) loadStreams(act.id);
     const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
@@ -496,7 +499,7 @@ export function createPlanner(ctx) {
     const laps = act.laps || [];
     const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
-    return `<div class="act-box">
+    return `<div class="act-box" data-act="${esc(act.id)}">
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
       <div class="act-grid">
         ${stat('Distance', act.km != null ? `${act.km} km` : '')}
@@ -508,12 +511,52 @@ export function createPlanner(ctx) {
         ${stat('Cadence', act.cadence ? `${act.cadence} spm` : '')}
         ${stat('Load', act.load ? String(act.load) : '')}
       </div>
+      ${traceBlock(act)}
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
         : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}
       <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
     </div>`;
+  }
+
+  function traceBlock(act) {
+    const st = ui.streams.get(act.id);
+    if (st === 'loading') return '<p class="sheet-note">Loading map and charts…</p>';
+    return Array.isArray(st) ? traceHtml(st) : '';
+  }
+
+  async function loadStreams(activityId) {
+    if (!configured()) return;
+    ui.streams.set(activityId, 'loading');
+    try {
+      const res = await fetchStreams(planner.intervals.endpoint, activityId);
+      ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : 'none');
+    } catch { ui.streams.set(activityId, 'none'); } // optional; an older proxy without /streams just shows no map
+    ctx.render();
+  }
+
+  // Scrub along the pace / HR charts: one line across both, with a readout above.
+  function attachTrace(root) {
+    root.querySelectorAll('.trace-charts').forEach((box) => {
+      const actId = box.closest('.act-box')?.dataset.act;
+      const points = ui.streams.get(actId);
+      if (!Array.isArray(points)) return;
+      const x0 = Number(box.dataset.x0); const x1 = Number(box.dataset.x1); const w = Number(box.dataset.w);
+      const out = box.querySelector('.trace-readout');
+      const move = (e) => {
+        const svg = e.target.closest?.('svg');
+        if (!svg) return;
+        const r = svg.getBoundingClientRect();
+        const vx = ((e.clientX - r.left) / r.width) * w;
+        const frac = (vx - x0) / (x1 - x0);
+        const cx = Math.min(x1, Math.max(x0, vx));
+        box.querySelectorAll('.scrub').forEach((l) => { l.setAttribute('x1', cx); l.setAttribute('x2', cx); l.setAttribute('visibility', 'visible'); });
+        out.textContent = readout(pointAt(points, frac));
+      };
+      box.addEventListener('pointerdown', move);
+      box.addEventListener('pointermove', move);
+    });
   }
 
   async function loadLaps(id) {
@@ -1688,6 +1731,7 @@ export function createPlanner(ctx) {
     actions['pl-move-to']({ dataset: { id, date } });
   }
   function attachDrag(root) {
+    attachTrace(root);
     if (window.matchMedia?.('(pointer: fine)')?.matches) {
       root.querySelectorAll('[data-drag-id]').forEach((el) => {
         el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', el.dataset.dragId); e.dataTransfer.effectAllowed = 'move'; });

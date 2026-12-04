@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { sanitiseEvent } from '../worker/src/index.js';
+import worker, { sanitiseEvent, slimStreams } from '../worker/src/index.js';
 
 const KEY = 'secret-intervals-key-123';
 const env = { INTERVALS_API_KEY: KEY, APP_PASSCODE: 'pass-pass-pass-pass-1', ALLOWED_ORIGINS: 'https://eamondilworth-ctrl.github.io' };
@@ -163,6 +163,13 @@ test('activities: read-only, runs only, trimmed, date range checked', async () =
     if (u.pathname === '/api/v1/activity/i1/intervals') {
       return new Response(JSON.stringify({ icu_intervals: [{ type: 'WORK', distance: 1000, moving_time: 300, average_heartrate: 150, start_index: 0 }], icu_groups: [] }), { status: 200 });
     }
+    if (u.pathname === '/api/v1/activity/i1/streams.json') {
+      return new Response(JSON.stringify([
+        { type: 'latlng', data: [-33.9, -33.91], data2: [151.2, 151.21] },
+        { type: 'distance', data: [0, 1000] }, { type: 'time', data: [0, 300] },
+        { type: 'heartrate', data: [140, 150] }, { type: 'velocity_smooth', data: [3.3, 3.4] },
+      ]), { status: 200 });
+    }
     return new Response('?', { status: 400 });
   };
   const res = await call('/activities?oldest=2026-11-20&newest=2026-12-04');
@@ -177,8 +184,27 @@ test('activities: read-only, runs only, trimmed, date range checked', async () =
   const laps = await (await call('/activities/i1/laps')).json();
   assert.deepEqual(laps.laps[0], { type: 'WORK', label: null, distance: 1000, moving_time: 300, elapsed_time: null, average_speed: null, average_heartrate: 150, max_heartrate: null });
 
+  const st = await (await call('/activities/i1/streams')).json();
+  assert.deepEqual(st.points[1], { km: 1, t: 300, hr: 150, v: 3.4, lat: -33.91, lng: 151.21 });
+  assert.ok(calls.some((c) => c.path.startsWith('/api/v1/activity/i1/streams.json?types=')));
+
   assert.equal((await call('/activities?oldest=2026-01-01&newest=2026-12-04')).status, 400, 'range too long');
   assert.equal((await call('/activities?oldest=bad&newest=2026-12-04')).status, 400);
   assert.ok((await call('/activities/..%2Fevents/laps')).status >= 400, 'odd ids are refused');
   assert.equal((await call('/activities?oldest=2026-11-20&newest=2026-12-04', null, { pass: 'nope' })).status, 401);
+});
+
+test('slimStreams thins long runs and drops bad GPS', () => {
+  const n = 3600;
+  const pts = slimStreams([
+    { type: 'distance', data: Array.from({ length: n }, (_, i) => i * 3) },
+    { type: 'time', data: Array.from({ length: n }, (_, i) => i) },
+    { type: 'heartrate', data: Array.from({ length: n }, () => 150) },
+    { type: 'latlng', data: Array.from({ length: n }, () => [0, 0]) },
+  ]);
+  assert.equal(pts.length, 200);
+  assert.equal(pts[199].km, 10.797);
+  assert.equal(pts[0].hr, 150);
+  assert.equal(pts[0].lat, null, 'a 0,0 fix is not a real position');
+  assert.deepEqual(slimStreams(null), []);
 });
