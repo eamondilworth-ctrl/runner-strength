@@ -614,8 +614,7 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .toggle.plain { padding: 10px 2px; border-bottom: 0; }
 .themed .toggle input:checked + i { background: var(--k); }
 
-/* Top menu: Home / Runs / Strength, Settings as a cog */
-.tabs { grid-template-columns: repeat(3, 1fr); }
+/* Settings as a cog in the top bar */
 .cog-button { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--card); color: var(--muted); cursor: pointer; box-shadow: 0 2px 8px rgba(20, 30, 40, .06); }
 .cog-button svg { width: 22px; height: 22px; }
 .cog-button.active { background: var(--ink); color: var(--paper); }
@@ -665,3 +664,33 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .imp-main small { color: var(--muted); font-size: 12.5px; }
 .imp-problem { color: var(--danger); font-size: 12.5px; }
 .imp-note { color: var(--orange-ink); font-size: 12.5px; }
+
+/* Bottom tab bar: Home / Overview / Runs / Strength */
+.tabs { position: fixed; z-index: 15; left: 0; right: 0; bottom: 0; top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.tab { display: grid; justify-items: center; gap: 2px; min-height: 50px; padding: 4px 2px; border-radius: 12px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.tab svg { width: 24px; height: 24px; }
+.tab.active { background: transparent; color: var(--strip-ink, var(--ink)); }
+.tab.active svg { stroke-width: 2.3; }
+.app-shell:has(> .tabs) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* Home: week overview on top, then the week strip */
+.home-overview .overview { margin-top: 12px; }
+.home-overview + .week-head { margin: 14px 0 0; border-radius: 22px; }
+.glance-link { display: block; margin: 18px auto 0; }
+
+/* Overview tab */
+.overview-page .hint { margin-top: -4px; }
+.ov-week { margin-top: 18px; }
+.ov-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; margin: 0 4px 8px; }
+.ov-head h2 { margin: 0; font-size: 18px; }
+.ov-head span { color: var(--muted); font-size: 12.5px; }
+.glance li.today { background: var(--sage); }
+.glance li.past .glance-day { color: var(--muted); }
+.overview-page .quiet-button.full { margin-top: 18px; }
+
+/* Long-press drag */
+[data-drag-id] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.drag-ghost { position: fixed; z-index: 40; margin: 0; pointer-events: none; transform: scale(1.04) rotate(-1deg); box-shadow: 0 14px 34px rgba(0,0,0,.28); opacity: .95; }
+.drag-source { opacity: .35; }
+body.dragging { overflow: hidden; }
+.strip-day.drop-over, .glance li.drop-over { outline: 2px dashed var(--orange); outline-offset: -2px; background: var(--orange-pale); }

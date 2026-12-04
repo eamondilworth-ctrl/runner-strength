@@ -54,8 +54,14 @@ export function createPlanner(ctx) {
     const st = syncStatus(planner, s);
     return pill(SYNC_LABELS[st], `sync-${st}`);
   }
+  const TAB_ICONS = {
+    week: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+    overview: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v3M16 3v3M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/>',
+    runs: '<path d="M13.5 5.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM9 21l2.5-5.5 3 2.5V22M7 11.5 9.5 8l4 .5 2.5 3.5 3 .5M11.5 15.5 9.5 8M6 21h3"/>',
+    strength: '<path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/>',
+  };
   const tabs = (active) => `<nav class="tabs" aria-label="Sections">
-    ${[['week', 'Home'], ['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}>${l}</button>`).join('')}
+    ${[['week', 'Home'], ['overview', 'Overview'], ['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[v]}</svg><span>${l}</span></button>`).join('')}
   </nav>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
@@ -171,21 +177,25 @@ export function createPlanner(ctx) {
 
     const segments = Array.from({ length: Math.max(1, counted.length) }, (_, i) => `<i class="${i < done.length ? 'on' : ''}"></i>`).join('');
 
-    const glance = dates.map((date) => {
-      const list = sessionsOn(planner, date);
-      const av = availabilityFor(planner, date);
-      return `<li class="${date === sel ? 'selected' : ''}" data-drop-date="${date}">
-        <button type="button" class="glance-day" data-action="pl-select-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
-      </li>`;
-    }).join('');
-
     const pending = planner.pendingDeletes.length
       ? `<div class="notice warn"><span>${planner.pendingDeletes.length} removed run${planner.pendingDeletes.length === 1 ? ' is' : 's are'} still on Intervals.</span><button type="button" class="quiet-button small" data-action="pl-retry-deletes">Remove now</button></div>` : '';
 
     return `<div class="app-shell planner">
       ${topbarHome()}
       ${tabs('week')}
+      <section class="home-overview">
+        <div class="overview">
+          <div class="overview-head"><h3>Week overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
+          ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
+          </div>` : ''}
+          <div class="segments" aria-hidden="true">${segments}</div>
+          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
+          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>
+        </div>
+      </section>
       <section class="week-head">
         <div class="week-nav">
           <button class="week-step" type="button" data-action="pl-week" data-delta="-7" aria-label="Previous week">‹</button>
@@ -207,25 +217,12 @@ export function createPlanner(ctx) {
         ${!a.available && dayList.some((s) => s.status === 'planned') ? '<p class="day-warn">This is marked as a rest day.</p>' : ''}
         <button type="button" class="add-button" data-action="pl-add" data-date="${sel}">+ Add session</button>
 
-        <div class="overview">
-          <div class="overview-head"><h3>Week overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
-          ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
-          </div>` : ''}
-          <div class="segments" aria-hidden="true">${segments}</div>
-          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
-          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>
-        </div>
-
         <div class="week-actions">
           <button type="button" class="primary-button dark" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
         </div>
         ${pending}
 
-        <h3 class="section-title">Week at a glance</h3>
-        <ul class="glance">${glance}</ul>
+        <button type="button" class="link-button glance-link" data-action="pl-tab" data-view="overview">See the week at a glance →</button>
       </section>
       ${renderSheet()}
     </div>`;
@@ -712,6 +709,42 @@ export function createPlanner(ctx) {
     </div>`;
   }
 
+  // Overview: week at a glance for this week and the weeks ahead.
+  function glanceList(start) {
+    return weekDates(start).map((date) => {
+      const list = sessionsOn(planner, date);
+      const av = availabilityFor(planner, date);
+      return `<li class="${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-drop-date="${date}">
+        <button type="button" class="glance-day" data-action="pl-goto-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
+        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+      </li>`;
+    }).join('');
+  }
+  function renderOverview() {
+    const first = weekStartOf(today());
+    const count = ui.overviewWeeks || 6;
+    const weeks = Array.from({ length: count }, (_, i) => addDays(first, i * 7)).map((ws, i) => {
+      const t = weekTotals(planner, ws);
+      const label = i === 0 ? 'This week' : i === 1 ? 'Next week' : formatWeekRange(ws);
+      return `<section class="ov-week">
+        <div class="ov-head"><h2>${esc(label)}</h2><span>${i < 2 ? `${esc(formatWeekRange(ws))} · ` : ''}${t.run.planned.count} run${t.run.planned.count === 1 ? '' : 's'}${t.run.planned.km ? ` · ${t.run.planned.km} km` : ''} · ${t.strength.planned.count} strength</span></div>
+        <ul class="glance">${glanceList(ws)}</ul>
+      </section>`;
+    }).join('');
+    return `<div class="app-shell planner">
+      ${topbarHome()}
+      ${tabs('overview')}
+      <section class="page overview-page">
+        ${noticeHtml()}
+        <h1 class="small-h1">Overview</h1>
+        <p class="hint">Tap a day to open it. Press and hold a session to drag it to another day.</p>
+        ${weeks}
+        <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>
+      </section>
+      ${renderSheet()}
+    </div>`;
+  }
+
   function renderRuns() {
     return `<div class="app-shell planner">
       ${topbarHome()}
@@ -905,6 +938,8 @@ export function createPlanner(ctx) {
       ui.weekStart = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
       ui.notice = null; ctx.render();
     },
+    'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
     'pl-select-day': (b) => { ui.selectedDate = b.dataset.date; ui.notice = null; ctx.render(); },
     'pl-check': (b) => {
       const s = planner.sessions[b.dataset.id];
@@ -1003,8 +1038,10 @@ export function createPlanner(ctx) {
     'pl-move-to': (b) => {
       const s = moveSession(planner, b.dataset.id, b.dataset.date);
       ui.selectedDate = s.date; if (!weekDates(ui.weekStart).includes(s.date)) ui.weekStart = weekStartOf(s.date);
-      ui.sheet = null; notify(`Moved to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Send again to update Intervals.' : ''}`);
+      const sent = s.type === 'run' && s.sync?.sentHash;
+      ui.sheet = null; notify(`Moved to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${sent && !configured() ? ' Send again to update Intervals.' : sent ? ' Updating Intervals…' : ''}`);
       commit();
+      if (sent) autoSend(s.id);
     },
     'pl-duplicate-to': (b) => {
       const s = duplicateSession(planner, b.dataset.id, b.dataset.date);
@@ -1358,20 +1395,82 @@ export function createPlanner(ctx) {
   }
 
   // Desktop drag-and-drop between days (mobile uses "Move to another day").
+  // Drag a session to another day. Mouse: native drag and drop. Touch: press
+  // and hold for a moment, then drag; a quick swipe still scrolls the page.
+  function moveByDrag(id, date) {
+    const s = planner.sessions[id];
+    if (!s || !date || s.date === date) return;
+    actions['pl-move-to']({ dataset: { id, date } });
+  }
   function attachDrag(root) {
-    if (!window.matchMedia?.('(pointer: fine)')?.matches) return;
-    root.querySelectorAll('[data-drag-id]').forEach((el) => {
-      el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', el.dataset.dragId); e.dataTransfer.effectAllowed = 'move'; });
-    });
-    root.querySelectorAll('[data-drop-date]').forEach((el) => {
-      el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop-over'); });
-      el.addEventListener('dragleave', () => el.classList.remove('drop-over'));
-      el.addEventListener('drop', (e) => {
-        e.preventDefault(); el.classList.remove('drop-over');
-        const id = e.dataTransfer.getData('text/plain');
-        if (planner.sessions[id] && planner.sessions[id].date !== el.dataset.dropDate) actions['pl-move-to']({ dataset: { id, date: el.dataset.dropDate } });
+    if (window.matchMedia?.('(pointer: fine)')?.matches) {
+      root.querySelectorAll('[data-drag-id]').forEach((el) => {
+        el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', el.dataset.dragId); e.dataTransfer.effectAllowed = 'move'; });
       });
-    });
+      root.querySelectorAll('[data-drop-date]').forEach((el) => {
+        el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop-over'); });
+        el.addEventListener('dragleave', () => el.classList.remove('drop-over'));
+        el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop-over'); moveByDrag(e.dataTransfer.getData('text/plain'), el.dataset.dropDate); });
+      });
+    }
+    if (root.dataset.touchDrag) return; // root-level listeners survive re-renders
+    root.dataset.touchDrag = '1';
+    let press = null; // { el, id, x, y, timer, ghost, over }
+    const HOLD_MS = 380;
+    const targetAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-drop-date]');
+    const clear = () => {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press.ghost?.remove();
+      press.over?.classList.remove('drop-over');
+      press.el.classList.remove('drag-source');
+      document.body.classList.remove('dragging');
+      press = null;
+    };
+    root.addEventListener('touchstart', (e) => {
+      const el = e.target.closest('[data-drag-id]');
+      if (!el || e.touches.length > 1) return;
+      const t = e.touches[0];
+      press = { el, id: el.dataset.dragId, x: t.clientX, y: t.clientY, ghost: null, over: null };
+      press.timer = setTimeout(() => {
+        if (!press) return;
+        const r = el.getBoundingClientRect();
+        const ghost = el.cloneNode(true);
+        ghost.classList.add('drag-ghost');
+        ghost.removeAttribute('data-drag-id');
+        Object.assign(ghost.style, { width: `${r.width}px`, left: `${r.left}px`, top: `${r.top}px` });
+        press.dx = press.x - r.left; press.dy = press.y - r.top;
+        document.body.appendChild(ghost);
+        press.ghost = ghost;
+        el.classList.add('drag-source');
+        document.body.classList.add('dragging');
+        navigator.vibrate?.(15);
+      }, HOLD_MS);
+    }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (!press) return;
+      const t = e.touches[0];
+      if (!press.ghost) {
+        // Moved before the hold finished: it's a scroll, not a drag.
+        if (Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) clear();
+        return;
+      }
+      e.preventDefault();
+      press.ghost.style.left = `${t.clientX - press.dx}px`;
+      press.ghost.style.top = `${t.clientY - press.dy}px`;
+      const over = targetAt(t.clientX, t.clientY);
+      if (over !== press.over) { press.over?.classList.remove('drop-over'); over?.classList.add('drop-over'); press.over = over; }
+    }, { passive: false });
+    root.addEventListener('touchend', (e) => {
+      if (!press) return;
+      if (!press.ghost) { clear(); return; }
+      e.preventDefault(); // no click on the card after a drag
+      const { id, over } = press;
+      clear();
+      moveByDrag(id, over?.dataset.dropDate);
+    }, { passive: false });
+    root.addEventListener('touchcancel', clear);
+    root.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag-id]')) e.preventDefault(); });
   }
 
   // Called by the strength flow when a session finishes.
@@ -1394,6 +1493,7 @@ export function createPlanner(ctx) {
       case 'suggest': return ui.suggestOpts ? renderSuggest() : renderWeek();
       case 'availability': return renderAvailability();
       case 'runs': return renderRuns();
+      case 'overview': return renderOverview();
       case 'intervals': return renderIntervals();
       default: return renderWeek();
     }
@@ -1402,7 +1502,7 @@ export function createPlanner(ctx) {
   return {
     render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog,
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
-    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', intervals: 'Settings' }[ui.view] || 'Home'),
+    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },
     reload() { planner = loadPlanner(read()); },
   };
