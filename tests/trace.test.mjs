@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
+import { smooth, routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
 
 const pts = Array.from({ length: 50 }, (_, i) => ({ km: i * 0.1, t: i * 30, hr: 130 + i, v: 3 + (i % 5) * 0.1, lat: -33.9 + i * 0.0005, lng: 151.2 + Math.sin(i / 5) * 0.001 }));
 
@@ -33,4 +33,14 @@ test('scrub readout picks the nearest point', () => {
   assert.match(routeSvg(pts), /trace-map/);
   assert.match(chartsHtml(pts), /Pace[\s\S]*Heart rate/);
   assert.equal(routeLatLngs(pts).length, 50);
+});
+
+test('charts are labelled: gridline values, km markers, average', () => {
+  assert.deepEqual(smooth([1, 2, 3, null, 5], 1), [1.5, 2, 2.5, null, 5]);
+  const hr = lineChart(pts, 'hr');
+  assert.match(hr.svg, />140</); // 10 bpm gridlines
+  assert.match(hr.svg, />1<\/text>[\s\S]*>4<\/text>/); // km markers
+  assert.match(hr.svg, /avg 15\d/);
+  const pace = lineChart(pts, 'pace', { invert: true });
+  assert.match(pace.svg, /avg \d:\d\d/);
 });

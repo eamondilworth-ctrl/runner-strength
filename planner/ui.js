@@ -501,9 +501,9 @@ export function createPlanner(ctx) {
     const laps = act.laps || [];
     const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
-    const tab = ui.actTab || 'splits';
+    const tab = ui.actTab || 'overview';
     const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
-    const splits = `<div class="act-grid">
+    const overview = `<div class="act-grid">
         ${stat('Distance', act.km != null ? `${act.km} km` : '')}
         ${stat('Time', act.seconds ? clock(act.seconds) : '')}
         ${stat('Avg pace', act.pace ? `${formatPace(act.pace)} /km` : '')}
@@ -515,12 +515,13 @@ export function createPlanner(ctx) {
       </div>
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
-      ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
-        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}`;
+      <div class="act-map">${traceBlock(act, 'map')}</div>`;
+    const splits = `${laps.length ? `<table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
+        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>'}`;
     return `<div class="act-box" data-act="${esc(act.id)}">
-      <div class="segmented three act-tabs" role="tablist">${tabBtn('splits', 'Splits')}${tabBtn('map', 'Map')}${tabBtn('charts', 'Charts')}</div>
+      <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
-      ${tab === 'splits' ? splits : traceBlock(act, tab)}
+      ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts')}
       <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
     </div>`;
   }
@@ -1295,7 +1296,7 @@ export function createPlanner(ctx) {
     },
     'pl-open': (b) => {
       if (ui.swipeOpen) { const same = ui.swipeOpen === b.dataset.id; ui.swipeOpen = null; if (same) { ctx.render(); return; } }
-      ui.menu = false; ui.confirmRemove = null; ui.actTab = 'splits'; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
+      ui.menu = false; ui.confirmRemove = null; ui.actTab = 'overview'; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
     'pl-sheet': (b) => { ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render(); },
     'pl-close-sheet': () => {
       if (ui.menu) { ui.menu = false; ui.confirmRemove = null; ctx.render(); return; } // close the ⋯ menu first
