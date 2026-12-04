@@ -563,12 +563,18 @@ export function createPlanner(ctx) {
       if (!el.isConnected) return;
       const map = L.map(el, { zoomControl: false, scrollWheelZoom: false, attributionControl: true });
       map.attributionControl.setPrefix(false);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
+      // CARTO basemaps (no key): Voyager in light mode, Dark Matter in dark mode, @2x tiles on retina screens.
+      const dark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+      L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {
+        subdomains: 'abcd', maxZoom: 20,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+      }).addTo(map);
       // Route in the run type's colour, as on the workout cards.
       const kind = getComputedStyle(el).getPropertyValue('--k').trim() || '#225d4a';
-      const line = L.polyline(latlngs, { color: kind, weight: 5, opacity: 0.95 }).addTo(map);
-      L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#1d2b24', fillOpacity: 1 }).addTo(map).bindTooltip('Finish');
-      L.circleMarker(latlngs[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#2e9e6a', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
+      L.polyline(latlngs, { color: dark ? '#0b0f0d' : '#ffffff', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map); // casing so the route stands out
+      const line = L.polyline(latlngs, { color: kind, weight: 5.5, opacity: 1, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+      L.circleMarker(latlngs[latlngs.length - 1], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d2b24', fillOpacity: 1 }).addTo(map).bindTooltip('Finish');
+      L.circleMarker(latlngs[0], { radius: 7, color: '#fff', weight: 2, fillColor: '#2e9e6a', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
       map.fitBounds(line.getBounds(), { padding: [18, 18] });
     }).catch(() => { if (el.isConnected) { el.classList.add('fallback'); el.innerHTML = routeSvg(points); } });
   }
