@@ -444,6 +444,24 @@ assert.equal(await page.locator('.sheet .act-box').count(), 0);
 assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).ignoredActivities.includes('i777')));
 await sheet('.sheet-close').click();
 
+// 17. Strength rest timer: full screen, +15 s, next exercise, skip
+await page.click('nav.tabs [data-view="strength"]');
+await page.click('[data-action="select-session"][data-session="B"]');
+await page.click('[data-action="start-session"]');
+if (await page.locator('[data-action="begin-workout"]').count()) await page.locator('[data-action="begin-workout"]').first().click();
+await page.click('[data-action="start-set"], [data-action="start-hold"]');
+if (await page.locator('[data-action="finish-set"]').count()) {
+  await page.click('[data-action="finish-set"]');
+  await page.waitForSelector('.rest-overlay');
+  const before = await page.locator('.rest-digits').innerText();
+  await page.click('[data-action="rest-adjust"][data-delta="15"]');
+  assert.notEqual(await page.locator('.rest-digits').innerText(), before);
+  assert.match(await page.locator('.next-card').innerText(), /Up next[\s\S]*Set \d of \d/i);
+  await page.click('[data-action="skip-rest"]');
+  assert.equal(await page.locator('.rest-overlay').count(), 0);
+}
+await page.click('[data-action="exit-session"]');
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
