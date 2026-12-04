@@ -41,6 +41,14 @@ export function createPlanner(ctx) {
   const easyPace = () => planner.paces.easy?.slow || 420;
   const notify = (text, tone = 'ok') => { ui.notice = { text, tone }; };
   const commit = () => { save(); ctx.render(); };
+  // Pop-ups stack: a pop-up opened from another one remembers it, and
+  // closing goes back one level instead of closing everything.
+  const openOver = (next) => { ui.sheet = { ...next, back: ui.sheet || null }; };
+  const backToSession = (id) => {
+    let b = ui.sheet;
+    while (b && !(b.kind === 'session' && b.id === id)) b = b.back;
+    ui.sheet = b || { kind: 'session', id };
+  };
 
   // -------------------------------------------------------------------------
   // Small render helpers
@@ -943,8 +951,8 @@ export function createPlanner(ctx) {
   // Actions
   // -------------------------------------------------------------------------
   function openBuilder({ workout, date, time = '', sessionId = null, favouriteId = null }) {
-    ui.builder = { workout: cloneWorkout(workout), date, time, sessionId, favouriteId, returnView: ui.view };
-    ui.sheet = null; ui.notice = null;
+    ui.builder = { workout: cloneWorkout(workout), date, time, sessionId, favouriteId, returnView: ui.view, returnSheet: ui.sheet };
+    ui.sheet = null; ui.notice = null; ui.menu = false;
     ui.view = 'builder';
     window.scrollTo?.(0, 0);
     ctx.render();
@@ -986,8 +994,13 @@ export function createPlanner(ctx) {
     },
     'pl-add': (b) => { ui.sheet = { kind: 'add', date: b.dataset.date }; ctx.render(); },
     'pl-open': (b) => { ui.menu = false; ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
-    'pl-sheet': (b) => { ui.menu = false; ui.sheet = { kind: b.dataset.kind, id: b.dataset.id }; ctx.render(); },
-    'pl-close-sheet': () => { ui.menu = false; ui.sheet = null; ui.confirmRemove = null; ctx.render(); },
+    'pl-sheet': (b) => { ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render(); },
+    'pl-close-sheet': () => {
+      if (ui.menu) { ui.menu = false; ui.confirmRemove = null; ctx.render(); return; } // close the ⋯ menu first
+      ui.sheet = ui.sheet?.back || null; ui.confirmRemove = null;
+      if (ui.sheet?.kind !== 'step') ui.se = null;
+      ctx.render();
+    },
     'pl-menu': () => { ui.menu = !ui.menu; ui.confirmRemove = null; ctx.render(); },
     'pl-day-avail': (b) => { ui.sheet = { kind: 'avail', date: b.dataset.date }; ctx.render(); },
     'pl-new-run': (b) => {
@@ -999,7 +1012,7 @@ export function createPlanner(ctx) {
         const free = a.available ? a.minutes - used : 0;
         const minutes = free >= 15 && t.minutes > free ? Math.floor(free / 5) * 5 : t.minutes;
         ui.quick = { kind: b.dataset.kind, date: date < today() ? today() : date, by: 'time', minutes, km: Math.max(1, Math.round(t.km * 2) / 2), noPace: Boolean(planner.prefs.noPace?.[b.dataset.kind]) };
-        ui.sheet = { kind: 'quick' }; ctx.render(); return;
+        openOver({ kind: 'quick' }); ctx.render(); return;
       }
       let run = runFor(b);
       if (!run) return;
@@ -1020,7 +1033,7 @@ export function createPlanner(ctx) {
       else q.minutes = Math.min(300, Math.max(10, q.minutes + d));
       ctx.render();
     },
-    'pl-quick-edit': () => { const w = quickWorkout(); const date = ui.quick.date; ui.sheet = null; ui.quick = null; openBuilder({ workout: w, date }); },
+    'pl-quick-edit': () => { const w = quickWorkout(); const date = ui.quick.date; openBuilder({ workout: w, date }); },
     'pl-quick-add': async (b) => {
       const w = quickWorkout(); const date = ui.quick.date;
       const s = addSession(planner, { date, type: 'run', run: w });
@@ -1038,7 +1051,7 @@ export function createPlanner(ctx) {
       ui.imp = ui.imp || { text: '', result: null, error: null, skip: [] };
       // Late in the week, planning next week is the likely ask.
       ui.imp.weekStart = ui.weekStart === weeks[1] || (ui.weekStart === weeks[0] && dayIndex(today()) >= 4) ? weeks[1] : weeks[0];
-      ui.sheet = { kind: 'import' }; ctx.render();
+      openOver({ kind: 'import' }); ctx.render();
     },
     'pl-import-week': (b) => { ui.imp.weekStart = b.dataset.week; ui.imp.copied = false; if (ui.imp.result) importCheck(); ctx.render(); },
     'pl-import-copy': async () => {
@@ -1071,7 +1084,7 @@ export function createPlanner(ctx) {
       if (!s) return;
       ui.menu = false;
       ui.se = { id: s.id, path: Number(b.dataset.path), step: clone(s.run.steps[Number(b.dataset.path)]) };
-      ui.sheet = { kind: 'step', id: s.id }; ctx.render();
+      openOver({ kind: 'step', id: s.id }); ctx.render();
     },
     'pl-se-save': () => {
       const se = ui.se; const s = planner.sessions[se.id];
@@ -1080,7 +1093,7 @@ export function createPlanner(ctx) {
       const problems = validateWorkout(run);
       if (problems.length) { notify(problems[0], 'warn'); ctx.render(); return; }
       updateSession(planner, s.id, { run });
-      ui.se = null; ui.sheet = { kind: 'session', id: s.id };
+      ui.se = null; backToSession(s.id);
       commit();
       autoSend(s.id);
     },
@@ -1101,10 +1114,10 @@ export function createPlanner(ctx) {
       const s = duplicateSession(planner, b.dataset.id, b.dataset.date);
       ui.sheet = null; notify(`Copied to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.`); commit();
     },
-    'pl-shorten-to': (b) => { shortenRun(planner, b.dataset.id, Number(b.dataset.min)); ui.sheet = { kind: 'session', id: b.dataset.id }; commit(); },
+    'pl-shorten-to': (b) => { shortenRun(planner, b.dataset.id, Number(b.dataset.min)); backToSession(b.dataset.id); commit(); },
     'pl-shorten-custom': (b) => {
       const v = Number(document.querySelector('[data-shorten-min]')?.value);
-      if (v >= 10) { shortenRun(planner, b.dataset.id, v); ui.sheet = { kind: 'session', id: b.dataset.id }; commit(); }
+      if (v >= 10) { shortenRun(planner, b.dataset.id, v); backToSession(b.dataset.id); commit(); }
     },
     'pl-swap-to': (b) => {
       const s = planner.sessions[b.dataset.id];
@@ -1112,7 +1125,7 @@ export function createPlanner(ctx) {
       let run = runFor(b);
       if (!b.dataset.fav) run = fitToMinutes(run, minutes, easyPace());
       updateSession(planner, s.id, { run: cloneWorkout(run) });
-      ui.sheet = { kind: 'session', id: s.id }; commit();
+      backToSession(s.id); commit();
     },
     'pl-swap-strength': (b) => {
       const s = planner.sessions[b.dataset.id];
@@ -1128,7 +1141,7 @@ export function createPlanner(ctx) {
       const val = (k) => document.querySelector(`[data-fb="${k}"]`)?.value ?? '';
       const num = (v) => (v === '' ? null : Number(v));
       setStatus(planner, b.dataset.id, 'completed', { minutes: num(val('minutes')), km: num(val('km')), effort: num(val('effort')), feel: val('feel') || null, note: val('note').trim().slice(0, 500) });
-      ui.sheet = { kind: 'session', id: b.dataset.id }; commit();
+      backToSession(b.dataset.id); commit();
     },
     'pl-remove': async (b) => {
       if (ui.confirmRemove !== b.dataset.id) { ui.confirmRemove = b.dataset.id; ctx.render(); return; }
@@ -1228,7 +1241,7 @@ export function createPlanner(ctx) {
       ui.sheet = null; notify(`Your usual ${DAY_NAMES[dayIndex(b.dataset.date)]} is updated for every week.`); commit();
     },
     // Builder
-    'pl-builder-cancel': () => { ui.view = ui.builder?.returnView || 'week'; ui.builder = null; ctx.render(); },
+    'pl-builder-cancel': () => { ui.view = ui.builder?.returnView || 'week'; ui.sheet = ui.builder?.returnSheet || null; ui.builder = null; ctx.render(); },
     'pl-builder-fit': () => {
       const v = Number(document.querySelector('[data-builder="fit"]')?.value);
       if (v >= 10) { ui.builder.workout = fitToMinutes(ui.builder.workout, v, easyPace()); ctx.render(); }
@@ -1264,8 +1277,13 @@ export function createPlanner(ctx) {
         savedId = addSession(planner, { date: b.date, time: b.time, type: 'run', run: b.workout }).id;
         notify(`${b.workout.name} added to ${formatDay(b.date, { weekday: 'long', day: 'numeric', month: 'short' })}.`);
       }
-      ui.weekStart = weekStartOf(b.date); ui.selectedDate = b.date;
-      ui.view = 'week'; ui.builder = null; commit();
+      if (b.sessionId && b.returnSheet?.kind === 'session') {
+        // Edited from a workout pop-up: go back to it.
+        ui.view = b.returnView; ui.sheet = b.returnSheet;
+      } else {
+        ui.weekStart = weekStartOf(b.date); ui.selectedDate = b.date; ui.view = 'week'; ui.sheet = null;
+      }
+      ui.builder = null; commit();
       autoSend(savedId);
     },
     'pl-builder-fav': () => {
