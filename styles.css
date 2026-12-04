@@ -971,3 +971,9 @@ html, body { overscroll-behavior: none; }
 .themed .trace-chart .line.second, .trace-chart.pace .line.second { stroke: var(--ink); }
 /* A completed run's pop-up always fills the screen, so switching tabs never changes its height. */
 .sheet.full { top: calc(env(safe-area-inset-top) + 10px); max-height: none; }
+/* Calmer street map: mute the standard OSM colours; dark mode inverts them into a dark map. */
+.run-map .leaflet-tile-pane { filter: saturate(.45) brightness(1.05) contrast(.92); }
+@media (prefers-color-scheme: dark) {
+  .run-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.9) contrast(.9); }
+  .run-map { background: #1b1f1d; }
+}

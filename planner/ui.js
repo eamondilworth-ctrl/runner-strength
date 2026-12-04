@@ -563,11 +563,12 @@ export function createPlanner(ctx) {
       if (!el.isConnected) return;
       const map = L.map(el, { zoomControl: false, scrollWheelZoom: false, attributionControl: true });
       map.attributionControl.setPrefix(false);
-      // CARTO basemaps (no key): Voyager in light mode, Dark Matter in dark mode, @2x tiles on retina screens.
+      // Standard OpenStreetMap tiles (no key needed from a github.io page). CSS softens them in light
+      // mode and turns them dark in dark mode; see .run-map .leaflet-tile-pane in styles.css.
       const dark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
-      L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {
-        subdomains: 'abcd', maxZoom: 20,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
       }).addTo(map);
       // Route in the run type's colour, as on the workout cards.
       const kind = getComputedStyle(el).getPropertyValue('--k').trim() || '#225d4a';
