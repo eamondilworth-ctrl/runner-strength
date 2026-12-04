@@ -1,4 +1,5 @@
 import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
+import { createPlanner } from './planner/ui.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
 const SWITCH_SECONDS = 5;
@@ -126,7 +127,9 @@ const state = {
   log: Array.isArray(saved.log) ? saved.log : [],
   restSeconds: [30, 45, 60, 90, 120].includes(Number(saved.restSeconds)) ? Number(saved.restSeconds) : 60,
   settings: { sound: true, vibrate: true, voice: false, ...(saved.settings || {}) },
-  view: 'home', // home | warmup | workout
+  view: 'planner', // planner | home (strength) | warmup | workout
+  plannedId: null, // calendar session being done, if started from This Week
+  returnTo: 'home',
   activeSession: null,
   exerciseIndex: 0,
   timer: null,
@@ -250,8 +253,13 @@ function currentSetIndex(exercise) {
 const weekDone = (week = state.week) => sessionDone('A', week) && sessionDone('B', week);
 
 function logSession(session) {
-  if (state.log.some((e) => e.week === state.week && e.session === session)) return;
-  state.log.push({ date: new Date().toISOString(), week: state.week, session });
+  let entry = state.log.find((e) => e.week === state.week && e.session === session);
+  if (!entry) {
+    entry = { date: new Date().toISOString(), week: state.week, session };
+    state.log.push(entry);
+  }
+  // Tell the weekly planner; it marks the calendar entry done but never edits this log.
+  planner.strengthFinished(state.plannedId, session, state.week, entry);
 }
 
 // ---------------------------------------------------------------------------
@@ -416,7 +424,7 @@ function setWarm(id, value) {
 const brandMark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="15.5" cy="4.5" r="2.1" fill="#f0a05a"/><path d="m13.8 7.4-3.1 3.2-3.2.4m3.2-.4 3.8 2.2 2.5-1.5m-9.5-.3 1.8 4.1-3 4.1m8.2-6.4 1 4.2 4.2 2.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const topbar = (back) => `<header class="topbar">
-  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> Home</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>`}
+  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'This week' : 'Home'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>`}
   ${back ? `<span class="topbar-meta">Week ${state.week} · Session ${state.activeSession}</span>` : ''}
 </header>`;
 
@@ -447,6 +455,7 @@ function renderHome() {
 
   return `<div class="app-shell">
     ${topbar(false)}
+    ${planner.tabs('strength')}
     <section class="page">
       <h1>Build strength for your next run.</h1>
       <p class="lede">Two short bodyweight sessions a week, about 25 minutes each. The plan keeps progressing as long as you keep going.</p>
@@ -466,7 +475,7 @@ function renderHome() {
       <h2 class="section-title">Choose a session</h2>
       <div class="session-grid">${cards}</div>
       <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
-      <div class="plan-note"><strong>How to schedule it</strong><br/>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week to let your legs absorb the work.</div>
+      <div class="plan-note"><strong>How to schedule it</strong><br/>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week to let your legs absorb the work. Put them on your calendar from the This week tab.</div>
 
       <h2 class="section-title">Recent sessions</h2>
       ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
@@ -535,7 +544,7 @@ function renderComplete(session) {
       <p>${both ? `That's week ${state.week} done. Take an easy day, then start week ${state.week + 1}.` : `Next up: Session ${other} after an easy day or a rest day.`}</p>
       <div class="completion-actions">
         ${both ? `<button class="primary-button" type="button" data-action="next-week">Go to week ${state.week + 1}</button>` : ''}
-        <button class="${both ? 'quiet-button' : 'primary-button'}" type="button" data-action="exit-session">Back to home</button>
+        <button class="${both ? 'quiet-button' : 'primary-button'}" type="button" data-action="exit-session">${state.returnTo === 'planner' ? 'Back to this week' : 'Back to home'}</button>
       </div>
     </section>
   </div>`;
@@ -614,9 +623,10 @@ function renderWorkout() {
 
 function render() {
   const app = document.getElementById('app');
-  const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : renderHome();
+  const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
   app.innerHTML = html;
-  document.title = state.view === 'home' ? 'Runner Strength' : `Session ${state.activeSession} · Runner Strength`;
+  document.title = state.view === 'home' ? 'Strength · Runner Strength' : state.view === 'planner' ? `${planner.title()} · Runner Strength` : `Session ${state.activeSession} · Runner Strength`;
+  if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());
 }
 
@@ -642,7 +652,9 @@ requestAnimationFrame(frame);
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-function startSession() {
+function startSession(plannedId = null) {
+  state.plannedId = plannedId;
+  state.returnTo = plannedId ? 'planner' : 'home';
   state.activeSession = state.selectedSession;
   state.exerciseIndex = firstIncomplete(state.activeSession);
   state.timer = null; state.restFinished = false;
@@ -655,7 +667,7 @@ function startSession() {
 }
 
 function exitSession() {
-  state.view = 'home'; state.activeSession = null; state.timer = null; state.restFinished = false; state.warmTimer = null;
+  state.view = state.returnTo === 'planner' ? 'planner' : 'home'; state.plannedId = null; state.activeSession = null; state.timer = null; state.restFinished = false; state.warmTimer = null;
   keepAwake(false);
   persist(); window.scrollTo(0, 0); render();
 }
@@ -677,7 +689,7 @@ const actions = {
     if (state.view !== 'home') exitSession(); else { persist(); render(); }
     window.scrollTo(0, 0);
   },
-  'start-session': startSession,
+  'start-session': () => startSession(null),
   'exit-session': exitSession,
   'begin-workout': () => { state.view = 'workout'; state.warmTimer = null; animStart = performance.now(); window.scrollTo(0, 0); render(); },
   'warm-item': (b) => {
@@ -717,10 +729,15 @@ document.getElementById('app').addEventListener('click', (event) => {
   unlockAudio();
   const button = event.target.closest('[data-action]');
   if (!button || button.tagName === 'SELECT') return;
-  actions[button.dataset.action]?.(button);
+  (actions[button.dataset.action] || planner.actions[button.dataset.action])?.(button);
+});
+
+document.getElementById('app').addEventListener('input', (event) => {
+  if (state.view === 'planner') planner.onInput(event);
 });
 
 document.getElementById('app').addEventListener('change', (event) => {
+  if (state.view === 'planner' && planner.onChange(event)) return;
   if (event.target.matches('[data-action="set-rest"]')) {
     state.restSeconds = Number(event.target.value);
     persist();
@@ -730,6 +747,26 @@ document.getElementById('app').addEventListener('change', (event) => {
     if (event.target.dataset.setting === 'sound' && event.target.checked) { unlockAudio(); beep(); }
     if (event.target.dataset.setting === 'voice' && event.target.checked) say('Spoken cues on.');
   }
+});
+
+// ---------------------------------------------------------------------------
+// Weekly planner ("This week") wiring
+// ---------------------------------------------------------------------------
+const planner = createPlanner({
+  brandMark,
+  render: () => render(),
+  setView: (v) => { state.view = v; },
+  showStrength: () => { state.view = 'home'; window.scrollTo(0, 0); render(); },
+  strengthWeek: () => state.week,
+  strengthStageLabel: (week) => { const st = stage(week); return `${st.label} · ${st.weekIn} of ${st.of}`; },
+  sessionName: (letter) => sessionNames[letter],
+  strengthProgress: (letter, week) => sessionCounts(letter, week),
+  startStrength: (letter, week, plannedId) => {
+    state.week = Math.max(1, week);
+    state.selectedSession = letter;
+    persist();
+    startSession(plannedId);
+  },
 });
 
 render();

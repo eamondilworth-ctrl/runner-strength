@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { sanitiseEvent } from '../worker/src/index.js';
+
+const KEY = 'secret-intervals-key-123';
+const env = { INTERVALS_API_KEY: KEY, APP_PASSCODE: 'pass-pass-pass-pass-1', ALLOWED_ORIGINS: 'https://eamondilworth-ctrl.github.io' };
+const ORIGIN = 'https://eamondilworth-ctrl.github.io';
+const ext = (n) => `strengths:run:${n}`;
+
+// Fake Intervals calendar.
+function fakeIntervals() {
+  const events = new Map(); let next = 100; const calls = [];
+  events.set(1, { id: 1, external_id: null, name: 'My own manual workout', start_date_local: '2026-12-08T00:00:00' });
+  global.fetch = async (url, init = {}) => {
+    const u = new URL(url); const method = init.method || 'GET';
+    calls.push({ method, path: u.pathname + u.search, auth: init.headers?.Authorization });
+    const body = init.body ? JSON.parse(init.body) : null;
+    const ok = (data) => new Response(JSON.stringify(data), { status: 200 });
+    const p = u.pathname.replace('/api/v1/athlete/0', '');
+    if (p === '' && method === 'GET') return ok({ id: 'i123', name: 'Eamon' });
+    if (p === '/events/bulk' && method === 'POST') {
+      return ok(body.map((e) => {
+        const found = [...events.values()].find((x) => x.external_id === e.external_id);
+        if (found && u.searchParams.get('upsert') === 'true') { Object.assign(found, e); return found; }
+        const ev = { ...e, id: next++ }; events.set(ev.id, ev); return ev;
+      }));
+    }
+    if (p === '/events' && method === 'GET') {
+      const o = u.searchParams.get('oldest'); const n = u.searchParams.get('newest');
+      return ok([...events.values()].filter((e) => e.start_date_local.slice(0, 10) >= o && e.start_date_local.slice(0, 10) <= n));
+    }
+    const m = p.match(/^\/events\/(\d+)$/);
+    if (m) {
+      const e = events.get(Number(m[1]));
+      if (!e) return new Response('not found', { status: 404 });
+      if (method === 'GET') return ok(e);
+      if (method === 'PUT') { Object.assign(e, body); return ok(e); }
+      if (method === 'DELETE') { events.delete(e.id); return ok({}); }
+    }
+    if (p === '/events/bulk-delete' && method === 'PUT') {
+      let n = 0;
+      for (const { external_id } of body) for (const [id, e] of events) if (e.external_id === external_id) { events.delete(id); n += 1; }
+      return ok({ eventsDeleted: n });
+    }
+    return new Response('?', { status: 400 });
+  };
+  return { events, calls };
+}
+
+const call = (path, body, opts = {}) => worker.fetch(new Request(`https://proxy.example${path}`, {
+  method: body ? 'POST' : 'GET',
+  headers: { Origin: opts.origin ?? ORIGIN, Authorization: `Bearer ${opts.pass ?? env.APP_PASSCODE}`, 'Content-Type': 'application/json' },
+  body: body ? JSON.stringify(body) : undefined,
+}), env);
+
+const runEvent = (id, date = '2026-12-10', name = 'Garmin integration test') => ({
+  category: 'WORKOUT', type: 'Run', name, start_date_local: `${date}T00:00:00`, external_id: ext(id), target: 'PACE',
+  description: 'Warmup\n- Easy jog 2m intensity=warmup\n\nMain set 3x\n- Run 1m 6:30-6:00/km Pace intensity=active\n- Rest 1m intensity=rest\n\nCooldown\n- Easy jog 2m intensity=cooldown',
+});
+
+test('rejects wrong passcode and other origins', async () => {
+  fakeIntervals();
+  assert.equal((await call('/test', null, { pass: 'nope' })).status, 401);
+  assert.equal((await call('/test', null, { origin: 'https://evil.example' })).status, 403);
+});
+
+test('connection test uses Basic API_KEY auth and never returns the key', async () => {
+  const { calls } = fakeIntervals();
+  const res = await call('/test');
+  const text = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(!text.includes(KEY));
+  assert.equal(calls[0].auth, `Basic ${btoa(`API_KEY:${KEY}`)}`);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+});
+
+test('first send creates one event; retry, edit and move update the same one', async () => {
+  const { events } = fakeIntervals();
+  let r = await (await call('/events', { items: [{ event: runEvent('a') }] })).json();
+  assert.equal(r.results[0].status, 'sent');
+  const id = r.results[0].id;
+  // Retry without an id (e.g. the first response was lost) reconciles, no duplicate.
+  r = await (await call('/events', { items: [{ event: runEvent('a') }] })).json();
+  assert.equal(r.results[0].id, id);
+  // Move + rename with the stored id.
+  const sent = runEvent('a');
+  r = await (await call('/events', { items: [{ event: runEvent('a', '2026-12-12', 'Moved'), id, expect: sent }] })).json();
+  assert.equal(r.results[0].status, 'sent');
+  const mine = [...events.values()].filter((e) => e.external_id === ext('a'));
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].start_date_local, '2026-12-12T00:00:00');
+  assert.equal(mine[0].target, 'PACE');
+  assert.match(mine[0].description, /- Rest 1m intensity=rest/);
+});
+
+test('duplicate occurrence creates a separate event', async () => {
+  const { events } = fakeIntervals();
+  await call('/events', { items: [{ event: runEvent('a') }, { event: runEvent('b') }] });
+  assert.equal([...events.values()].filter((e) => e.external_id?.startsWith('strengths:run:')).length, 2);
+});
+
+test('edits made in Intervals are reported as a conflict, not overwritten', async () => {
+  const { events } = fakeIntervals();
+  const r1 = await (await call('/events', { items: [{ event: runEvent('a') }] })).json();
+  const id = r1.results[0].id;
+  events.get(id).name = 'Changed on the website';
+  const r2 = await (await call('/events', { items: [{ event: runEvent('a', '2026-12-10', 'App edit'), id, expect: runEvent('a') }] })).json();
+  assert.equal(r2.results[0].status, 'conflict');
+  assert.equal(events.get(id).name, 'Changed on the website');
+  const r3 = await (await call('/events', { items: [{ event: runEvent('a', '2026-12-10', 'App edit'), id, expect: runEvent('a'), force: true }] })).json();
+  assert.equal(r3.results[0].status, 'sent');
+  assert.equal(events.get(id).name, 'App edit');
+});
+
+test('never updates or deletes an event the app does not own', async () => {
+  const { events } = fakeIntervals();
+  const r = await (await call('/events', { items: [{ event: runEvent('x'), id: 1 }] })).json();
+  assert.equal(r.results[0].status, 'error');
+  assert.equal(events.get(1).name, 'My own manual workout');
+  await call('/events/delete', { items: [{ external_id: ext('x'), id: 1 }] });
+  assert.ok(events.has(1), 'manual workout still there');
+  assert.equal((await call('/events/delete', { items: [{ external_id: 'something-else' }] })).status, 400);
+});
+
+test('delete removes only the exact app event', async () => {
+  const { events } = fakeIntervals();
+  const r = await (await call('/events', { items: [{ event: runEvent('a') }, { event: runEvent('b') }] })).json();
+  const del = await (await call('/events/delete', { items: [{ external_id: ext('a'), id: r.results[0].id }] })).json();
+  assert.equal(del.results[0].status, 'deleted');
+  assert.deepEqual([...events.values()].map((e) => e.external_id).sort(), [null, ext('b')].sort());
+  const gone = await (await call('/events/delete', { items: [{ external_id: ext('b') }] })).json();
+  assert.equal(gone.results[0].status, 'deleted');
+  assert.ok(events.has(1));
+});
+
+test('event allow-list strips unknown fields and refuses other categories', () => {
+  const e = sanitiseEvent({ ...runEvent('a'), workout_doc: { evil: true }, athlete_id: 5 });
+  assert.deepEqual(Object.keys(e).sort(), ['category', 'description', 'external_id', 'name', 'start_date_local', 'target', 'type'].sort());
+  assert.throws(() => sanitiseEvent({ ...runEvent('a'), category: 'NOTE' }));
+  assert.throws(() => sanitiseEvent({ ...runEvent('a'), type: 'Ride' }));
+  assert.throws(() => sanitiseEvent({ ...runEvent('a'), external_id: 'other:1' }));
+});
+
+test('upstream failure gives a clear error without the key', async () => {
+  global.fetch = async () => new Response('Unauthorized', { status: 401 });
+  const res = await call('/events', { items: [{ event: runEvent('a') }] });
+  const text = await res.text();
+  assert.ok(!text.includes(KEY));
+  assert.match(text, /rejected the API key/);
+});
