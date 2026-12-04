@@ -8,7 +8,7 @@ import {
   PLANNER_KEY, loadPlanner, availabilityFor, setDefaultAvailability, setDayOverride, sessionsOn, sessionsInWeek,
   addSession, updateSession, moveSession, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, weekTotals, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
-  suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
+  DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
@@ -35,7 +35,7 @@ export function createPlanner(ctx) {
   };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
-  function save() { try { localStorage.setItem(PLANNER_KEY, JSON.stringify(planner)); } catch { /* still usable */ } }
+  function save() { try { localStorage.setItem(PLANNER_KEY, JSON.stringify(planner)); } catch { /* still usable */ } ctx.onSaved?.(); }
   const today = () => todayInSydney();
   const easyPace = () => planner.paces.easy?.slow || 420;
   const notify = (text, tone = 'ok') => { ui.notice = { text, tone }; };
@@ -614,6 +614,16 @@ export function createPlanner(ctx) {
     return sec > 0 ? formatPace(sec / Number(g.distance)) : '';
   }
 
+  function syncBox() {
+    const st = ctx.syncStatus?.() || { state: 'off' };
+    const text = !getPasscode() ? 'Not signed in. Enter your passcode below to restore and back up your data.'
+      : st.state === 'syncing' ? 'Syncing…'
+      : st.state === 'error' ? `Not synced: ${st.error}`
+      : st.at ? `Backed up and in sync · ${new Date(st.at).toLocaleTimeString('en-AU', { timeZone: 'Australia/Sydney', hour: 'numeric', minute: '2-digit' })}`
+      : 'Signed in.';
+    return `<div class="sync-box ${st.state}"><span>${esc(text)}</span>${getPasscode() ? '<button type="button" class="quiet-button small" data-action="pl-sync-now">Sync now</button>' : ''}</div>`;
+  }
+
   function renderIntervals() {
     const c = ui.conn;
     return `<div class="app-shell planner">
@@ -621,11 +631,12 @@ export function createPlanner(ctx) {
       ${tabs('intervals')}
       <section class="page">
         ${noticeHtml()}
-        <h1 class="small-h1">Intervals.icu</h1>
-        <p class="lede">Runs go to Intervals.icu, and your existing Intervals → Garmin Connect link sends them on to your Forerunner. Your API key lives only on your private proxy, never in this app.</p>
+        <h1 class="small-h1">Account and Intervals</h1>
+        <p class="lede">Your passcode is your login. It backs up your plan, run results and strength progress to your private Worker and keeps them in sync on every device. It also lets the app send runs to Intervals.icu, and from there to your Forerunner. Your Intervals API key stays on the Worker, never in this app.</p>
+        ${syncBox()}
         <div class="settings form-pad">
           <label class="field"><span>Proxy URL</span><input type="url" inputmode="url" autocomplete="off" data-int="endpoint" value="${esc(planner.intervals.endpoint)}" placeholder="https://runner-strength-intervals.<you>.workers.dev"/></label>
-          <label class="field"><span>App passcode</span><input type="password" autocomplete="off" data-int="passcode" value="${getPasscode() ? '••••••••' : ''}" placeholder="The APP_PASSCODE you set on the proxy"/></label>
+          <label class="field"><span>Passcode</span><input type="password" autocomplete="off" data-int="passcode" value="${getPasscode() ? '••••••••' : ''}" placeholder="The APP_PASSCODE you set on the proxy"/></label>
           <label class="toggle"><span>Send start times (otherwise the workout is placed on the day only)</span><input type="checkbox" data-int="sendStartTime" ${planner.prefs.sendStartTime ? 'checked' : ''}/><i aria-hidden="true"></i></label>
           <div class="button-row"><button type="button" class="primary-button" data-action="pl-test-conn">Test connection</button>${getPasscode() ? '<button type="button" class="quiet-button" data-action="pl-forget-pass">Forget passcode</button>' : ''}</div>
           ${c ? `<p class="conn ${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</p>` : ''}
@@ -633,6 +644,9 @@ export function createPlanner(ctx) {
         ${planner.pendingDeletes.length ? `<h2 class="section-title">Waiting to remove from Intervals</h2><ul class="history">${planner.pendingDeletes.map((d) => `<li><span>${esc(d.name)}</span><span>${formatDay(d.date)}</span></li>`).join('')}</ul><button type="button" class="quiet-button" data-action="pl-retry-deletes">Remove now</button>` : ''}
         <div class="plan-note"><strong>What “Sent to Intervals” means</strong><br/>Intervals.icu has the workout. Garmin Connect usually picks it up within a few minutes, but check your watch's calendar before you rely on it. Only workouts created by this app are updated or removed; nothing else on your calendar is touched.</div>
         <p class="footer-note">Set-up steps are in <code>worker/README.md</code> in the app's GitHub repository.</p>
+        <h2 class="section-title">App updates</h2>
+        <p class="sheet-note">The app updates itself when you reopen it from your home screen. Your plan and connection are kept. Don't delete the app to update it, because that erases them.</p>
+        <button type="button" class="quiet-button" data-action="pl-check-update">Check for updates now</button>
       </section>
     </div>`;
   }
@@ -852,14 +866,25 @@ export function createPlanner(ctx) {
       const input = document.querySelector('[data-int="passcode"]');
       if (input && input.value && !/^•+$/.test(input.value)) setPasscode(input.value.trim());
       const ep = document.querySelector('[data-int="endpoint"]')?.value.trim();
-      if (ep !== undefined) { planner.intervals.endpoint = ep; save(); }
+      if (ep !== undefined) { planner.intervals.endpoint = ep || DEFAULT_PROXY; save(); }
       ui.conn = { ok: true, text: 'Testing…' }; ctx.render();
       try {
         const r = await testConnection(planner.intervals.endpoint);
         ui.conn = { ok: true, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.` };
+        ctx.syncNow?.().then(() => ctx.render());
       } catch (err) { ui.conn = { ok: false, text: err.message }; }
       ctx.render();
     },
+    'pl-check-update': async () => {
+      notify('Checking for updates…'); ctx.render();
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        await reg?.update();
+        if (reg?.installing || reg?.waiting) { notify('Update found. Reloading…'); ctx.render(); return; }
+      } catch { /* offline */ }
+      window.location.reload();
+    },
+    'pl-sync-now': async () => { await ctx.syncNow?.(); ctx.render(); },
     'pl-forget-pass': () => { setPasscode(''); ui.conn = null; ctx.render(); },
     'pl-availability': () => { ui.returnView = ui.view === 'suggest' ? 'suggest' : 'week'; ui.view = 'availability'; ctx.render(); },
     'pl-avail-save': (b) => {
@@ -1058,8 +1083,11 @@ export function createPlanner(ctx) {
       if (!planner.goal.distance && !planner.goal.date && !planner.goal.targetTime) planner.goal = null;
       commit(); return true;
     }
-    if (t.dataset.int === 'endpoint') { planner.intervals.endpoint = t.value.trim(); save(); return true; }
-    if (t.dataset.int === 'passcode') { if (t.value && !/^•+$/.test(t.value)) setPasscode(t.value.trim()); return true; }
+    if (t.dataset.int === 'endpoint') { planner.intervals.endpoint = t.value.trim() || DEFAULT_PROXY; save(); return true; }
+    if (t.dataset.int === 'passcode') {
+      if (t.value && !/^•+$/.test(t.value)) { setPasscode(t.value.trim()); ctx.syncNow?.().then(() => ctx.render()); }
+      return true;
+    }
     if (t.dataset.int === 'sendStartTime') { planner.prefs.sendStartTime = t.checked; commit(); return true; }
     return false;
   }
@@ -1108,6 +1136,7 @@ export function createPlanner(ctx) {
 
   return {
     render, actions, onInput, onChange, attachDrag, strengthFinished, tabs,
+    refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'This week', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', intervals: 'Intervals' }[ui.view] || 'This week'),
     get planner() { return planner; },
     reload() { planner = loadPlanner(read()); },

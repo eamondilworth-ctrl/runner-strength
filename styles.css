@@ -495,3 +495,6 @@ body.planner-bg { background: var(--canvas); }
 
 @media (min-width: 761px) { .week-head { margin: 12px 0 0; border-radius: 22px; } }
 .week-nav-label > span { color: var(--ink); }
+.sync-box { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; padding: 12px 14px; border-radius: 14px; background: var(--sage); color: var(--green); font-size: 14px; font-weight: 650; }
+.sync-box.error { background: var(--warn-pale); color: var(--warn-ink); }
+.sync-box.off { background: var(--card); color: var(--muted); }
