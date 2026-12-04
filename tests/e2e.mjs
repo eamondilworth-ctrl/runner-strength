@@ -409,9 +409,20 @@ assert.equal(await weekLabel(), thisWeek);
 await swipe(sb.x + 30, sb.x + 50); // too short: no change
 assert.equal(await weekLabel(), thisWeek);
 
+// Home order: week strip, then the day, then the overview card with a Week / Month switch
+await page.click('nav.tabs [data-view="week"]');
+assert.ok(await page.evaluate(() => {
+  const y = (sel) => document.querySelector(sel).getBoundingClientRect().top;
+  return y('.week-head') < y('.day-heading') && y('.day-heading') < y('.home-overview .overview');
+}), 'This week, then today, then overview');
+await page.click('[data-action="pl-ov-range"][data-range="month"]');
+assert.match(await page.locator('.ov-stats').innerText(), /Runs[\s\S]*Strength[\s\S]*Distance[\s\S]*km/);
+await page.click('[data-action="pl-ov-range"][data-range="week"]');
+assert.match(await page.locator('.home-overview .overview').innerText(), /Workouts:/);
+
 // 16. Completed runs come in from Intervals, tick off the plan and show the watch numbers
 const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }));
-activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84 });
+activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84, device_name: 'Garmin Forerunner 265' });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
 await page.click('[data-action="cog"], .cog-button');
 await page.click('[data-action="pl-pull-runs"]');
@@ -422,6 +433,7 @@ await page.click(`.strip-day[data-date="${todayStr}"]`);
 const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.4 km' });
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box');
+assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:05/);
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
 assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);

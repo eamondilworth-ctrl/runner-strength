@@ -791,3 +791,15 @@ body.dragging { overflow: hidden; }
 .act-laps td { padding: 6px 6px 6px 0; border-top: 1px solid var(--line); }
 .act-laps tr.rec td { color: var(--muted); }
 .act-link { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--green-dark); text-decoration: none; }
+
+/* Home overview card under today's workouts, with a Week / Month switch */
+.home-overview.below .overview { margin-top: 20px; }
+.ov-switch { display: inline-flex; margin: 12px 0 14px; padding: 3px; border-radius: 999px; background: var(--track); }
+.ov-switch button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+.ov-switch button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.ov-month { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.ov-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ov-stat span { display: block; font-size: 12px; color: var(--muted); }
+.ov-stat strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.ov-stat small { display: block; font-size: 12px; color: var(--muted); }
+@media (prefers-color-scheme: dark) { .ov-switch button.on { background: #3a4249; color: #fff; } }
