@@ -489,7 +489,7 @@ export function createPlanner(ctx) {
     if (ui.menu) return sheetWrap(sessionTitle(s), `<div class="sheet-menu" role="menu">${menu}</div>`, false, menuButton);
     return sheetWrap(sessionTitle(s), `${act ? `${result}<h3 class="sheet-sub">Planned</h3>${details}` : `${details}${result}`}
       ${primary}
-      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton, isRun ? `themed ${kindCls(s)}` : '');
+      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton, `${isRun ? `themed ${kindCls(s)}` : ''}${act ? ' full' : ''}`);
   }
 
   // The run as recorded by the watch, pulled from Intervals.icu.

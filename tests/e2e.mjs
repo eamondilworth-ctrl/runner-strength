@@ -456,18 +456,23 @@ assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:0
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 // Overview (stats + street map) is the first tab; Splits and Charts sit beside it
 assert.match(await sheet('.act-tabs').innerText(), /Overview\s+Splits\s+Charts/);
+const sheetH = async () => Math.round((await page.locator('.sheet').boundingBox()).height);
+const fullH = await sheetH();
+assert.ok(fullH > (page.viewportSize().height * 0.9), 'completed run opens full screen');
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km/);
 await page.waitForSelector('.sheet .run-map.leaflet-container path.leaflet-interactive');
 assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap/);
 assert.equal(await page.locator('.sheet .act-laps').count(), 0);
-if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: process.env.ACT_SHOT0 }); }
+if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: process.env.ACT_SHOT0 }); await page.setViewportSize({ width: 390, height: 664 }); }
 await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
+assert.equal(await sheetH(), fullH, 'same height on Splits');
 assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);
 assert.equal(await page.locator('.sheet .run-map').count(), 0);
 if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
 await sheet('[data-action="pl-act-tab"][data-tab="charts"]').click();
 assert.ok(await page.locator('.sheet .trace-chart').count() >= 2, 'pace and heart rate charts');
+assert.equal(await sheetH(), fullH, 'same height on Charts');
 const paceSvg = page.locator('.sheet .trace-chart.pace svg');
 await paceSvg.scrollIntoViewIfNeeded();
 const pb = await paceSvg.boundingBox();

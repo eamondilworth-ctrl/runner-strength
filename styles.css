@@ -969,3 +969,5 @@ html, body { overscroll-behavior: none; }
 .drift-grid strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
 .drift-grid small { display: block; font-size: 12px; color: var(--muted); }
 .themed .trace-chart .line.second, .trace-chart.pace .line.second { stroke: var(--ink); }
+/* A completed run's pop-up always fills the screen, so switching tabs never changes its height. */
+.sheet.full { top: calc(env(safe-area-inset-top) + 10px); max-height: none; }
