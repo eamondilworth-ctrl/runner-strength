@@ -156,20 +156,22 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // This Week
   // -------------------------------------------------------------------------
-  // Month summary for the Home overview card. month: 'YYYY-MM'.
-  function monthOverview(month) {
-    const m = monthTotals(planner, month);
-    const runsDone = monthSessions(planner, month).filter((s) => s.type === 'run' && s.status === 'completed');
-    const km = Math.round(runsDone.reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
-    const name = formatDay(`${month}-01`, { month: 'long', year: 'numeric' });
-    const stat = (label, value, sub) => `<div class="ov-stat"><span>${label}</span><strong>${value}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
-    return `<p class="ov-month">${esc(name)}</p>
-      <div class="ov-stats">
-        ${stat('Runs', m.run.completed.count, `of ${m.run.planned.count} planned`)}
-        ${stat('Strength', m.strength.completed.count, `of ${m.strength.planned.count} planned`)}
-        ${stat('Distance', `${km} km`, m.run.completed.minutes ? minutesText(m.run.completed.minutes) : '')}
-      </div>`;
+  // One column of the Home overview card (week or month). t: weekTotals/monthTotals shape.
+  function ovColumn(title, t, km) {
+    const planned = t.run.planned.count + t.strength.planned.count;
+    const done = t.run.completed.count + t.strength.completed.count;
+    const pct = planned ? Math.round((done / planned) * 100) : 0;
+    return `<div class="ov-col">
+      <h4>${esc(title)}</h4>
+      <div class="ov-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <div class="ov-line"><span>Runs</span><strong>${t.run.completed.count}/${t.run.planned.count}</strong></div>
+      <div class="ov-line"><span>Strength</span><strong>${t.strength.completed.count}/${t.strength.planned.count}</strong></div>
+      <div class="ov-line"><span>Distance</span><strong>${km} km</strong></div>
+      <div class="ov-line"><span>Time</span><strong>${minutesText(t.run.completed.minutes)}</strong></div>
+    </div>`;
   }
+  const monthKm = (month) => Math.round(monthSessions(planner, month).filter((s) => s.type === 'run' && s.status === 'completed')
+    .reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
 
   function renderWeek() {
     const start = ui.weekStart;
@@ -201,13 +203,12 @@ export function createPlanner(ctx) {
     const chip = a.available ? `${minutesText(a.minutes)}${a.override ? ' · this week' : ''}` : `Rest day${a.override ? ' · this week' : ''}`;
     const heading = sel === today() ? "Today's workouts" : `${DAY_NAMES[dayIndex(sel)]}'s workouts`;
 
-    const segments = Array.from({ length: Math.max(1, counted.length) }, (_, i) => `<i class="${i < done.length ? 'on' : ''}"></i>`).join('');
 
     const pending = planner.pendingDeletes.length
       ? `<div class="notice warn"><span>${planner.pendingDeletes.length} removed run${planner.pendingDeletes.length === 1 ? ' is' : 's are'} still on Intervals.</span><button type="button" class="quiet-button small" data-action="pl-retry-deletes">Remove now</button></div>` : '';
 
     return `<div class="app-shell planner">
-      ${topbarHome()}
+      ${topbarHome(sel)}
       ${tabs('week')}
       <section class="week-head">
         <div class="week-nav">
@@ -228,11 +229,10 @@ export function createPlanner(ctx) {
         </div>
         ${a.available && used > a.minutes ? `<p class="day-warn">Planned ${minutesText(used)}, but only ${minutesText(a.minutes)} available.</p>` : ''}
         ${!a.available && dayList.some((s) => s.status === 'planned') ? '<p class="day-warn">This is marked as a rest day.</p>' : ''}
-        <button type="button" class="add-button" data-action="pl-add" data-date="${sel}">+ Add session</button>
 
-        <div class="week-actions">
-          <button type="button" class="primary-button dark" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
-        </div>
+        <div class="week-status">${toSend.length || planner.pendingDeletes.length
+          ? `<button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button>`
+          : `<span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span>`}</div>
         ${pending}
       <div class="home-overview below">
         <div class="overview">
@@ -242,18 +242,13 @@ export function createPlanner(ctx) {
             <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
             <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
           </div>` : ''}
-          <div class="ov-switch" role="tablist">
-            <button type="button" role="tab" class="${ui.ovRange === 'month' ? '' : 'on'}" aria-selected="${ui.ovRange !== 'month'}" data-action="pl-ov-range" data-range="week">Week</button>
-            <button type="button" role="tab" class="${ui.ovRange === 'month' ? 'on' : ''}" aria-selected="${ui.ovRange === 'month'}" data-action="pl-ov-range" data-range="month">Month</button>
+          <div class="ov-cols">
+            ${ovColumn(isThisWeek ? 'This week' : 'Week', t, kmDone)}
+            ${ovColumn(formatDay(`${sel.slice(0, 7)}-01`, { month: 'long' }), monthTotals(planner, sel.slice(0, 7)), monthKm(sel.slice(0, 7)))}
           </div>
-          ${ui.ovRange === 'month' ? monthOverview(sel.slice(0, 7)) : `
-          <div class="segments" aria-hidden="true">${segments}</div>
-          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
-          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>`}
         </div>
       </div>
 
-        <button type="button" class="link-button glance-link" data-action="pl-tab" data-view="overview">See the week at a glance →</button>
       </section>
       ${renderSheet()}
     </div>`;
@@ -264,7 +259,8 @@ export function createPlanner(ctx) {
 
   const COG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   const cog = (active = false) => `<button type="button" class="cog-button ${active ? 'active' : ''}" data-action="pl-tab" data-view="intervals" aria-label="Settings" ${active ? 'aria-current="page"' : ''}>${COG}</button>`;
-  const topbarHome = () => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div>${cog(ui.view === 'intervals')}</header>`;
+  const addCircle = (date) => `<button type="button" class="cog-button add-circle" data-action="pl-add" data-date="${date}" aria-label="Add a session on ${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
+  const topbarHome = (addDate) => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div><div class="topbar-actions">${addDate ? addCircle(addDate) : ''}${cog(ui.view === 'intervals')}</div></header>`;
 
   // -------------------------------------------------------------------------
   // Bottom sheets
@@ -1280,7 +1276,6 @@ export function createPlanner(ctx) {
       ui.menu = false; commit();
     },
     'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
-    'pl-ov-range': (b) => { ui.ovRange = b.dataset.range; ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
     'pl-status': (b) => {
       setStatus(planner, b.dataset.id, b.dataset.status);

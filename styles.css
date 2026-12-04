@@ -792,14 +792,23 @@ body.dragging { overflow: hidden; }
 .act-laps tr.rec td { color: var(--muted); }
 .act-link { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--green-dark); text-decoration: none; }
 
-/* Home overview card under today's workouts, with a Week / Month switch */
-.home-overview.below .overview { margin-top: 20px; }
-.ov-switch { display: inline-flex; margin: 12px 0 14px; padding: 3px; border-radius: 999px; background: var(--track); }
-.ov-switch button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
-.ov-switch button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
-.ov-month { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
-.ov-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ov-stat span { display: block; font-size: 12px; color: var(--muted); }
-.ov-stat strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
-.ov-stat small { display: block; font-size: 12px; color: var(--muted); }
-@media (prefers-color-scheme: dark) { .ov-switch button.on { background: #3a4249; color: #fff; } }
+/* Home overview card under today's workouts: this week and this month side by side */
+.home-overview.below .overview { margin-top: 14px; padding: 14px 16px; }
+.home-overview.below .overview-head h3 { font-size: 17px; }
+.home-overview.below .sheet-more.small { width: 32px; height: 32px; }
+.ov-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 6px; }
+.ov-col h4 { margin: 0 0 8px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ov-bar { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; margin-bottom: 10px; }
+.ov-bar i { display: block; height: 100%; background: var(--green); border-radius: 99px; }
+.ov-line { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 1px 0; font-size: 14px; color: var(--muted); }
+.ov-line strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Header + button and the small send status */
+.topbar-actions { display: flex; align-items: center; gap: 10px; }
+.add-circle { color: var(--green-dark); }
+.add-circle svg { width: 22px; height: 22px; }
+.week-status { margin-top: 10px; text-align: center; }
+.send-chip { border: 0; border-radius: 99px; padding: 8px 16px; background: var(--strip-ink); color: var(--card); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.up-to-date { font-size: 13px; color: var(--muted); }
+.planner .week-page .glance-link { margin-top: 12px; }
+@media (prefers-color-scheme: dark) { .add-circle { background: #2a3035; color: var(--green); } .send-chip { background: var(--green); color: var(--on-green); } }
