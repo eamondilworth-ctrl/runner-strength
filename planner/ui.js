@@ -60,6 +60,25 @@ export function createPlanner(ctx) {
 
   const kmText = (km) => String(Math.round(km * 10) / 10);
 
+  // Scroll pickers: on iPhone a <select> opens the native wheel, so numbers
+  // are picked, never typed. The current value is always kept as an option.
+  const range = (from, to, step) => { const out = []; for (let v = from; v <= to + 1e-9; v += step) out.push(Math.round(v * 100) / 100); return out; };
+  const KM_VALUES = [...range(0.1, 3, 0.1), ...range(3.5, 60, 0.5)];
+  const PACE_VALUES = range(150, 720, 5);
+  function picker(attrs, values, current, label = String, blank = null) {
+    const list = [...values];
+    const cur = current === '' || current == null ? null : Number(current);
+    if (cur != null && !list.some((v) => Math.abs(v - cur) < 1e-9)) { list.push(cur); list.sort((a, b) => a - b); }
+    const blankOpt = blank != null ? `<option value="" ${cur == null ? 'selected' : ''}>${esc(blank)}</option>` : '';
+    return `<select class="picker" ${attrs}>${blankOpt}${list.map((v) => `<option value="${v}" ${cur != null && Math.abs(v - cur) < 1e-9 ? 'selected' : ''}>${esc(label(v))}</option>`).join('')}</select>`;
+  }
+  // Pace picker: values are "m:ss" strings so existing parsing keeps working.
+  function pacePicker(attrs, seconds, blank = '—') {
+    const list = [...PACE_VALUES];
+    if (seconds != null && !list.includes(Math.round(seconds))) { list.push(Math.round(seconds)); list.sort((a, b) => a - b); }
+    return `<select class="picker pace" ${attrs}><option value="" ${seconds == null ? 'selected' : ''}>${esc(blank)}</option>${list.map((v) => `<option value="${formatPace(v)}" ${seconds != null && Math.round(seconds) === v ? 'selected' : ''}>${formatPace(v)}</option>`).join('')}</select>`;
+  }
+
   function runSummary(run) {
     const t = workoutTotals(run, easyPace());
     return `${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${kmText(t.km)} km`;
@@ -251,7 +270,7 @@ export function createPlanner(ctx) {
         const opts = [m - 10, m - 15, m - 20, Math.round(m * 0.75)].filter((v, i, arr) => v >= 10 && arr.indexOf(v) === i);
         return sheetWrap('Shorten run', `<p class="sheet-note">Now about ${minutesText(m)}. Warmup and cooldown stay; the main part shrinks.</p>
           <div class="choice-grid">${opts.map((v) => `<button type="button" class="quiet-button" data-action="pl-shorten-to" data-id="${s.id}" data-min="${v}">${minutesText(v)}</button>`).join('')}</div>
-          <label class="field inline"><span>Or fit to</span><input type="number" min="10" max="300" inputmode="numeric" data-shorten-min value="${Math.max(10, m - 10)}"/><button type="button" class="quiet-button" data-action="pl-shorten-custom" data-id="${s.id}">Apply</button></label>`);
+          <label class="field inline"><span>Or fit to</span>${picker('data-shorten-min aria-label="Minutes"', range(10, 300, 5), Math.max(10, Math.round((m - 10) / 5) * 5), (v) => minutesText(v))}<button type="button" class="quiet-button" data-action="pl-shorten-custom" data-id="${s.id}">Apply</button></label>`);
       }
       case 'swap': {
         if (s.type === 'strength') return '';
@@ -321,7 +340,9 @@ export function createPlanner(ctx) {
       </div>
       <div class="quick-amount">
         <button type="button" class="round-button" data-action="pl-quick-step" data-delta="-${step}" aria-label="Less">−</button>
-        <label><input type="number" inputmode="decimal" min="${q.by === 'distance' ? 1 : 10}" max="${q.by === 'distance' ? 60 : 300}" step="${q.by === 'distance' ? 0.5 : 5}" value="${value}" data-quick="${q.by}" aria-label="${q.by === 'distance' ? 'Kilometres' : 'Minutes'}"/><span>${q.by === 'distance' ? 'km' : 'min'}</span></label>
+        ${q.by === 'distance'
+    ? picker('data-quick="distance" aria-label="Kilometres"', range(1, 60, 0.5), q.km, (v) => `${v} km`)
+    : picker('data-quick="time" aria-label="Minutes"', range(10, 300, 5), q.minutes, (v) => minutesText(v))}
         <button type="button" class="round-button" data-action="pl-quick-step" data-delta="${step}" aria-label="More">+</button>
       </div>
       <p class="sheet-note quick-total">${q.by === 'distance' ? `About ${minutesText(t.minutes)}` : `About ${kmText(t.km)} km`}${(q.by === 'time' ? Math.abs(t.minutes - q.minutes) >= 3 : Math.abs(t.km - q.km) >= 0.5) ? ` · ${q.by === 'time' ? minutesText(t.minutes) : `${kmText(t.km)} km`} with whole reps` : ''}</p>
@@ -399,8 +420,8 @@ export function createPlanner(ctx) {
     const planned = workoutTotals(s.run, easyPace());
     return sheetWrap('How did it go?', `<p class="sheet-note">Planned ${minutesText(planned.minutes)} · about ${planned.km} km. Actual results are stored separately from the plan.</p>
       <div class="form-grid">
-        <label class="field"><span>Duration (min)</span><input type="number" min="0" max="600" inputmode="numeric" data-fb="minutes" value="${esc(r.minutes ?? '')}" placeholder="${planned.minutes}"/></label>
-        <label class="field"><span>Distance (km)</span><input type="number" min="0" max="200" step="0.01" inputmode="decimal" data-fb="km" value="${esc(r.km ?? '')}" placeholder="${planned.km}"/></label>
+        <label class="field"><span>Duration (min)</span>${picker('data-fb="minutes"', range(1, 300, 1), r.minutes ?? '', (v) => `${v} min`, `– (planned ${planned.minutes})`)}</label>
+        <label class="field"><span>Distance (km)</span>${picker('data-fb="km"', KM_VALUES, r.km ?? '', (v) => `${v} km`, `– (planned ${kmText(planned.km)})`)}</label>
         <label class="field"><span>Compared with plan</span><select data-fb="feel"><option value="">–</option>${[['easier', 'Easier than expected'], ['expected', 'As expected'], ['harder', 'Harder than expected']].map(([v, l]) => `<option value="${v}" ${r.feel === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>Effort (1-10)</span><select data-fb="effort"><option value="">–</option>${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}" ${Number(r.effort) === i + 1 ? 'selected' : ''}>${i + 1}${i === 2 ? ' easy' : i === 6 ? ' hard' : i === 9 ? ' max' : ''}</option>`).join('')}</select></label>
       </div>
@@ -414,7 +435,7 @@ export function createPlanner(ctx) {
     return sheetWrap(`${formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' })}`, `
       <p class="sheet-note">Change this date only. Your usual ${DAY_NAMES[dayIndex(date)]} is ${usual.available ? minutesText(usual.minutes) : 'a rest day'}.</p>
       <label class="toggle"><span>Available to train</span><input type="checkbox" data-avail-available ${a.available ? 'checked' : ''}/><i aria-hidden="true"></i></label>
-      <label class="field inline"><span>Minutes available</span><input type="number" min="0" max="600" step="5" inputmode="numeric" data-avail-minutes value="${a.minutes}"/></label>
+      <label class="field inline"><span>Minutes available</span>${picker('data-avail-minutes', range(0, 300, 5), a.minutes, (v) => minutesText(v))}</label>
       <button type="button" class="primary-button full" data-action="pl-avail-save" data-date="${date}">Save for this date only</button>
       ${a.override ? `<button type="button" class="quiet-button full-width" data-action="pl-avail-reset" data-date="${date}">Back to my usual ${DAY_NAMES[dayIndex(date)]}</button>` : ''}
       <button type="button" class="link-button" data-action="pl-avail-default" data-date="${date}">Make this my usual ${DAY_NAMES[dayIndex(date)]} instead</button>`);
@@ -457,14 +478,14 @@ export function createPlanner(ctx) {
       <div class="step-edit-row">
         <select data-step-field="by" aria-label="Measure by"><option value="time" ${st.measure.by === 'time' ? 'selected' : ''}>Time</option><option value="distance" ${st.measure.by === 'distance' ? 'selected' : ''}>Distance</option></select>
         ${st.measure.by === 'time'
-    ? `<input type="text" inputmode="decimal" data-step-field="seconds" value="${durText(st.measure.seconds)}" aria-label="Duration (min:sec)" class="short"/><span class="unit">min:sec</span>`
-    : `<input type="number" step="0.05" min="0.05" inputmode="decimal" data-step-field="km" value="${st.measure.km}" aria-label="Distance (km)" class="short"/><span class="unit">km</span>`}
+    ? `${picker('data-step-field="min" aria-label="Minutes"', range(0, 180, 1), Math.floor(st.measure.seconds / 60), (v) => `${v} min`)}${picker('data-step-field="sec" aria-label="Seconds"', range(0, 55, 5), st.measure.seconds % 60, (v) => `${v} s`)}`
+    : picker('data-step-field="km" aria-label="Distance"', KM_VALUES, st.measure.km, (v) => `${v} km`)}
       </div>
       ${st.type === 'rest' ? '<div class="step-edit-row"><span class="unit">Sent as a Garmin Rest step (intensity=rest), with no pace target.</span></div>' : `${st.type === 'recovery' ? '<div class="step-edit-row"><span class="unit">Sent as a Garmin Recovery step (intensity=recovery), not Rest.</span></div>' : ''}<div class="step-edit-row">
         <span class="unit">Pace</span>
-        <input type="text" inputmode="decimal" data-step-field="slow" value="${st.pace ? formatPace(st.pace.slow) : ''}" placeholder="none" aria-label="Slowest pace" class="short"/>
+        ${pacePicker('data-step-field="slow" aria-label="Slowest pace"', st.pace ? st.pace.slow : null, 'none')}
         <span class="unit">to</span>
-        <input type="text" inputmode="decimal" data-step-field="fast" value="${st.pace ? formatPace(st.pace.fast) : ''}" placeholder="none" aria-label="Fastest pace" class="short"/>
+        ${pacePicker('data-step-field="fast" aria-label="Fastest pace"', st.pace ? st.pace.fast : null, 'none')}
         <span class="unit">/km</span>
       </div>`}
       <div class="step-tools">
@@ -491,7 +512,7 @@ export function createPlanner(ctx) {
     const w = b.workout;
     const steps = w.steps.map((st, i) => (st.type === 'repeat'
       ? `<div class="repeat-edit" data-step-path="${i}">
-          <div class="step-edit-row"><input type="number" min="1" max="50" inputmode="numeric" data-step-field="reps" value="${st.reps}" class="short" aria-label="Repeats"/><span class="unit">×</span><input type="text" data-step-field="label" value="${esc(st.label)}" maxlength="40" placeholder="Block name" aria-label="Block name"/></div>
+          <div class="step-edit-row">${picker('data-step-field="reps" aria-label="Repeats"', range(1, 30, 1), st.reps)}<span class="unit">×</span><input type="text" data-step-field="label" value="${esc(st.label)}" maxlength="40" placeholder="Block name" aria-label="Block name"/></div>
           ${st.steps.map((inner, j) => stepEditor(inner, `${i}.${j}`, true)).join('')}
           <label class="check"><input type="checkbox" data-step-field="skipLastRest" ${st.skipLastRest ? 'checked' : ''}/> Leave out the rest/recovery after the final rep</label>
           <div class="step-tools"><button type="button" data-action="pl-step-add" data-path="${i}" data-type="run">+ Run</button><button type="button" data-action="pl-step-add" data-path="${i}" data-type="rest">+ Rest</button><button type="button" data-action="pl-step-add" data-path="${i}" data-type="recovery">+ Recovery</button>
@@ -507,7 +528,7 @@ export function createPlanner(ctx) {
         <label class="field"><span>Name</span><input type="text" maxlength="80" data-builder="name" value="${esc(w.name)}"/></label>
         <div class="form-grid">
           <label class="field"><span>Start from template</span><select data-builder="template"><option value="">Keep current</option>${TEMPLATE_IDS.map((k) => `<option value="${k}">${esc(TEMPLATE_NAMES[k])}</option>`).join('')}<option value="garmin-test">Garmin integration test (10 min)</option></select></label>
-          <label class="field"><span>Fit to total time (min)</span><span class="inline-input"><input type="number" min="10" max="300" inputmode="numeric" data-builder="fit" value="${workoutTotals(w, easyPace()).minutes}"/><button type="button" class="quiet-button" data-action="pl-builder-fit">Fit</button></span></label>
+          <label class="field"><span>Fit to total time (min)</span><span class="inline-input">${picker('data-builder="fit" aria-label="Total minutes"', range(10, 300, 5), Math.max(10, Math.round(workoutTotals(w, easyPace()).minutes / 5) * 5), (v) => minutesText(v))}<button type="button" class="quiet-button" data-action="pl-builder-fit">Fit</button></span></label>
         </div>
         <label class="field"><span>Notes / cues (optional, shown in Intervals)</span><textarea rows="2" maxlength="500" data-builder="notes" placeholder="Relaxed shoulders on the reps">${esc(w.notes || '')}</textarea></label>
         <h2 class="section-title">Steps</h2>
@@ -607,7 +628,7 @@ export function createPlanner(ctx) {
     const rows = DAY_NAMES.map((name, i) => {
       const a = planner.defaultAvailability[i];
       return `<div class="avail-row"><label class="toggle compact"><span>${name}</span><input type="checkbox" data-default-available="${i}" ${a.available ? 'checked' : ''}/><i aria-hidden="true"></i></label>
-        <label class="avail-min"><input type="number" min="0" max="600" step="5" inputmode="numeric" data-default-minutes="${i}" value="${a.minutes}" ${a.available ? '' : 'disabled'} aria-label="${name} minutes"/><span>min</span></label></div>`;
+        <label class="avail-min">${picker(`data-default-minutes="${i}" ${a.available ? '' : 'disabled'} aria-label="${name} minutes"`, range(0, 300, 5), a.minutes, (v) => minutesText(v))}</label></div>`;
     }).join('');
     const overrides = weekDates(ui.weekStart).filter((d) => planner.overrides[d]);
     return `<div class="app-shell planner">
@@ -648,7 +669,7 @@ export function createPlanner(ctx) {
   function pacesAndGoal() {
     const paceRows = Object.keys(PACE_NAMES).map((k) => {
       const p = planner.paces[k];
-      return `<div class="pace-row"><span>${PACE_NAMES[k]}</span><input type="text" inputmode="decimal" data-pace="${k}" data-end="slow" value="${p ? formatPace(p.slow) : ''}" placeholder="—" aria-label="${PACE_NAMES[k]} slowest"/><span class="unit">to</span><input type="text" inputmode="decimal" data-pace="${k}" data-end="fast" value="${p ? formatPace(p.fast) : ''}" placeholder="—" aria-label="${PACE_NAMES[k]} fastest"/><span class="unit">/km</span></div>`;
+      return `<div class="pace-row"><span>${PACE_NAMES[k]}</span>${pacePicker(`data-pace="${k}" data-end="slow" aria-label="${PACE_NAMES[k]} slowest"`, p ? p.slow : null)}<span class="unit">to</span>${pacePicker(`data-pace="${k}" data-end="fast" aria-label="${PACE_NAMES[k]} fastest"`, p ? p.fast : null)}<span class="unit">/km</span></div>`;
     }).join('');
     const g = planner.goal || {};
     const goalPace = goalPaceText(g);
@@ -1114,6 +1135,11 @@ export function createPlanner(ctx) {
         const f = t.dataset.stepField;
         if (f === 'label') step.label = t.value;
         else if (f === 'seconds') { const v = parseDur(t.value); if (v > 0) step.measure.seconds = v; }
+        else if (f === 'min' || f === 'sec') {
+          const row = t.closest('.step-edit-row');
+          const v = Number(row.querySelector('[data-step-field="min"]').value) * 60 + Number(row.querySelector('[data-step-field="sec"]').value);
+          if (v > 0) step.measure.seconds = v;
+        }
         else if (f === 'km') { const v = Number(t.value); if (v > 0) step.measure.km = v; }
         else if (f === 'reps') { const v = Math.round(Number(t.value)); if (v >= 1 && v <= 50) step.reps = v; }
         else if (f === 'slow' || f === 'fast') {
