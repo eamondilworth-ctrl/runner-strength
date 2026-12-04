@@ -80,3 +80,15 @@ test('validation catches bad input', () => {
   assert.ok(validateWorkout({ name: '', steps: [] }).length >= 2);
   assert.deepEqual(validateWorkout(garminTestWorkout()), []);
 });
+
+test('fitToKm sets a distance main step for steady runs and keeps interval structure', async () => {
+  const { fitToKm, makeTemplate, workoutTotals, DEFAULT_PACES } = await import('../planner/runs.js');
+  const easy = fitToKm(makeTemplate('easy', DEFAULT_PACES), 8);
+  assert.ok(Math.abs(workoutTotals(easy).km - 8) < 0.2, `easy km ${workoutTotals(easy).km}`);
+  assert.ok(easy.steps.some((s) => s.type === 'run' && s.measure.by === 'distance'));
+  const long = fitToKm(makeTemplate('long', DEFAULT_PACES), 16);
+  assert.ok(Math.abs(workoutTotals(long).km - 16) < 0.3);
+  const iv = fitToKm(makeTemplate('intervals', DEFAULT_PACES), 10);
+  assert.ok(iv.steps.some((s) => s.type === 'repeat'));
+  assert.ok(Math.abs(workoutTotals(iv).km - 10) < 2, `intervals km ${workoutTotals(iv).km}`);
+});

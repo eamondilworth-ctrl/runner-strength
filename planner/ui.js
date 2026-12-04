@@ -12,7 +12,7 @@ import {
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
-  workoutTotals, validateWorkout, fitToMinutes, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
+  workoutTotals, validateWorkout, fitToMinutes, fitToKm, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode } from './intervals.js';
 
@@ -209,7 +209,7 @@ export function createPlanner(ctx) {
   }
 
   // Coloured workout tiles for choosing a run type.
-  const tiles = (action, extra) => `<div class="tiles">${TEMPLATE_IDS.map((k) => `<button type="button" class="tile kind-${k}" data-action="${action}" data-kind="${k}" ${extra}><span>${esc(TEMPLATE_NAMES[k])}</span><small>${esc(runSummary(makeTemplate(k, planner.paces)))}</small></button>`).join('')}</div>`;
+  const tiles = (action, extra) => `<div class="tiles">${TEMPLATE_IDS.map((k) => `<button type="button" class="tile kind-${k}" data-action="${action}" data-kind="${k}" ${extra}><span>${esc(TEMPLATE_NAMES[k])}</span></button>`).join('')}</div>`;
 
   const topbarHome = () => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div></header>`;
 
@@ -242,6 +242,7 @@ export function createPlanner(ctx) {
     if (sh.id && !s) return '';
     switch (sh.kind) {
       case 'add': return sheetAdd(sh.date);
+      case 'quick': return sheetQuick();
       case 'session': return sheetSession(s);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
       case 'duplicate': return sheetWrap(`Duplicate ${sessionTitle(s)}`, `<p class="sheet-note">Pick the day for the copy. The copy is a new workout on Intervals.</p>${dayPicker('pl-duplicate-to', s.id, null)}`);
@@ -296,6 +297,38 @@ export function createPlanner(ctx) {
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
       <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
       <div class="choice-list">${['A', 'B'].map((l) => `<button type="button" class="choice" data-action="pl-new-strength" data-date="${date}" data-letter="${l}">Strength ${l}: ${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' <small>already planned this week</small>' : ''}</button>`).join('')}</div>`);
+  }
+
+  // Quick create: pick a time or distance, see the suggested workout, add it.
+  function quickWorkout() {
+    const q = ui.quick;
+    const base = makeTemplate(q.kind, planner.paces);
+    return q.by === 'distance' ? fitToKm(base, q.km, easyPace()) : fitToMinutes(base, q.minutes, easyPace());
+  }
+  function sheetQuick() {
+    const q = ui.quick;
+    const w = quickWorkout();
+    const t = workoutTotals(w, easyPace());
+    const step = q.by === 'distance' ? 0.5 : 5;
+    const value = q.by === 'distance' ? q.km : q.minutes;
+    const first = daysBetween(today(), q.date) > 6 ? q.date : today();
+    const dayChips = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+    return sheetWrap(TEMPLATE_NAMES[q.kind], `
+      <div class="quick-days" role="group" aria-label="Day">${dayChips.map((d) => `<button type="button" class="quick-day ${d === q.date ? 'on' : ''}" data-action="pl-quick-date" data-date="${d}"><small>${d === today() ? 'Today' : DAY_SHORT[dayIndex(d)]}</small><strong>${Number(d.slice(8))}</strong></button>`).join('')}</div>
+      <div class="segmented" role="group" aria-label="Plan by">
+        <button type="button" class="${q.by === 'time' ? 'on' : ''}" data-action="pl-quick-by" data-by="time">Time</button>
+        <button type="button" class="${q.by === 'distance' ? 'on' : ''}" data-action="pl-quick-by" data-by="distance">Distance</button>
+      </div>
+      <div class="quick-amount">
+        <button type="button" class="round-button" data-action="pl-quick-step" data-delta="-${step}" aria-label="Less">−</button>
+        <label><input type="number" inputmode="decimal" min="${q.by === 'distance' ? 1 : 10}" max="${q.by === 'distance' ? 60 : 300}" step="${q.by === 'distance' ? 0.5 : 5}" value="${value}" data-quick="${q.by}" aria-label="${q.by === 'distance' ? 'Kilometres' : 'Minutes'}"/><span>${q.by === 'distance' ? 'km' : 'min'}</span></label>
+        <button type="button" class="round-button" data-action="pl-quick-step" data-delta="${step}" aria-label="More">+</button>
+      </div>
+      <p class="sheet-note quick-total">${q.by === 'distance' ? `About ${minutesText(t.minutes)}` : `About ${kmText(t.km)} km`}${(q.by === 'time' ? Math.abs(t.minutes - q.minutes) >= 3 : Math.abs(t.km - q.km) >= 0.5) ? ` · ${q.by === 'time' ? minutesText(t.minutes) : `${kmText(t.km)} km`} with whole reps` : ''}</p>
+      ${stepsPreview(w)}
+      <button type="button" class="primary-button full" data-action="pl-quick-add" data-send="1">Add and send to Intervals</button>
+      <button type="button" class="quiet-button full" data-action="pl-quick-add">Add to calendar only</button>
+      <div class="sheet-foot"><button type="button" class="link-button" data-action="pl-quick-edit">Edit in full editor</button></div>`);
   }
 
   function sheetSession(s) {
@@ -608,6 +641,7 @@ export function createPlanner(ctx) {
         ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
           <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}
       </section>
+      ${renderSheet()}
     </div>`;
   }
 
@@ -796,11 +830,44 @@ export function createPlanner(ctx) {
       const date = b.dataset.date;
       const a = availabilityFor(planner, date);
       const used = sessionsOn(planner, date).reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
+      if (!b.dataset.fav && TEMPLATE_IDS.includes(b.dataset.kind) && b.dataset.kind !== 'custom') {
+        const t = workoutTotals(makeTemplate(b.dataset.kind, planner.paces), easyPace());
+        const free = a.available ? a.minutes - used : 0;
+        const minutes = free >= 15 && t.minutes > free ? Math.floor(free / 5) * 5 : t.minutes;
+        ui.quick = { kind: b.dataset.kind, date: date < today() ? today() : date, by: 'time', minutes, km: Math.max(1, Math.round(t.km * 2) / 2) };
+        ui.sheet = { kind: 'quick' }; ctx.render(); return;
+      }
       let run = runFor(b);
       if (!run) return;
       const free = a.available ? a.minutes - used : 0;
       if (!b.dataset.fav && b.dataset.kind !== 'garmin-test' && free >= 15 && workoutTotals(run, easyPace()).minutes > free) run = fitToMinutes(run, free, easyPace());
       openBuilder({ workout: run, date });
+    },
+    'pl-quick-date': (b) => { ui.quick.date = b.dataset.date; ctx.render(); },
+    'pl-quick-by': (b) => {
+      const q = ui.quick; if (q.by === b.dataset.by) return;
+      const t = workoutTotals(quickWorkout(), easyPace());
+      if (b.dataset.by === 'distance') q.km = Math.max(1, Math.round(t.km * 2) / 2); else q.minutes = Math.max(10, Math.round(t.minutes / 5) * 5);
+      q.by = b.dataset.by; ctx.render();
+    },
+    'pl-quick-step': (b) => {
+      const q = ui.quick; const d = Number(b.dataset.delta);
+      if (q.by === 'distance') q.km = Math.min(60, Math.max(1, Math.round((q.km + d) * 2) / 2));
+      else q.minutes = Math.min(300, Math.max(10, q.minutes + d));
+      ctx.render();
+    },
+    'pl-quick-edit': () => { const w = quickWorkout(); const date = ui.quick.date; ui.sheet = null; ui.quick = null; openBuilder({ workout: w, date }); },
+    'pl-quick-add': async (b) => {
+      const w = quickWorkout(); const date = ui.quick.date;
+      const s = addSession(planner, { date, type: 'run', run: w });
+      ui.sheet = null; ui.quick = null;
+      ui.weekStart = weekStartOf(date); ui.selectedDate = date; ui.view = 'week'; ctx.setView('planner');
+      const when = formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' });
+      if (!b.dataset.send) { notify(`${w.name} added to ${when}.`); commit(); return; }
+      if (!configured()) { notify(`${w.name} added to ${when}. Sign in on the Settings tab to send it to Intervals.`, 'warn'); commit(); return; }
+      save(); notify(`${w.name} added to ${when}. Sending…`); ctx.render();
+      const r = await sendSessions([planner.sessions[s.id]]);
+      notify(sendMessage(r, w.name), r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
     },
     'pl-new-strength': (b) => {
       const s = addSession(planner, { date: b.dataset.date, type: 'strength', strength: { session: b.dataset.letter, programWeek: ctx.strengthWeek() } });
@@ -1057,6 +1124,13 @@ export function createPlanner(ctx) {
 
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.quick && ui.quick) {
+      const v = Number(t.value);
+      if (t.dataset.quick === 'distance' && v > 0) ui.quick.km = Math.min(60, Math.max(1, Math.round(v * 10) / 10));
+      if (t.dataset.quick === 'time' && v > 0) ui.quick.minutes = Math.min(300, Math.max(10, Math.round(v)));
+      // Re-render after the blur that fired this change has finished.
+      setTimeout(() => { if (ui.sheet?.kind === 'quick') ctx.render(); }, 0); return true;
+    }
     if (ui.view === 'builder' && ui.builder) {
       if (t.dataset.builder === 'template' && t.value) {
         const w = t.value === 'garmin-test' ? garminTestWorkout() : makeTemplate(t.value, planner.paces);
