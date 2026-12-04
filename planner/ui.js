@@ -477,7 +477,7 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const fb = s.result;
     const laps = act.laps || [];
-    const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? `${l.km < 1 ? `${Math.round(l.km * 1000)} m` : `${Math.round(l.km * 100) / 100} km`}` : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
+    const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
     return `<div class="act-box">
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>From your watch${when ? ` · ${esc(when)}` : ''}</span></div>
@@ -493,7 +493,7 @@ export function createPlanner(ctx) {
       </div>
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
-      ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Dist</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
+      ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
         : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}
       <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
     </div>`;
