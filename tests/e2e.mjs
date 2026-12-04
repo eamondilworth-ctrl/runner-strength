@@ -277,6 +277,41 @@ assert.equal(events.size, before5);
 assert.ok([...events.values()].some((e) => /6km 6:40-6:20\/km Pace/.test(e.description)));
 await sheet('[data-action="pl-close-sheet"]').first().click();
 
+// 12. Closing a nested pop-up goes back to the one underneath
+await page.click('nav.tabs [data-view="overview"]');
+await page.locator('.ov-week .glance-chip.kind-easy').first().click();
+await sheet('.step-tap').first().click();
+await page.waitForSelector('.sheet.step-sheet');
+await sheet('.sheet-close').click();
+await page.waitForSelector('.sheet .steps-preview.editable'); // back on the workout
+await sheet('[data-action="pl-menu"]').click();
+await sheet('[data-kind="move"]').click();
+await page.waitForSelector('.sheet [data-action="pl-move-to"]');
+await page.locator('.sheet-backdrop').click({ position: { x: 20, y: 20 } });
+await page.waitForSelector('.sheet .steps-preview.editable');
+assert.equal(await sheet('.sheet-menu').count(), 0, 'menu closed when coming back');
+await sheet('[data-action="pl-menu"]').click();
+await sheet('.sheet-close').click(); // closes just the ⋯ menu
+assert.equal(await sheet('.sheet-menu').count(), 0);
+assert.equal(await page.locator('.sheet').count(), 1);
+await sheet('[data-action="pl-menu"]').click();
+await sheet('[data-action="pl-edit-run"]').click();
+await page.waitForSelector('.builder');
+await page.locator('[data-action="pl-builder-cancel"]').first().click();
+await page.waitForSelector('.sheet .steps-preview.editable'); // full editor → back to the workout
+assert.equal(await page.locator('.overview-page').count(), 1);
+await sheet('.sheet-close').click();
+assert.equal(await page.locator('.sheet').count(), 0);
+// Add → run tile → close returns to Add
+await page.click('nav.tabs [data-view="week"]');
+await page.click('[data-action="pl-add"]');
+await sheet('.tile.kind-tempo').click();
+await page.waitForSelector('.sheet [data-action="pl-quick-add"]');
+await sheet('.sheet-close').click();
+await page.waitForSelector('.sheet .import-entry');
+await sheet('.sheet-close').click();
+assert.equal(await page.locator('.sheet').count(), 0);
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
