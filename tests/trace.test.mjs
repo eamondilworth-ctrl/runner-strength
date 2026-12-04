@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeShape, lineChart, pointAt, readout, traceHtml, paceOf } from '../planner/trace.js';
+import { routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
 
 const pts = Array.from({ length: 50 }, (_, i) => ({ km: i * 0.1, t: i * 30, hr: 130 + i, v: 3 + (i % 5) * 0.1, lat: -33.9 + i * 0.0005, lng: 151.2 + Math.sin(i / 5) * 0.001 }));
 
@@ -28,6 +28,9 @@ test('scrub readout picks the nearest point', () => {
   const p = pointAt(pts, 2.5 / 4.9);
   assert.equal(p, pts[25]);
   assert.match(readout(p), /2\.50 km · \d:\d\d \/km · 155 bpm/);
-  assert.equal(traceHtml([]), '');
-  assert.match(traceHtml(pts), /trace-map[\s\S]*Pace[\s\S]*Heart rate/);
+  assert.equal(chartsHtml([]), '');
+  assert.equal(routeSvg([]), '');
+  assert.match(routeSvg(pts), /trace-map/);
+  assert.match(chartsHtml(pts), /Pace[\s\S]*Heart rate/);
+  assert.equal(routeLatLngs(pts).length, 50);
 });
