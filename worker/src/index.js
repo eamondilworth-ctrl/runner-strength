@@ -8,6 +8,7 @@
 //   APP_PASSCODE        a long random passcode you also paste into the app
 // Vars (wrangler.toml):
 //   ALLOWED_ORIGINS     comma-separated origins allowed to call the Worker
+//   SYNC_KV             (binding) a KV namespace for backing up and syncing app data
 //
 // The Worker only ever:
 //   GET  /test           checks the key (GET /api/v1/athlete/0) and returns id + name
@@ -15,6 +16,7 @@
 //                        whose external_id starts with "strengths:run:": PUT by stored id
 //                        (after an ownership + conflict check), otherwise
 //                        reconcile by external_id, then events/bulk?upsert=true
+//   GET/POST /sync       backs up and restores the app data (plan, results, strength progress)
 //   POST /events/delete  deletes only "strengths:run:" events: by id after checking its
 //                        external_id, or by external_id via events/bulk-delete
 // It never lists or clears the calendar and never touches other events.
@@ -198,15 +200,41 @@ export function sanitiseEvent(e) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Backup and sync of the app's data (plan, run results, strength progress)
+// in a Cloudflare KV namespace bound as SYNC_KV. One record, with a revision
+// number so two devices can't silently overwrite each other.
+// ---------------------------------------------------------------------------
+const SYNC_KEY = 'app-state';
+const MAX_SYNC_BYTES = 1_000_000;
+
+async function handleSync(request, env, cors) {
+  if (!env.SYNC_KV) return json({ error: 'Sync storage is not set up on the proxy (add a KV binding named SYNC_KV).' }, 501, cors);
+  const stored = (await env.SYNC_KV.get(SYNC_KEY, 'json')) || { rev: 0, updatedAt: null, data: null };
+  if (request.method === 'GET') return json(stored, 200, cors);
+  if (request.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
+  const text = await request.text();
+  if (text.length > MAX_SYNC_BYTES) return json({ error: 'Backup is too large' }, 413, cors);
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ error: 'Body must be JSON' }, 400, cors); }
+  if (!body || typeof body.data !== 'object' || body.data === null || Array.isArray(body.data)) return json({ error: 'data must be an object' }, 400, cors);
+  if (!Number.isInteger(body.baseRev) || body.baseRev < 0) return json({ error: 'baseRev is required' }, 400, cors);
+  if (body.baseRev !== stored.rev && body.force !== true) return json({ error: 'conflict', ...stored }, 409, cors);
+  const record = { rev: stored.rev + 1, updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt.slice(0, 40) : new Date().toISOString(), data: body.data };
+  await env.SYNC_KV.put(SYNC_KEY, JSON.stringify(record));
+  return json({ rev: record.rev, updatedAt: record.updatedAt }, 200, cors);
+}
+
 async function handle(request, env) {
   const { headers: cors, originAllowed } = corsHeaders(request, env);
   if (request.method === 'OPTIONS') return new Response(null, { status: originAllowed ? 204 : 403, headers: cors });
   if (!originAllowed) return json({ error: 'Origin not allowed' }, 403, cors);
 
   const url = new URL(request.url);
-  if (url.pathname === '/health') return json({ ok: true }, 200, cors);
-  if (!env.INTERVALS_API_KEY) return json({ error: 'Proxy is missing INTERVALS_API_KEY' }, 500, cors);
+  if (url.pathname === '/health') return json({ ok: true, sync: Boolean(env.SYNC_KV) }, 200, cors);
   if (!authorised(request, env)) return json({ error: 'Unauthorised' }, 401, cors);
+  if (url.pathname === '/sync') return handleSync(request, env, cors);
+  if (!env.INTERVALS_API_KEY) return json({ error: 'Proxy is missing INTERVALS_API_KEY' }, 500, cors);
 
   if (url.pathname === '/test' && request.method === 'GET') {
     const res = await intervals(env, '');

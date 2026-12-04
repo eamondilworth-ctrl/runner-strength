@@ -18,6 +18,8 @@ import {
 export const PLANNER_KEY = 'runner-strength-planner-v1';
 export const STRENGTH_MINUTES = 30; // 25 min session + 5 min warm-up
 export const EXTERNAL_PREFIX = 'strengths:run:';
+// Eamon's Worker. Not a secret: it only answers requests carrying the app passcode.
+export const DEFAULT_PROXY = 'https://runner-strength-intervals.eamonpennerdilworth.workers.dev';
 
 const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
@@ -38,7 +40,7 @@ export function emptyPlanner() {
     goal: null,           // optional { distance, date, targetTime }; separate from paces
     prefs: { runs: 3, strength: 2, longRunDay: 6, sendStartTime: false, focus: 'general', spacing: {} },
     pendingDeletes: [],   // Intervals events still to remove after a planned run was deleted
-    intervals: { endpoint: '' },
+    intervals: { endpoint: DEFAULT_PROXY },
   };
 }
 
@@ -49,6 +51,7 @@ export function loadPlanner(raw) {
   p.prefs = { ...base.prefs, ...(raw.prefs || {}) };
   p.paces = { ...base.paces, ...(raw.paces || {}) };
   p.intervals = { ...base.intervals, ...(raw.intervals || {}) };
+  if (!p.intervals.endpoint) p.intervals.endpoint = DEFAULT_PROXY;
   if (!Array.isArray(p.defaultAvailability) || p.defaultAvailability.length !== 7) p.defaultAvailability = base.defaultAvailability;
   if (!p.sessions || typeof p.sessions !== 'object') p.sessions = {};
   if (!p.overrides || typeof p.overrides !== 'object') p.overrides = {};

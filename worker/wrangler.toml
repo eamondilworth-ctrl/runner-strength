@@ -9,3 +9,9 @@ ALLOWED_ORIGINS = "https://eamondilworth-ctrl.github.io"
 # Secrets are NOT stored here. Set them with:
 #   npx wrangler secret put INTERVALS_API_KEY
 #   npx wrangler secret put APP_PASSCODE
+
+# Backup and sync of the app's data. Create a KV namespace and put its id here
+# (or add the binding in the Cloudflare dashboard: Worker → Settings → Bindings).
+# [[kv_namespaces]]
+# binding = "SYNC_KV"
+# id = "<your namespace id>"

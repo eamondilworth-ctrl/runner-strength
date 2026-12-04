@@ -1,5 +1,6 @@
 import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
 import { createPlanner } from './planner/ui.js';
+import { createSync } from './planner/sync.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
 const SWITCH_SECONDS = 5;
@@ -146,6 +147,7 @@ function persist() {
       warmups: state.warmups, log: state.log, restSeconds: state.restSeconds, settings: state.settings,
     }));
   } catch { /* still usable without storage */ }
+  sync?.markDirty();
 }
 
 // ---------------------------------------------------------------------------
@@ -754,8 +756,13 @@ document.getElementById('app').addEventListener('change', (event) => {
 // ---------------------------------------------------------------------------
 // Weekly planner ("This week") wiring
 // ---------------------------------------------------------------------------
+// Backup and sync through the Worker; the passcode is the login.
+var sync = null; // eslint-disable-line no-var
 const planner = createPlanner({
   brandMark,
+  onSaved: () => sync?.markDirty(),
+  syncNow: () => sync.syncNow(),
+  syncStatus: () => sync.status(),
   render: () => render(),
   setView: (v) => { state.view = v; },
   showStrength: () => { state.view = 'home'; window.scrollTo(0, 0); render(); },
@@ -771,8 +778,19 @@ const planner = createPlanner({
   },
 });
 
+sync = createSync({
+  endpoint: () => planner.planner.intervals.endpoint,
+  canApply: () => state.view !== 'workout' && state.view !== 'warmup',
+  // Fresh data arrived from another device: start again from it.
+  onRemoteApplied: () => window.location.reload(),
+  onStatus: () => planner.refreshSyncBox(),
+});
+
 render();
 setInterval(tick, 250);
+sync.syncNow();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync.syncNow(); });
+window.addEventListener('online', () => sync.syncNow());
 
 // Updates: check for a new version whenever the app comes to the front, and
 // reload once when it arrives (never in the middle of a workout).

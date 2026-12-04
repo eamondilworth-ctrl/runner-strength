@@ -44,6 +44,23 @@ If you open the app from somewhere other than
 To revoke the app's access, run `npx wrangler secret put APP_PASSCODE` with a new value.
 Your Intervals key is never stored in the app, the browser or Git.
 
+## Backup and sync across devices (optional)
+
+The Worker can also keep one backup of the app's data (weekly plan, run results,
+strength progress) in Cloudflare KV. Entering the same app passcode on any device
+or a fresh home-screen install brings it back, and edits sync between devices.
+
+1. Cloudflare dashboard → **Storage & Databases** → **KV** → **Create** a namespace
+   (any name, for example `runner-strength-sync`).
+2. Your Worker → **Settings** → **Bindings** → **Add** → **KV namespace**.
+   Variable name: `SYNC_KV`, namespace: the one you just made. Save.
+3. Deploy the latest `worker/src/index.js` (paste it in the dashboard editor, or
+   uncomment the `[[kv_namespaces]]` block in `wrangler.toml` with your namespace id
+   and run `npx wrangler deploy`).
+
+Check `https://<your-worker>/health`: it shows `"sync": true` once the binding works.
+Without the binding the app still works; sync just shows as not set up.
+
 ## First real check
 
 Use the **Runs** tab → **Garmin integration test** (10 minutes), add it to today or tomorrow and
