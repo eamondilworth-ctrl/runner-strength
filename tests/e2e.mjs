@@ -374,8 +374,37 @@ await sheet('[data-action="pl-quick-add"]').click();
 await page.waitForSelector('.week-page .workout-card.kind-intervals');
 await page.locator('.week-page .workout-card.kind-intervals .wc-main').first().click();
 await sheet('.step-tap').nth(1).click();
-assert.equal(await sheet('[data-se-nopace]').count(), 0);
-await sheet('.sheet-close').click(); await sheet('.sheet-close').click();
+assert.equal(await sheet('[data-se-nopace]').count(), 0, 'no switch on the repeats');
+await sheet('.sheet-close').click();
+// warm-up on an intervals run: its own switch, faded while on; off adds an easy pace
+await sheet('.step-tap').first().click();
+assert.equal(await sheet('[data-se-nopace]').isChecked(), true);
+assert.equal(await sheet('.se-pace.off').count(), 1);
+await sheet('[data-se-nopace]').setChecked(false, { force: true });
+await page.waitForFunction(() => !document.querySelector('.se-pace.off'));
+await sheet('[data-action="pl-se-save"]').click();
+await page.waitForSelector('.sheet:not(.step-sheet) .steps-preview');
+assert.match((await sheet('.steps-preview li').first().innerText()), /@ \d:\d\d/);
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.ok([...events.values()].some((e) => /Pace intensity=warmup/.test(e.description)), 'warm-up pace sent');
+await sheet('.sheet-close').click();
+
+// 15. Swipe the week strip on Home to change weeks; a tap still selects a day
+await page.click('nav.tabs [data-view="week"]');
+if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
+const weekLabel = () => page.locator('.week-nav-label').innerText();
+const thisWeek = await weekLabel();
+const sb = await page.locator('.week-head .strip').boundingBox();
+const swipe = async (from, to) => { const y = sb.y + sb.height / 2; await touch('touchStart', from, y); for (let i = 1; i <= 5; i++) await touch('touchMove', from + ((to - from) * i) / 5, y + 2); await touch('touchEnd', to, y + 2); };
+await swipe(sb.x + sb.width - 30, sb.x + 30);
+await page.waitForFunction((l) => document.querySelector('.week-nav-label').innerText !== l, thisWeek);
+assert.match(await weekLabel(), /Back to this week/);
+const nextWeek = await weekLabel();
+await swipe(sb.x + 30, sb.x + sb.width - 30);
+await page.waitForFunction((l) => document.querySelector('.week-nav-label').innerText !== l, nextWeek);
+assert.equal(await weekLabel(), thisWeek);
+await swipe(sb.x + 30, sb.x + 50); // too short: no change
+assert.equal(await weekLabel(), thisWeek);
 
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });

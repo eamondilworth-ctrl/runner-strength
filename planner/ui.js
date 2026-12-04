@@ -210,7 +210,7 @@ export function createPlanner(ctx) {
           <div class="week-nav-label">${ring(counted.length ? done.length / counted.length : 0)}<span><strong>${isThisWeek ? 'This week' : formatWeekRange(start)}</strong>${isThisWeek ? `<small>${formatWeekRange(start)}</small>` : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</span></div>
           <button class="week-step" type="button" data-action="pl-week" data-delta="7" aria-label="Next week">›</button>
         </div>
-        <div class="strip">${strip}</div>
+        <div class="strip ${ui.slide ? `slide-${ui.slide}` : ''}">${strip}</div>
       </section>
       <section class="page week-page">
         ${noticeHtml()}
@@ -533,7 +533,7 @@ export function createPlanner(ctx) {
       : picker(`data-se="km" ${c} aria-label="Distance"`, KM_VALUES, st.measure.km, (v) => `${v} km`);
     // Pace shows for running steps that have one, or (on easy, recovery and
     // long runs) faded out while "No pace target" is on.
-    const shown = st.type !== 'rest' && (st.pace || (noPace && st.type === 'run'));
+    const shown = st.type !== 'rest' && (st.pace || (noPace && ['run', 'warmup', 'cooldown'].includes(st.type)));
     const p = st.pace || (noPace ? ui.se?.lastPace : null);
     const off = noPace ? 'disabled' : '';
     const paceRow = shown
@@ -548,8 +548,8 @@ export function createPlanner(ctx) {
       ? `<div class="se-row">${picker('data-se="reps" aria-label="Repeats"', range(1, 30, 1), st.reps, (v) => `${v} ×`)}</div>
         ${st.steps.map((c, i) => `<div class="se-child"><span class="chip step-${c.type}">${CHIP[c.type]}</span>${seFields(c, i)}</div>`).join('')}`
       : seFields(st, '', se.noPace);
-    const toggle = se.canNoPace && st.type === 'run'
-      ? `<label class="toggle plain"><span>No pace target<small>Run by feel. Removes pace from the whole run.</small></span><input type="checkbox" data-se-nopace ${se.noPace ? 'checked' : ''}/><i aria-hidden="true"></i></label>` : '';
+    const toggle = se.mode
+      ? `<label class="toggle plain"><span>No pace target<small>${se.mode === 'run' ? 'Run by feel. Removes pace from the whole run.' : `Run the ${st.type === 'warmup' ? 'warm-up' : 'cool-down'} by feel.`}</small></span><input type="checkbox" data-se-nopace ${se.noPace ? 'checked' : ''}/><i aria-hidden="true"></i></label>` : '';
     return sheetWrap(st.type === 'repeat' ? 'Repeats' : CHIP[st.type], `${body}${toggle}
       <button type="button" class="primary-button full" data-action="pl-se-save">Save</button>`, false, '', `themed kind-${KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'} step-sheet`);
   }
@@ -998,8 +998,10 @@ export function createPlanner(ctx) {
     'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
     'pl-week': (b) => {
       const d = Number(b.dataset.delta);
-      ui.weekStart = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
-      ui.notice = null; ctx.render();
+      const next = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
+      ui.slide = next > ui.weekStart ? 'next' : next < ui.weekStart ? 'prev' : null;
+      ui.weekStart = next;
+      ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
     'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
@@ -1125,14 +1127,21 @@ export function createPlanner(ctx) {
       ui.menu = false;
       const step = clone(s.run.steps[Number(b.dataset.path)]);
       const canNoPace = NO_PACE_KINDS.includes(s.run.kind);
-      ui.se = { id: s.id, path: Number(b.dataset.path), step, canNoPace, noPace: canNoPace && !hasPaceTarget(s.run), lastPace: step.pace || planner.paces[s.run.kind] || null };
+      // "No pace target": for the whole run on easy, recovery and long runs
+      // (from the Run step), and for a warm-up or cool-down on its own.
+      const mode = canNoPace && step.type === 'run' ? 'run' : ['warmup', 'cooldown'].includes(step.type) ? 'step' : null;
+      ui.se = {
+        id: s.id, path: Number(b.dataset.path), step, mode,
+        noPace: mode === 'run' ? !hasPaceTarget(s.run) : mode === 'step' ? !step.pace : false,
+        lastPace: step.pace || (mode === 'step' ? planner.paces.easy : planner.paces[s.run.kind]) || null,
+      };
       openOver({ kind: 'step', id: s.id }); ctx.render();
     },
     'pl-se-save': () => {
       const se = ui.se; const s = planner.sessions[se.id];
       if (!s) return;
       let run = clone(s.run); run.steps[se.path] = se.step;
-      if (se.canNoPace) run = se.noPace ? withoutPace(run) : hasPaceTarget(run) ? run : withPace(run, planner.paces);
+      if (se.mode === 'run') run = se.noPace ? withoutPace(run) : hasPaceTarget(run) ? run : withPace(run, planner.paces);
       const problems = validateWorkout(run);
       if (problems.length) { notify(problems[0], 'warn'); ctx.render(); return; }
       updateSession(planner, s.id, { run });
@@ -1414,7 +1423,7 @@ export function createPlanner(ctx) {
       const se = ui.se;
       se.noPace = t.checked;
       if (t.checked) { if (se.step.pace) se.lastPace = se.step.pace; se.step.pace = null; }
-      else if (se.step.type === 'run') se.step.pace = se.lastPace ? { ...se.lastPace } : null;
+      else se.step.pace = se.lastPace ? { ...se.lastPace } : null;
       setTimeout(() => { if (ui.sheet?.kind === 'step') ctx.render(); }, 0); return true;
     }
     if (t.dataset.se && ui.se) {
@@ -1620,7 +1629,33 @@ export function createPlanner(ctx) {
       clear();
       moveByDrag(id, over?.dataset.dropDate);
     }, { passive: false });
-    root.addEventListener('touchcancel', clear);
+    root.addEventListener('touchcancel', () => { clear(); weekSwipe = null; });
+
+    // Swipe across the week strip on Home: left for next week, right for previous.
+    let weekSwipe = null;
+    root.addEventListener('touchstart', (e) => {
+      const head = e.target.closest('.week-head');
+      weekSwipe = head && e.touches.length === 1 && !e.target.closest('[data-drag-id]')
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, dy: 0, strip: head.querySelector('.strip') } : null;
+    }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (!weekSwipe || press?.ghost) return;
+      const t = e.touches[0];
+      weekSwipe.dx = t.clientX - weekSwipe.x; weekSwipe.dy = t.clientY - weekSwipe.y;
+      if (Math.abs(weekSwipe.dx) > 10 && Math.abs(weekSwipe.dx) > Math.abs(weekSwipe.dy) * 1.5) {
+        e.preventDefault();
+        if (weekSwipe.strip) weekSwipe.strip.style.transform = `translateX(${weekSwipe.dx * 0.6}px)`;
+      }
+    }, { passive: false });
+    root.addEventListener('touchend', (e) => {
+      const w = weekSwipe; weekSwipe = null;
+      if (!w) return;
+      if (w.strip) w.strip.style.transform = '';
+      if (Math.abs(w.dx) > 50 && Math.abs(w.dx) > Math.abs(w.dy) * 1.5) {
+        e.preventDefault(); // no tap on a day after a swipe
+        actions['pl-week']({ dataset: { delta: w.dx < 0 ? '7' : '-7' } });
+      }
+    }, { passive: false });
     root.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag-id]')) e.preventDefault(); });
   }
 
