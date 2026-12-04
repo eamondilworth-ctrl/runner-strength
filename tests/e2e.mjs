@@ -64,12 +64,12 @@ await page.click('[data-action="pl-week"][data-delta="0"]');
 await pick(today);
 
 // 2. Add the Garmin test run and a strength session; refresh persists both
-await day.locator('.add-button').click();
+await page.click('.add-circle');
 await sheet('[data-kind="custom"]').click();
 await page.selectOption('[data-builder="template"]', 'garmin-test');
 assert.match(await page.locator('.preview-totals').innerText(), /10 min/);
 await page.click('[data-action="pl-builder-save"]');
-await day.locator('.add-button').click();
+await page.click('.add-circle');
 await sheet('[data-letter="A"]').click();
 await page.reload(); await page.waitForSelector('.strip-day');
 await pick(today);
@@ -415,16 +415,15 @@ assert.ok(await page.evaluate(() => {
   const y = (sel) => document.querySelector(sel).getBoundingClientRect().top;
   return y('.week-head') < y('.day-heading') && y('.day-heading') < y('.home-overview .overview');
 }), 'This week, then today, then overview');
-await page.click('[data-action="pl-ov-range"][data-range="month"]');
-assert.match(await page.locator('.ov-stats').innerText(), /Runs[\s\S]*Strength[\s\S]*Distance[\s\S]*km/);
-await page.click('[data-action="pl-ov-range"][data-range="week"]');
-assert.match(await page.locator('.home-overview .overview').innerText(), /Workouts:/);
+assert.equal(await page.locator('.ov-col').count(), 2, 'week and month side by side');
+assert.match(await page.locator('.ov-col').nth(0).innerText(), /THIS WEEK[\s\S]*Runs[\s\S]*Strength[\s\S]*Distance[\s\S]*km/i);
+assert.match(await page.locator('.ov-col').nth(1).innerText(), /(January|February|March|April|May|June|July|August|September|October|November|December)[\s\S]*Runs/i);
 
 // 16. Completed runs come in from Intervals, tick off the plan and show the watch numbers
 const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }));
 activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84, device_name: 'Garmin Forerunner 265' });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
-await page.click('[data-action="cog"], .cog-button');
+await page.click('.cog-button[data-view="intervals"]');
 await page.click('[data-action="pl-pull-runs"]');
 await page.waitForFunction(() => /Pulled in 1 run/.test(document.querySelector('.notice')?.innerText || ''));
 await page.click('nav.tabs [data-view="week"]');
