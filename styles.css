@@ -812,3 +812,8 @@ body.dragging { overflow: hidden; }
 .up-to-date { font-size: 13px; color: var(--muted); }
 .planner .week-page .glance-link { margin-top: 12px; }
 @media (prefers-color-scheme: dark) { .add-circle { background: #2a3035; color: var(--green); } .send-chip { background: var(--green); color: var(--on-green); } }
+
+/* App feel: no rubber-band bounce when the page already fits (iOS 16+).
+   Pages taller than the screen still scroll; pop-ups keep their own scroll. */
+html, body { overscroll-behavior: none; }
+.sheet { overscroll-behavior: contain; }
