@@ -51,7 +51,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 // Street map tiles can't be fetched in tests: serve a plain stand-in tile.
 const TILE = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#eef0ea"/><path d="M0 70H256M0 190H256M60 0V256M180 0V256" stroke="#fff" stroke-width="10"/><rect x="80" y="90" width="80" height="80" fill="#d8ead2"/></svg>';
-await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: TILE }));
+await page.route('https://*.basemaps.cartocdn.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: TILE }));
 await page.route(`${PROXY}/**`, async (route) => {
   const req = route.request();
   const res = await worker.fetch(new Request(req.url(), { method: req.method(), headers: req.headers(), body: req.method() === 'POST' ? req.postData() : undefined }), env);
@@ -461,7 +461,7 @@ const fullH = await sheetH();
 assert.ok(fullH > (page.viewportSize().height * 0.9), 'completed run opens full screen');
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km/);
 await page.waitForSelector('.sheet .run-map.leaflet-container path.leaflet-interactive');
-assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap/);
+assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap[\s\S]*CARTO/);
 assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: process.env.ACT_SHOT0 }); await page.setViewportSize({ width: 390, height: 664 }); }
 await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
