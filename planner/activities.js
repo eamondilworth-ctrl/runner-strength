@@ -1,0 +1,119 @@
+// Completed runs from Intervals.icu (synced there from Garmin), matched to the
+// plan. Pure functions over the planner object so they can be tested.
+//
+// A run is linked to at most one session, and stored on session.result.activity
+// (the plan itself never changes). Matching, in order:
+//   1. Intervals paired the run with an event this app sent (paired_event_id).
+//   2. A planned run on the same day; with several, the closest in length.
+//   3. Otherwise it is added as a completed "unplanned" run on that day.
+// Runs the person unlinked or removed are remembered in planner.ignoredActivities
+// so they are never matched again.
+
+import { addSession, sessionsOn } from './model.js';
+import { workoutTotals } from './runs.js';
+
+export const LOOKBACK_DAYS = 14;
+export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
+
+const round1 = (x) => Math.round(x * 10) / 10;
+
+// Keep only what the app shows. Pace is seconds per km.
+export function slimActivity(a) {
+  const km = a.distance ? round1(a.distance / 1000) : null;
+  const seconds = a.moving_time || a.elapsed_time || null;
+  return {
+    id: String(a.id),
+    name: a.name || 'Run',
+    type: a.type || 'Run',
+    start: a.start_date_local || null,
+    date: String(a.start_date_local || '').slice(0, 10),
+    km,
+    seconds,
+    elapsed: a.elapsed_time || null,
+    pace: a.distance && seconds ? Math.round(seconds / (a.distance / 1000)) : null,
+    avgHr: a.average_heartrate ? Math.round(a.average_heartrate) : null,
+    maxHr: a.max_heartrate ? Math.round(a.max_heartrate) : null,
+    elev: a.total_elevation_gain != null ? Math.round(a.total_elevation_gain) : null,
+    cadence: a.average_cadence ? Math.round(a.average_cadence * (a.average_cadence < 120 ? 2 : 1)) : null,
+    load: a.icu_training_load != null ? Math.round(a.icu_training_load) : null,
+    eventId: a.paired_event_id || null,
+  };
+}
+
+export function slimLaps(laps) {
+  return (laps || []).filter((l) => l && (l.distance || l.moving_time)).slice(0, 40).map((l) => {
+    const seconds = l.moving_time || l.elapsed_time || null;
+    return {
+      type: l.type || null,
+      label: l.label || null,
+      km: l.distance ? Math.round(l.distance) / 1000 : null,
+      seconds,
+      pace: l.distance && seconds ? Math.round(seconds / (l.distance / 1000)) : null,
+      avgHr: l.average_heartrate ? Math.round(l.average_heartrate) : null,
+    };
+  });
+}
+
+export const linkedActivityId = (s) => s?.result?.activity?.id || null;
+
+function resultFrom(act, existing) {
+  return {
+    ...(existing || {}),
+    minutes: act.seconds ? Math.round(act.seconds / 60) : existing?.minutes ?? null,
+    km: act.km ?? existing?.km ?? null,
+    activity: act,
+    at: new Date().toISOString(),
+  };
+}
+
+// Link one run to one session and mark it completed.
+export function linkActivity(planner, sessionId, act) {
+  const s = planner.sessions[sessionId];
+  if (!s) return null;
+  s.status = 'completed';
+  s.result = resultFrom(act, s.result);
+  return s;
+}
+
+// activities: raw Intervals activities (or the Worker's trimmed copies).
+// Returns { matched: [{ id, activityId }], added: [{ id, activityId }] }.
+export function matchActivities(planner, activities, { today, addUnplanned = true } = {}) {
+  const ignored = new Set(planner.ignoredActivities || []);
+  const sessions = Object.values(planner.sessions);
+  const linked = new Set(sessions.map(linkedActivityId).filter(Boolean));
+  const out = { matched: [], added: [] };
+  const acts = (activities || [])
+    .filter((a) => a && isRunType(a.type) && a.id != null && a.start_date_local)
+    .map(slimActivity)
+    .filter((a) => !ignored.has(a.id) && !linked.has(a.id) && (!today || a.date <= today))
+    .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+  const free = (s) => s.type === 'run' && !linkedActivityId(s);
+  for (const act of acts) {
+    let s = act.eventId ? sessions.find((x) => free(x) && x.sync?.eventId && Number(x.sync.eventId) === Number(act.eventId)) : null;
+    if (!s) {
+      const minutes = (act.seconds || 0) / 60;
+      const sameDay = sessionsOn(planner, act.date).filter((x) => free(x) && (x.status === 'planned' || x.status === 'completed'));
+      // Prefer still-planned runs over ones already ticked off by hand.
+      const pool = sameDay.some((x) => x.status === 'planned') ? sameDay.filter((x) => x.status === 'planned') : sameDay;
+      s = pool.sort((a, b) => Math.abs(workoutTotals(a.run).minutes - minutes) - Math.abs(workoutTotals(b.run).minutes - minutes))[0] || null;
+    }
+    if (s) {
+      linkActivity(planner, s.id, act);
+      out.matched.push({ id: s.id, activityId: act.id });
+      continue;
+    }
+    if (!addUnplanned || !act.date) continue;
+    const minutes = Math.max(1, Math.round((act.seconds || 60) / 60));
+    const added = addSession(planner, {
+      date: act.date,
+      time: String(act.start || '').slice(11, 16),
+      type: 'run',
+      run: { name: act.name, kind: 'easy', notes: '', steps: [{ id: `u${act.id}`, type: 'run', label: 'Run', measure: { by: 'time', seconds: minutes * 60 }, pace: null }] },
+    });
+    added.unplanned = true;
+    linkActivity(planner, added.id, act);
+    out.added.push({ id: added.id, activityId: act.id });
+  }
+  return out;
+}

@@ -15,7 +15,8 @@ import {
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
-import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode } from './intervals.js';
+import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps } from './intervals.js';
+import { matchActivities, slimLaps, LOOKBACK_DAYS } from './activities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -33,6 +34,8 @@ export function createPlanner(ctx) {
     conn: null,           // connection test result
     view: 'week',         // week | builder | suggest | availability | runs | intervals
     selectedDate: todayInSydney(),
+    lapsLoading: new Set(),
+    pulling: false, lastPull: 0,
   };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
@@ -128,7 +131,7 @@ export function createPlanner(ctx) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
     const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
-      ? `<span class="wc-result">Actual: ${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
+      ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
@@ -429,14 +432,16 @@ export function createPlanner(ctx) {
         ${stepsPreview(s.run, s.status === 'planned' ? s.id : null)}
         ${NO_PACE_KINDS.includes(s.run.kind) && !hasPaceTarget(s.run) ? '<p class="sheet-note no-pace-note">No pace target · run by feel</p>' : ''}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
-        ${sync === 'sent' || sync === 'update' ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
+        ${s.status === 'planned' && (sync === 'sent' || sync === 'update') ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
         ${sync === 'conflict' ? conflictBox(s) : ''}`;
     } else {
       const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
       details = `<p class="sheet-note">${esc(when)} · ${esc(ctx.sessionName(s.strength.session))} · program week ${s.strength.programWeek} (${esc(ctx.strengthStageLabel(s.strength.programWeek))})${prog.complete ? ` · ${prog.complete} of ${prog.total} exercises done` : ''}</p>`;
     }
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
-    const result = s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
+    const act = s.status === 'completed' && s.result?.activity;
+    if (act && !act.laps && !ui.lapsLoading.has(s.id)) loadLaps(s.id);
+    const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
       : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(s.strength.session, s.strength.programWeek).complete ? 'Resume' : 'Start'} Strength ${s.strength.session} →</button>` : ''}`;
@@ -452,16 +457,85 @@ export function createPlanner(ctx) {
       '<hr/>',
       s.status !== 'completed' ? (isRun ? item('pl-sheet', 'Mark completed…', 'data-kind="feedback"') : item('pl-status', 'Mark completed', 'data-status="completed"')) : (isRun ? item('pl-sheet', 'Edit feedback', 'data-kind="feedback"') : ''),
       s.status !== 'skipped' ? item('pl-status', 'Skip', 'data-status="skipped"') : '',
-      s.status !== 'planned' ? item('pl-status', 'Back to planned', 'data-status="planned"') : '',
+      s.status !== 'planned' ? item('pl-status', s.result?.activity ? 'Unlink watch run (back to planned)' : 'Back to planned', 'data-status="planned"') : '',
       isRun ? item('pl-sheet', 'Copy Intervals text', 'data-kind="text"') : '',
       '<hr/>',
       item('pl-remove', ui.confirmRemove === s.id ? 'Tap again to remove' : 'Remove from plan', '', 'danger'),
     ].join('');
     const menuButton = `<button type="button" class="sheet-more" data-action="pl-menu" aria-label="More options" aria-haspopup="menu" aria-expanded="${ui.menu ? 'true' : 'false'}">⋯</button>`;
     if (ui.menu) return sheetWrap(sessionTitle(s), `<div class="sheet-menu" role="menu">${menu}</div>`, false, menuButton);
-    return sheetWrap(sessionTitle(s), `${details}${result}
+    return sheetWrap(sessionTitle(s), `${act ? `${result}<h3 class="sheet-sub">Planned</h3>${details}` : `${details}${result}`}
       ${primary}
       ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton);
+  }
+
+  // The run as recorded by the watch, pulled from Intervals.icu.
+  function actualBox(s, act) {
+    const clock = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.round(sec % 60); return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`; };
+    const stat = (label, value) => (value ? `<div class="act-stat"><span>${label}</span><strong>${value}</strong></div>` : '');
+    const when = act.start ? new Date(`${act.start}`).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
+    const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
+    const fb = s.result;
+    const laps = act.laps || [];
+    const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? `${l.km < 1 ? `${Math.round(l.km * 1000)} m` : `${Math.round(l.km * 100) / 100} km`}` : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
+    const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
+    return `<div class="act-box">
+      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>From your watch${when ? ` · ${esc(when)}` : ''}</span></div>
+      <div class="act-grid">
+        ${stat('Distance', act.km != null ? `${act.km} km` : '')}
+        ${stat('Time', act.seconds ? clock(act.seconds) : '')}
+        ${stat('Avg pace', act.pace ? `${formatPace(act.pace)} /km` : '')}
+        ${stat('Avg HR', act.avgHr ? `${act.avgHr} bpm` : '')}
+        ${stat('Max HR', act.maxHr ? `${act.maxHr} bpm` : '')}
+        ${stat('Elevation', act.elev ? `${act.elev} m` : '')}
+        ${stat('Cadence', act.cadence ? `${act.cadence} spm` : '')}
+        ${stat('Load', act.load ? String(act.load) : '')}
+      </div>
+      ${planned}
+      ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
+      ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Dist</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
+        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}
+      <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
+    </div>`;
+  }
+
+  async function loadLaps(id) {
+    if (!configured()) return;
+    ui.lapsLoading.add(id);
+    try {
+      const s = planner.sessions[id];
+      const res = await fetchLaps(planner.intervals.endpoint, s.result.activity.id);
+      const fresh = planner.sessions[id];
+      if (fresh?.result?.activity) { fresh.result.activity.laps = slimLaps(res?.laps); save(); }
+    } catch { /* splits are optional; leave them out */ }
+    // Keep the id in the set so a failure doesn't retry on every render.
+    ctx.render();
+  }
+
+  // Pull completed runs from Intervals.icu and tick off the plan.
+  async function pullActivities({ force = false } = {}) {
+    if (!configured() || ui.pulling) return null;
+    if (!force && ui.lastPull && Date.now() - ui.lastPull < 5 * 60 * 1000) return null;
+    ui.pulling = true;
+    let changed = force;
+    try {
+      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -LOOKBACK_DAYS), today());
+      const r = matchActivities(planner, res?.activities || [], { today: today() });
+      ui.lastPull = Date.now();
+      planner.intervals.lastPull = new Date().toISOString();
+      save();
+      const n = r.matched.length + r.added.length;
+      if (n) {
+        changed = true;
+        const names = [...r.matched, ...r.added].map((m) => planner.sessions[m.id]).filter(Boolean)
+          .map((x) => `${x.run.name} (${formatDay(x.date, { weekday: 'short' })})`);
+        notify(`Pulled in ${n} run${n === 1 ? '' : 's'} from Intervals: ${names.join(', ')}.`);
+      } else if (force) notify('No new runs in Intervals for the last two weeks.');
+      return r;
+    } catch (err) {
+      if (force) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
+      return null;
+    } finally { ui.pulling = false; if (changed) ctx.render(); }
   }
 
   // Intervals sends planned workouts to Garmin Connect for roughly the coming
@@ -873,6 +947,7 @@ export function createPlanner(ctx) {
         <h2 class="section-title">Intervals.icu and watch</h2>
         <div class="settings">
           <label class="toggle"><span>Send start times<small>Otherwise the workout is placed on the day only</small></span><input type="checkbox" data-int="sendStartTime" ${planner.prefs.sendStartTime ? 'checked' : ''}/><i aria-hidden="true"></i></label>
+          <button type="button" class="settings-link" data-action="pl-pull-runs" ${ui.pulling ? 'disabled' : ''}>${ui.pulling ? 'Checking…' : 'Check for completed runs'} <small>${planner.intervals.lastPull ? `Last checked ${esc(new Date(planner.intervals.lastPull).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', hour: 'numeric', minute: '2-digit' }))}. ` : ''}Runs from your watch tick off the plan automatically</small></button>
           <button type="button" class="settings-link" data-action="pl-new-run" data-kind="garmin-test" data-date="${today()}">Garmin test workout <small>10 min · checks pace and rest steps on the watch</small></button>
         </div>
         ${planner.pendingDeletes.length ? `<div class="notice warn"><span>${planner.pendingDeletes.length} removed run${planner.pendingDeletes.length === 1 ? ' is' : 's are'} still on Intervals: ${planner.pendingDeletes.map((d) => esc(d.name)).join(', ')}.</span><button type="button" class="quiet-button small" data-action="pl-retry-deletes">Remove now</button></div>` : ''}
@@ -1184,6 +1259,7 @@ export function createPlanner(ctx) {
       updateSession(planner, s.id, { strength: { session: s.strength.session === 'A' ? 'B' : 'A' } });
       ui.menu = false; commit();
     },
+    'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
     'pl-status': (b) => {
       setStatus(planner, b.dataset.id, b.dataset.status);
@@ -1686,7 +1762,7 @@ export function createPlanner(ctx) {
   }
 
   return {
-    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog,
+    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities,
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },

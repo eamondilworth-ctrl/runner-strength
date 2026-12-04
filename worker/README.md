@@ -14,6 +14,11 @@ What it can do, and nothing else:
   `POST /api/v1/athlete/0/events/bulk?upsert=true`. Retrying never makes a second copy.
 - `POST /events/delete`: removes only `strengths:run:` events, by id after checking ownership,
   or by `external_id` through `PUT /events/bulk-delete`. It never lists or clears the calendar.
+- `GET /activities?oldest=…&newest=…`: read-only. Lists your completed runs in that range (at most
+  62 days) through `GET /api/v1/athlete/0/activities`, trimmed to summary numbers (distance, time,
+  heart rate, elevation, cadence, load, and the planned workout Intervals paired it with). No GPS
+  tracks or other sports leave the Worker.
+- `GET /activities/:id/laps`: read-only. That run's splits from `GET /api/v1/activity/:id/intervals`.
 
 Requests need the app passcode (`Authorization: Bearer …`) and must come from the
 origin in `ALLOWED_ORIGINS`. The key is sent to Intervals as HTTP Basic

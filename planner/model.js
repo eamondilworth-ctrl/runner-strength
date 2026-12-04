@@ -40,6 +40,7 @@ export function emptyPlanner() {
     goal: null,           // optional { distance, date, targetTime }; separate from paces
     prefs: { runs: 3, strength: 2, longRunDay: 6, sendStartTime: false, focus: 'general', spacing: {} },
     pendingDeletes: [],   // Intervals events still to remove after a planned run was deleted
+    ignoredActivities: [], // Intervals run ids the person unlinked; never matched again
     intervals: { endpoint: DEFAULT_PROXY },
   };
 }
@@ -57,6 +58,7 @@ export function loadPlanner(raw) {
   if (!p.overrides || typeof p.overrides !== 'object') p.overrides = {};
   if (!Array.isArray(p.favourites)) p.favourites = [];
   if (!Array.isArray(p.pendingDeletes)) p.pendingDeletes = [];
+  if (!Array.isArray(p.ignoredActivities)) p.ignoredActivities = [];
   return p;
 }
 
@@ -133,13 +135,24 @@ export function removeSession(planner, id) {
   if (s.type === 'run' && (s.sync?.sentHash || s.sync?.attempted)) {
     planner.pendingDeletes.push({ externalId: externalId(s), eventId: s.sync.eventId || null, name: s.run.name, date: s.date });
   }
+  forgetActivity(planner, s);
   delete planner.sessions[id];
+}
+
+function forgetActivity(planner, s) {
+  const actId = s.result?.activity?.id;
+  if (!actId) return;
+  planner.ignoredActivities = [...new Set([...(planner.ignoredActivities || []), String(actId)])].slice(-300);
+  s.result = { ...s.result };
+  delete s.result.activity;
 }
 
 export function setStatus(planner, id, status, result) {
   const s = planner.sessions[id];
   if (!s) return null;
   s.status = status;
+  // Undoing a run pulled from Intervals unlinks it for good.
+  if (status !== 'completed') forgetActivity(planner, s);
   if (status === 'planned') s.result = null;
   else s.result = { ...(s.result || {}), ...(result || {}), at: new Date().toISOString() };
   return s;

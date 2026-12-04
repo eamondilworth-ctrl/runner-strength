@@ -148,3 +148,36 @@ test('upstream failure gives a clear error without the key', async () => {
   assert.ok(!text.includes(KEY));
   assert.match(text, /rejected the API key/);
 });
+
+test('activities: read-only, runs only, trimmed, date range checked', async () => {
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    const u = new URL(url); calls.push({ method: init.method || 'GET', path: u.pathname + u.search });
+    if (u.pathname === '/api/v1/athlete/0/activities') {
+      return new Response(JSON.stringify([
+        { id: 'i1', type: 'Run', name: 'Morning Run', start_date_local: '2026-12-03T06:10:00', distance: 8020, moving_time: 2580, average_heartrate: 146.4, paired_event_id: 101, latlng: [[1, 2]], athlete_id: 'x' },
+        { id: 'i2', type: 'Ride', name: 'Bike', start_date_local: '2026-12-03T17:00:00', distance: 20000, moving_time: 3600 },
+        { id: 'i3', type: 'Run', name: 'From Strava', start_date_local: '2026-12-02T06:00:00', _note: 'not available via the API' },
+      ]), { status: 200 });
+    }
+    if (u.pathname === '/api/v1/activity/i1/intervals') {
+      return new Response(JSON.stringify({ icu_intervals: [{ type: 'WORK', distance: 1000, moving_time: 300, average_heartrate: 150, start_index: 0 }], icu_groups: [] }), { status: 200 });
+    }
+    return new Response('?', { status: 400 });
+  };
+  const res = await call('/activities?oldest=2026-11-20&newest=2026-12-04');
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data.activities.map((a) => a.id), ['i1']);
+  assert.equal(data.activities[0].paired_event_id, 101);
+  assert.equal(data.activities[0].latlng, undefined, 'no GPS or other fields leave the Worker');
+  assert.ok(calls.every((c) => c.method === 'GET'));
+
+  const laps = await (await call('/activities/i1/laps')).json();
+  assert.deepEqual(laps.laps[0], { type: 'WORK', label: null, distance: 1000, moving_time: 300, elapsed_time: null, average_speed: null, average_heartrate: 150, max_heartrate: null });
+
+  assert.equal((await call('/activities?oldest=2026-01-01&newest=2026-12-04')).status, 400, 'range too long');
+  assert.equal((await call('/activities?oldest=bad&newest=2026-12-04')).status, 400);
+  assert.ok((await call('/activities/..%2Fevents/laps')).status >= 400, 'odd ids are refused');
+  assert.equal((await call('/activities?oldest=2026-11-20&newest=2026-12-04', null, { pass: 'nope' })).status, 401);
+});
