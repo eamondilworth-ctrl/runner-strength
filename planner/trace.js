@@ -25,28 +25,55 @@ function range(values) {
   const v = values.filter((x) => x != null).sort((a, b) => a - b);
   if (!v.length) return null;
   const lo = v[Math.floor(v.length * 0.03)]; const hi = v[Math.min(v.length - 1, Math.ceil(v.length * 0.97) - 1)];
-  const padv = Math.max((hi - lo) * 0.12, 1);
+  const padv = Math.max((hi - lo) * 0.1, 1);
   return [lo - padv, hi + padv];
 }
 
+// Light smoothing: a centred moving average that keeps gaps (stops) as gaps.
+export function smooth(values, half = 2) {
+  return values.map((v, i) => {
+    if (v == null) return null;
+    let sum = 0; let n = 0;
+    for (let j = Math.max(0, i - half); j <= Math.min(values.length - 1, i + half); j++) if (values[j] != null) { sum += values[j]; n++; }
+    return sum / n;
+  });
+}
+
+// Round tick steps: pace in 15 s / 30 s / 1 min, heart rate in 5 / 10 / 20 bpm.
+function ticks(lo, hi, steps, target = 6) {
+  const step = steps.find((st) => (hi - lo) / st <= target) || steps[steps.length - 1];
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
+}
+
 // One line chart (single series, one axis). invert: smaller values plot higher (pace).
-export function lineChart(points, key, { invert = false, h = 96 } = {}) {
+export function lineChart(points, key, { invert = false, h = 150 } = {}) {
   const xs = (points || []).map((p, i) => (p.km != null ? p.km : i));
-  const ys = (points || []).map((p) => (key === 'pace' ? paceOf(p.v) : p[key] ?? null));
-  if (ys.filter((y) => y != null).length < 2) return null;
+  const raw = (points || []).map((p) => (key === 'pace' ? paceOf(p.v) : p[key] ?? null));
+  if (raw.filter((y) => y != null).length < 2) return null;
+  const ys = smooth(raw);
   const [lo, hi] = range(ys);
-  const x0 = 40; const x1 = W - 6; const y0 = 6; const y1 = h - 18;
+  const x0 = 38; const x1 = W - 8; const y0 = 8; const y1 = h - 20;
   const maxX = xs[xs.length - 1] || 1;
   const sx = (x) => x0 + (x / maxX) * (x1 - x0);
   const sy = (y) => { const c = Math.min(hi, Math.max(lo, y)); const f = (c - lo) / (hi - lo); return invert ? y0 + f * (y1 - y0) : y1 - f * (y1 - y0); };
   let d = ''; let pen = false;
   ys.forEach((y, i) => { if (y == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${sx(xs[i]).toFixed(1)} ${sy(y).toFixed(1)}`; pen = true; });
   const label = (y) => (key === 'pace' ? fmtPace(y) : String(Math.round(y)));
-  const top = invert ? lo : hi; const bottom = invert ? hi : lo;
-  const kmTicks = [0, maxX / 2, maxX].map((k) => `<text x="${sx(k).toFixed(1)}" y="${h - 4}" text-anchor="${k === 0 ? 'start' : k === maxX ? 'end' : 'middle'}">${k === 0 ? '0' : `${k.toFixed(k < 10 ? 1 : 0)} km`}</text>`).join('');
-  return { h, x0, x1, maxX, svg: `<line class="grid" x1="${x0}" x2="${x1}" y1="${y0}" y2="${y0}"/><line class="grid" x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}"/>
-    <text x="${x0 - 6}" y="${y0 + 4}" text-anchor="end">${label(top)}</text><text x="${x0 - 6}" y="${y1 + 4}" text-anchor="end">${label(bottom)}</text>
-    ${kmTicks}<path class="line" d="${d}"/>` };
+  const yTicks = ticks(lo, hi, key === 'pace' ? [15, 30, 60, 120] : [5, 10, 20, 40]);
+  const grid = yTicks.map((v) => `<line class="grid" x1="${x0}" x2="${x1}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}"/><text x="${x0 - 5}" y="${(sy(v) + 3.5).toFixed(1)}" text-anchor="end">${label(v)}</text>`).join('');
+  const kmStep = maxX > 24 ? 5 : maxX > 12 ? 2 : 1;
+  const kms = []; for (let k = kmStep; k < maxX - kmStep * 0.3; k += kmStep) kms.push(k);
+  const kmGrid = kms.map((k) => `<line class="grid v" x1="${sx(k).toFixed(1)}" x2="${sx(k).toFixed(1)}" y1="${y0}" y2="${y1}"/><text x="${sx(k).toFixed(1)}" y="${h - 6}" text-anchor="middle">${k}</text>`).join('');
+  const valid = raw.filter((y) => y != null);
+  // Average pace is distance over time, so average the speeds rather than the paces.
+  const avg = key === 'pace' ? paceOf(points.map((p) => p.v).filter((v) => v != null && v >= 1).reduce((s, v, _, arr) => s + v / arr.length, 0)) : valid.reduce((s, v) => s + v, 0) / valid.length;
+  const avgY = avg != null ? sy(avg).toFixed(1) : null;
+  const avgLine = avgY ? `<line class="avg" x1="${x0}" x2="${x1}" y1="${avgY}" y2="${avgY}"/><text class="avg-label" x="${x1 - 2}" y="${(Number(avgY) - 4).toFixed(1)}" text-anchor="end">avg ${label(avg)}</text>` : '';
+  return { h, x0, x1, maxX, avg, svg: `${grid}${kmGrid}<line class="axis" x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}"/>
+    <text x="${x0 - 4}" y="${h - 6}" text-anchor="start">0 km</text>
+    <path class="line" d="${d}"/>${avgLine}` };
 }
 
 // The point nearest a fraction (0..1) along the run, for the scrub readout.
@@ -81,9 +108,9 @@ export function chartsHtml(points) {
   const hr = lineChart(points, 'hr');
   const first = pace || hr;
   if (!first) return '';
-  const chart = (c, title, cls) => (c ? `<figure class="trace-chart ${cls}"><figcaption>${title}</figcaption><svg viewBox="0 0 ${W} ${c.h}" role="img" aria-label="${title} over the run">${c.svg}<line class="scrub" x1="0" x2="0" y1="4" y2="${c.h - 16}" visibility="hidden"/></svg></figure>` : '');
+  const chart = (c, title, cls) => (c ? `<figure class="trace-chart ${cls}"><figcaption>${title}</figcaption><svg viewBox="0 0 ${W} ${c.h}" role="img" aria-label="${title} over the run">${c.svg}<line class="scrub" x1="0" x2="0" y1="6" y2="${c.h - 20}" visibility="hidden"/></svg></figure>` : '');
   return `<div class="trace-charts" data-x0="${first.x0}" data-x1="${first.x1}" data-w="${W}">
       <p class="trace-readout" aria-live="polite">Touch a chart to see pace and heart rate at that point</p>
-      ${chart(pace, 'Pace', 'pace')}${chart(hr, 'Heart rate', 'hr')}
+      ${chart(pace, 'Pace · min/km', 'pace')}${chart(hr, 'Heart rate · bpm', 'hr')}
     </div>`;
 }

@@ -468,7 +468,12 @@ await paceSvg.scrollIntoViewIfNeeded();
 const pb = await paceSvg.boundingBox();
 await paceSvg.dispatchEvent('pointerdown', { clientX: pb.x + pb.width * 0.6, clientY: pb.y + 20, bubbles: true });
 assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · \d+ bpm/);
-if (process.env.ACT_SHOT2) await page.screenshot({ path: process.env.ACT_SHOT2 });
+assert.match(await sheet('.trace-chart.hr').innerText(), /avg \d+/);
+if (process.env.ACT_SHOT2) {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.evaluate(() => { document.querySelector('.sheet .sheet-body, .sheet')?.scrollTo?.(0, 0); document.querySelectorAll('.sheet *').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }); });
+  await page.screenshot({ path: process.env.ACT_SHOT2 });
+}
 await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
