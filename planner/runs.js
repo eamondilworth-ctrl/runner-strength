@@ -176,6 +176,17 @@ export function withoutPace(workout) {
   w.steps.forEach(strip);
   return w;
 }
+// Put the training pace back on the main running steps (undo withoutPace).
+const PACE_KEY = { easy: 'easy', recovery: 'recovery', long: 'long', strides: 'easy' };
+export function withPace(workout, paces = DEFAULT_PACES) {
+  const w = clone(workout);
+  const p = paces[PACE_KEY[w.kind] || 'easy'];
+  const fill = (st) => { if (st.type === 'repeat') st.steps.forEach(fill); else if (st.type === 'run' && !st.pace && p) st.pace = { ...p }; };
+  w.steps.forEach(fill);
+  return w;
+}
+// Apply the remembered "No pace target" choice for easy, recovery and long runs.
+export const applyPacePref = (workout, prefs) => (NO_PACE_KINDS.includes(workout.kind) && prefs?.noPace?.[workout.kind] ? withoutPace(workout) : workout);
 export const hasPaceTarget = (workout) => (workout.steps || []).some((s) => (s.type === 'repeat' ? s.steps.some((i) => i.pace) : s.pace));
 
 // ---------------------------------------------------------------------------

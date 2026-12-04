@@ -341,6 +341,42 @@ await page.click('.chip-del');
 await page.waitForFunction(() => /removed from Intervals/.test(document.querySelector('.notice')?.innerText || ''), null, { timeout: 9000 });
 assert.equal(events.size, before6 - 1, 'delete: only that event removed from Intervals');
 
+// 14. "No pace target" in the step editor (easy, recovery, long only)
+await page.click('nav.tabs [data-view="overview"]');
+await page.locator('.ov-week .glance-chip.kind-long').first().click();
+assert.match(await sheet('.no-pace-note').innerText(), /No pace target/);
+assert.doesNotMatch(await sheet('.steps-preview').innerText(), /@/);
+await sheet('.step-tap').filter({ has: page.locator('.chip.step-run') }).first().click();
+await page.waitForSelector('.sheet.step-sheet');
+assert.equal(await sheet('[data-se-nopace]').isChecked(), true);
+assert.equal(await sheet('.se-pace.off').count(), 1, 'pace wheels faded out');
+assert.equal(await sheet('[data-se="slow"]').isDisabled(), true);
+await sheet('[data-se-nopace]').setChecked(false, { force: true });
+await page.waitForFunction(() => !document.querySelector('.se-pace.off'));
+assert.equal(await sheet('[data-se="slow"]').isDisabled(), false);
+await sheet('[data-action="pl-se-save"]').click();
+await page.waitForSelector('.sheet:not(.step-sheet) .steps-preview');
+assert.match(await sheet('.steps-preview').innerText(), /@ \d:\d\d–\d:\d\d/);
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+const longEv = () => [...events.values()].filter((e) => /Long run/.test(e.name || '') || /Long run/.test(e.description || ''));
+assert.ok(longEv().some((e) => /Pace/.test(e.description)), 'pace back on in Intervals');
+await sheet('.step-tap').filter({ has: page.locator('.chip.step-run') }).first().click();
+await sheet('[data-se-nopace]').setChecked(true, { force: true });
+await page.waitForSelector('.se-pace.off');
+await sheet('[data-action="pl-se-save"]').click();
+await page.waitForSelector('.sheet .no-pace-note');
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.ok(longEv().every((e) => !/Pace/.test(e.description)), 'no pace sent to Intervals');
+// intervals runs don't get the switch
+await sheet('.sheet-close').click();
+await page.click('nav.tabs [data-view="runs"]'); await page.click('.tile.kind-intervals');
+await sheet('[data-action="pl-quick-add"]').click();
+await page.waitForSelector('.week-page .workout-card.kind-intervals');
+await page.locator('.week-page .workout-card.kind-intervals .wc-main').first().click();
+await sheet('.step-tap').nth(1).click();
+assert.equal(await sheet('[data-se-nopace]').count(), 0);
+await sheet('.sheet-close').click(); await sheet('.sheet-close').click();
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
