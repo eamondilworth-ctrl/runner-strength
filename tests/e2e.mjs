@@ -377,6 +377,23 @@ await sheet('.step-tap').nth(1).click();
 assert.equal(await sheet('[data-se-nopace]').count(), 0);
 await sheet('.sheet-close').click(); await sheet('.sheet-close').click();
 
+// 15. Swipe the week strip on Home to change weeks; a tap still selects a day
+await page.click('nav.tabs [data-view="week"]');
+if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
+const weekLabel = () => page.locator('.week-nav-label').innerText();
+const thisWeek = await weekLabel();
+const sb = await page.locator('.week-head .strip').boundingBox();
+const swipe = async (from, to) => { const y = sb.y + sb.height / 2; await touch('touchStart', from, y); for (let i = 1; i <= 5; i++) await touch('touchMove', from + ((to - from) * i) / 5, y + 2); await touch('touchEnd', to, y + 2); };
+await swipe(sb.x + sb.width - 30, sb.x + 30);
+await page.waitForFunction((l) => document.querySelector('.week-nav-label').innerText !== l, thisWeek);
+assert.match(await weekLabel(), /Back to this week/);
+const nextWeek = await weekLabel();
+await swipe(sb.x + 30, sb.x + sb.width - 30);
+await page.waitForFunction((l) => document.querySelector('.week-nav-label').innerText !== l, nextWeek);
+assert.equal(await weekLabel(), thisWeek);
+await swipe(sb.x + 30, sb.x + 50); // too short: no change
+assert.equal(await weekLabel(), thisWeek);
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);

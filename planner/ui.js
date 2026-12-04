@@ -210,7 +210,7 @@ export function createPlanner(ctx) {
           <div class="week-nav-label">${ring(counted.length ? done.length / counted.length : 0)}<span><strong>${isThisWeek ? 'This week' : formatWeekRange(start)}</strong>${isThisWeek ? `<small>${formatWeekRange(start)}</small>` : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</span></div>
           <button class="week-step" type="button" data-action="pl-week" data-delta="7" aria-label="Next week">›</button>
         </div>
-        <div class="strip">${strip}</div>
+        <div class="strip ${ui.slide ? `slide-${ui.slide}` : ''}">${strip}</div>
       </section>
       <section class="page week-page">
         ${noticeHtml()}
@@ -998,8 +998,10 @@ export function createPlanner(ctx) {
     'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
     'pl-week': (b) => {
       const d = Number(b.dataset.delta);
-      ui.weekStart = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
-      ui.notice = null; ctx.render();
+      const next = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
+      ui.slide = next > ui.weekStart ? 'next' : next < ui.weekStart ? 'prev' : null;
+      ui.weekStart = next;
+      ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
     'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
@@ -1620,7 +1622,33 @@ export function createPlanner(ctx) {
       clear();
       moveByDrag(id, over?.dataset.dropDate);
     }, { passive: false });
-    root.addEventListener('touchcancel', clear);
+    root.addEventListener('touchcancel', () => { clear(); weekSwipe = null; });
+
+    // Swipe across the week strip on Home: left for next week, right for previous.
+    let weekSwipe = null;
+    root.addEventListener('touchstart', (e) => {
+      const head = e.target.closest('.week-head');
+      weekSwipe = head && e.touches.length === 1 && !e.target.closest('[data-drag-id]')
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, dy: 0, strip: head.querySelector('.strip') } : null;
+    }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (!weekSwipe || press?.ghost) return;
+      const t = e.touches[0];
+      weekSwipe.dx = t.clientX - weekSwipe.x; weekSwipe.dy = t.clientY - weekSwipe.y;
+      if (Math.abs(weekSwipe.dx) > 10 && Math.abs(weekSwipe.dx) > Math.abs(weekSwipe.dy) * 1.5) {
+        e.preventDefault();
+        if (weekSwipe.strip) weekSwipe.strip.style.transform = `translateX(${weekSwipe.dx * 0.6}px)`;
+      }
+    }, { passive: false });
+    root.addEventListener('touchend', (e) => {
+      const w = weekSwipe; weekSwipe = null;
+      if (!w) return;
+      if (w.strip) w.strip.style.transform = '';
+      if (Math.abs(w.dx) > 50 && Math.abs(w.dx) > Math.abs(w.dy) * 1.5) {
+        e.preventDefault(); // no tap on a day after a swipe
+        actions['pl-week']({ dataset: { delta: w.dx < 0 ? '7' : '-7' } });
+      }
+    }, { passive: false });
     root.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag-id]')) e.preventDefault(); });
   }
 

@@ -725,3 +725,11 @@ body.dragging { overflow: hidden; }
 .undo-toast button { border: 0; background: none; color: #ffb877; font: inherit; font-weight: 800; cursor: pointer; }
 .step-sheet .se-pace.off { opacity: .35; pointer-events: none; }
 .step-sheet .toggle.plain { margin-top: 4px; }
+
+/* Swipe the week strip */
+.week-head { overflow: hidden; touch-action: pan-y; }
+.strip { transition: transform .15s ease; }
+.strip.slide-next { animation: strip-in-next .22s ease; }
+.strip.slide-prev { animation: strip-in-prev .22s ease; }
+@keyframes strip-in-next { from { transform: translateX(40%); opacity: 0; } }
+@keyframes strip-in-prev { from { transform: translateX(-40%); opacity: 0; } }
