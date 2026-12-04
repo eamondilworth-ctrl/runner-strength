@@ -944,3 +944,28 @@ html, body { overscroll-behavior: none; }
 .themed .trace-chart.pace .line { stroke: var(--k); }
 .themed .trace-chart .scrub { stroke: color-mix(in srgb, var(--k) 60%, var(--ink)); }
 .themed .trace-map .route { stroke: var(--k); }
+
+/* More per-run charts: elevation, cadence, stride, power, zones, drift */
+.trace-readout { position: sticky; top: 0; z-index: 2; padding: 6px 0; background: color-mix(in srgb, var(--k, var(--green)) 13%, var(--card)); }
+.trace-chart.alt .area { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
+.trace-chart.alt .line { stroke: var(--muted); }
+.trace-chart.cad .line, .trace-chart.stride .line, .trace-chart.power .line { stroke: color-mix(in srgb, var(--k, var(--green)) 65%, var(--ink)); }
+.trace-chart .line.second { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; opacity: .7; }
+.trace-chart .legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-weight: 500; }
+.trace-chart .legend i { display: inline-block; width: 14px; height: 0; margin-left: 6px; border-top: 2px solid var(--k, var(--green)); }
+.trace-chart .legend i.dashed { border-top: 2px dashed var(--ink); opacity: .7; }
+.zone-stack { display: flex; height: 14px; margin: 8px 0 10px; border-radius: 99px; overflow: hidden; gap: 2px; }
+.zone-stack i { display: block; height: 100%; }
+.zone-row { display: grid; grid-template-columns: 42px 82px 1fr 58px 34px; align-items: center; gap: 6px; margin: 5px 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.zone-row strong { color: var(--ink); text-align: right; font-size: 13px; }
+.zone-row small { text-align: right; }
+.zone-name { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--ink); }
+.zone-name i { width: 10px; height: 10px; border-radius: 3px; }
+.zone-bar { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.zone-bar i { display: block; height: 100%; border-radius: 99px; }
+.z1 { background: #9aa7b4; } .z2 { background: #4f8fd6; } .z3 { background: #4caf6a; } .z4 { background: #f0a23a; } .z5 { background: #e0523a; } .z6 { background: #b8325a; } .z7 { background: #7a2a8a; }
+.drift-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.drift-grid span { display: block; font-size: 12px; color: var(--muted); }
+.drift-grid strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.drift-grid small { display: block; font-size: 12px; color: var(--muted); }
+.themed .trace-chart .line.second, .trace-chart.pace .line.second { stroke: var(--ink); }
