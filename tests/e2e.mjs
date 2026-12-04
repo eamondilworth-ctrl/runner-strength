@@ -74,6 +74,7 @@ assert.equal(await day.locator('.workout-card').count(), 2);
 
 // 3. Connect the proxy and send one workout
 await page.click('[data-view="intervals"]');
+await page.click('details.advanced summary');
 await page.fill('[data-int="endpoint"]', PROXY);
 await page.fill('[data-int="passcode"]', env.APP_PASSCODE);
 await page.click('[data-action="pl-test-conn"]');
