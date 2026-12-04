@@ -235,9 +235,9 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // Bottom sheets
   // -------------------------------------------------------------------------
-  function sheetWrap(title, body, wide = false, headExtra = '') {
+  function sheetWrap(title, body, wide = false, headExtra = '', cls = '') {
     return `<div class="sheet-backdrop" data-action="pl-close-sheet"></div>
-      <div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="sheet ${wide ? 'wide' : ''} ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <div class="sheet-head"><h2>${esc(title)}</h2><div class="sheet-head-actions">${headExtra}<button type="button" class="sheet-close" data-action="pl-close-sheet" aria-label="Close">×</button></div></div>
         <div class="sheet-body">${body}</div>
       </div>`;
@@ -349,7 +349,7 @@ export function createPlanner(ctx) {
       ${stepsPreview(w)}
       <button type="button" class="primary-button full" data-action="pl-quick-add">Add to calendar</button>
       <p class="hint center">${configured() ? 'Also goes to Intervals.icu, which passes it to your watch.' : 'Sign in on the Settings tab to send it to Intervals and your watch too.'}</p>
-      <div class="sheet-foot"><button type="button" class="link-button" data-action="pl-quick-edit">Edit in full editor</button></div>`);
+      <div class="sheet-foot"><button type="button" class="link-button" data-action="pl-quick-edit">Edit in full editor</button></div>`, false, '', `themed kind-${q.kind}`);
   }
 
   function sheetSession(s) {
@@ -521,7 +521,9 @@ export function createPlanner(ctx) {
       : stepEditor(st, String(i), false))).join('');
     const dateOpts = [...weekDates(ui.weekStart), ...weekDates(addDays(ui.weekStart, 7))];
     if (b.date && !dateOpts.includes(b.date)) dateOpts.unshift(b.date);
-    return `<div class="app-shell planner">
+    const kind = KIND_LABEL[w.kind] && w.kind !== 'strength' ? w.kind : 'custom';
+    return `<div class="app-shell planner themed kind-${kind}">
+      <div class="theme-band" aria-hidden="true"></div>
       <header class="topbar"><button class="back-link" type="button" data-action="pl-builder-cancel"><span aria-hidden="true">←</span> Back</button><span class="topbar-meta">${b.sessionId ? 'Edit run' : b.favouriteId ? 'Edit favourite' : 'New run'}</span></header>
       <section class="page builder">
         ${noticeHtml()}
