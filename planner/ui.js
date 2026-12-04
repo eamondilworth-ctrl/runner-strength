@@ -750,7 +750,7 @@ export function createPlanner(ctx) {
       const av = availabilityFor(planner, date);
       return `<li class="${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-drop-date="${date}">
         <button type="button" class="glance-day" data-action="pl-goto-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+        <span class="glance-items">${list.length ? list.map((s) => `<span class="chip-wrap ${ui.swipeOpen === s.id ? 'open' : ''}"><button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>${ui.swipeOpen === s.id ? `<button type="button" class="chip-del" data-action="pl-swipe-del" data-id="${s.id}">Delete</button>` : ''}</span>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
       </li>`;
     }).join('');
   }
@@ -781,10 +781,11 @@ export function createPlanner(ctx) {
       <section class="page overview-page">
         ${noticeHtml()}
         <h1 class="small-h1">Overview</h1>
-        <p class="hint">Tap a day to open it. Press and hold a session to drag it to another day.</p>
+        <p class="hint">Tap a day to open it. Hold a session to drag it to another day, or swipe it left to delete.</p>
         ${weeks}
         <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>
       </section>
+      ${ui.undo ? `<div class="undo-toast" role="status"><span>Deleted ${esc(ui.undo.label)} · ${esc(formatDay(ui.undo.session.date, { weekday: 'short', day: 'numeric' }))}</span><button type="button" data-action="pl-undo-delete">Undo</button></div>` : ''}
       ${renderSheet()}
     </div>`;
   }
@@ -914,6 +915,15 @@ export function createPlanner(ctx) {
     return total;
   }
 
+  // Make a swipe delete final: remove it from Intervals if it was there.
+  function finishUndo() {
+    const u = ui.undo; if (!u) return;
+    clearTimeout(u.timer); ui.undo = null;
+    if (u.pending.length && configured()) {
+      processDeletes().then((r) => { notify(r.ok ? `${u.label} removed from Intervals.` : `${u.label} is still on Intervals (${r.error}). Use “Remove now” on Home to retry.`, r.ok ? 'ok' : 'warn'); ctx.render(); });
+    }
+  }
+
   async function processDeletes() {
     if (!planner.pendingDeletes.length) return { ok: true, count: 0 };
     const seen = new Map();
@@ -971,6 +981,7 @@ export function createPlanner(ctx) {
 
   const actions = {
     'pl-tab': (b) => {
+      ui.swipeOpen = null;
       ui.sheet = null; ui.notice = null; ui.conn = b.dataset.view === 'intervals' ? ui.conn : null;
       if (b.dataset.view === 'strength') { ctx.showStrength(); return; }
       ui.view = b.dataset.view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
@@ -993,7 +1004,28 @@ export function createPlanner(ctx) {
       setStatus(planner, s.id, 'completed'); commit();
     },
     'pl-add': (b) => { ui.sheet = { kind: 'add', date: b.dataset.date }; ctx.render(); },
-    'pl-open': (b) => { ui.menu = false; ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
+    'pl-swipe-del': (b) => {
+      const s = planner.sessions[b.dataset.id];
+      if (!s) return;
+      finishUndo(); // a previous delete is now final
+      const copy = clone(s); const before = planner.pendingDeletes.length;
+      removeSession(planner, s.id);
+      ui.swipeOpen = null;
+      const added = planner.pendingDeletes.slice(before);
+      // Intervals is only touched once Undo has had its chance.
+      ui.undo = { session: copy, pending: added, label: sessionTitle(copy), timer: setTimeout(() => { finishUndo(); ctx.render(); }, 5000) };
+      commit();
+    },
+    'pl-undo-delete': () => {
+      const u = ui.undo; if (!u) return;
+      clearTimeout(u.timer); ui.undo = null;
+      planner.sessions[u.session.id] = u.session;
+      planner.pendingDeletes = planner.pendingDeletes.filter((d) => !u.pending.includes(d));
+      commit();
+    },
+    'pl-open': (b) => {
+      if (ui.swipeOpen) { const same = ui.swipeOpen === b.dataset.id; ui.swipeOpen = null; if (same) { ctx.render(); return; } }
+      ui.menu = false; ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
     'pl-sheet': (b) => { ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render(); },
     'pl-close-sheet': () => {
       if (ui.menu) { ui.menu = false; ui.confirmRemove = null; ctx.render(); return; } // close the ⋯ menu first
@@ -1517,7 +1549,7 @@ export function createPlanner(ctx) {
       const el = e.target.closest('[data-drag-id]');
       if (!el || e.touches.length > 1) return;
       const t = e.touches[0];
-      press = { el, id: el.dataset.dragId, x: t.clientX, y: t.clientY, ghost: null, over: null };
+      press = { el, id: el.dataset.dragId, x: t.clientX, y: t.clientY, ghost: null, over: null, swipe: false };
       press.timer = setTimeout(() => {
         if (!press) return;
         const r = el.getBoundingClientRect();
@@ -1537,8 +1569,20 @@ export function createPlanner(ctx) {
       if (!press) return;
       const t = e.touches[0];
       if (!press.ghost) {
+        const dx = t.clientX - press.x; const dy = t.clientY - press.y;
+        // A sideways swipe on an Overview pill slides it to show Delete.
+        if (!press.swipe && press.el.matches('.glance-chip') && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          clearTimeout(press.timer); press.swipe = true;
+        }
+        if (press.swipe) {
+          e.preventDefault();
+          press.dxSwipe = dx;
+          const open = ui.swipeOpen === press.id;
+          press.el.style.transform = `translateX(${Math.max(-90, Math.min(open ? 90 : 0, dx))}px)`;
+          return;
+        }
         // Moved before the hold finished: it's a scroll, not a drag.
-        if (Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) clear();
+        if (Math.hypot(dx, dy) > 10) clear();
         return;
       }
       e.preventDefault();
@@ -1549,6 +1593,14 @@ export function createPlanner(ctx) {
     }, { passive: false });
     root.addEventListener('touchend', (e) => {
       if (!press) return;
+      if (press.swipe) {
+        e.preventDefault();
+        const { id, dxSwipe = 0 } = press; press.el.style.transform = '';
+        clear();
+        ui.swipeOpen = dxSwipe < -45 ? id : dxSwipe > 30 ? null : ui.swipeOpen;
+        ctx.render();
+        return;
+      }
       if (!press.ghost) { clear(); return; }
       e.preventDefault(); // no click on the card after a drag
       const { id, over } = press;

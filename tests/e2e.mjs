@@ -312,6 +312,35 @@ await page.waitForSelector('.sheet .import-entry');
 await sheet('.sheet-close').click();
 assert.equal(await page.locator('.sheet').count(), 0);
 
+// 13. Swipe a pill left on Overview → Delete, with Undo before Intervals is touched
+await page.click('nav.tabs [data-view="overview"]');
+const swipeChip = async () => {
+  const chip = page.locator('.ov-week .glance-chip.kind-easy').first();
+  await chip.scrollIntoViewIfNeeded();
+  const bx = await chip.boundingBox();
+  const sx = bx.x + bx.width - 10; const sy = bx.y + bx.height / 2;
+  await touch('touchStart', sx, sy);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', sx - i * 18, sy + 1);
+  await touch('touchEnd', sx - 90, sy + 1);
+  return chip.getAttribute('data-drag-id');
+};
+const delId = await swipeChip();
+await page.waitForSelector('.chip-del');
+assert.equal(await page.locator('.drag-ghost').count(), 0, 'swipe is not a drag');
+assert.equal(await page.locator('.sheet').count(), 0, 'swipe does not open the session');
+const before6 = events.size;
+await page.click('.chip-del');
+await page.waitForSelector('.undo-toast');
+assert.equal(await page.locator(`[data-drag-id="${delId}"]`).count(), 0);
+await page.click('[data-action="pl-undo-delete"]');
+await page.waitForSelector(`[data-drag-id="${delId}"]`);
+await page.waitForTimeout(5500);
+assert.equal(events.size, before6, 'undo: Intervals untouched');
+await swipeChip();
+await page.click('.chip-del');
+await page.waitForFunction(() => /removed from Intervals/.test(document.querySelector('.notice')?.innerText || ''), null, { timeout: 9000 });
+assert.equal(events.size, before6 - 1, 'delete: only that event removed from Intervals');
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
