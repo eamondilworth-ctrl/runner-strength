@@ -37,6 +37,7 @@ export function slimActivity(a) {
     cadence: a.average_cadence ? Math.round(a.average_cadence * (a.average_cadence < 120 ? 2 : 1)) : null,
     load: a.icu_training_load != null ? Math.round(a.icu_training_load) : null,
     eventId: a.paired_event_id || null,
+    device: a.device_name ? String(a.device_name).slice(0, 60) : null,
   };
 }
 
@@ -81,6 +82,11 @@ export function matchActivities(planner, activities, { today, addUnplanned = tru
   const ignored = new Set(planner.ignoredActivities || []);
   const sessions = Object.values(planner.sessions);
   const linked = new Set(sessions.map(linkedActivityId).filter(Boolean));
+  // Fill in the watch name on runs linked before it was fetched.
+  for (const a of activities || []) {
+    const s = a?.device_name && sessions.find((x) => linkedActivityId(x) === String(a.id));
+    if (s && !s.result.activity.device) s.result.activity.device = String(a.device_name).slice(0, 60);
+  }
   const out = { matched: [], added: [] };
   const acts = (activities || [])
     .filter((a) => a && isRunType(a.type) && a.id != null && a.start_date_local)

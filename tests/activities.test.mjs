@@ -90,3 +90,11 @@ test('slim helpers', () => {
   assert.equal(a.cadence, 172, 'Garmin half-cadence doubled to steps per minute');
   assert.deepEqual(slimLaps([{ distance: 1000, moving_time: 290, average_heartrate: 155.2, type: 'WORK' }, {}]), [{ type: 'WORK', label: null, km: 1, seconds: 290, pace: 290, avgHr: 155 }]);
 });
+
+test('the watch name is kept, and filled in on runs linked before it was known', () => {
+  const { p, easy } = plan();
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7)], { today: '2026-12-04' });
+  assert.equal(p.sessions[easy.id].result.activity.device, null);
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7, { device_name: 'Garmin Forerunner 265' })], { today: '2026-12-04' });
+  assert.equal(p.sessions[easy.id].result.activity.device, 'Garmin Forerunner 265');
+});

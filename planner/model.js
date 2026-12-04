@@ -181,12 +181,18 @@ export function sessionTitle(s) {
 // ---------------------------------------------------------------------------
 // Totals: planned and completed are kept apart
 // ---------------------------------------------------------------------------
-export function weekTotals(planner, start) {
+export const weekTotals = (planner, start) => totalsFor(planner, sessionsInWeek(planner, start));
+
+// month: 'YYYY-MM'.
+export const monthSessions = (planner, month) => Object.values(planner.sessions).filter((s) => String(s.date).startsWith(`${month}-`));
+export const monthTotals = (planner, month) => totalsFor(planner, monthSessions(planner, month));
+
+function totalsFor(planner, sessions) {
   const t = {
     run: { planned: { count: 0, minutes: 0, km: 0, estimate: false }, completed: { count: 0, minutes: 0, km: 0 }, skipped: 0 },
     strength: { planned: { count: 0, minutes: 0 }, completed: { count: 0, minutes: 0 }, skipped: 0 },
   };
-  for (const s of sessionsInWeek(planner, start)) {
+  for (const s of sessions) {
     if (s.type === 'run') {
       const tot = workoutTotals(s.run, easyPace(planner));
       t.run.planned.count += 1; t.run.planned.minutes += tot.minutes; t.run.planned.km += tot.km;

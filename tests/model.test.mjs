@@ -185,3 +185,22 @@ test('race goal never sets workout paces', () => {
   const q = sg.proposals.find((x) => x.kind === 'intervals');
   assert.equal(q.run.steps[1].steps[0].pace.fast, p.paces.interval.fast);
 });
+
+test('month totals count runs, strength and distance in that calendar month only', async () => {
+  const { emptyPlanner, addSession, setStatus, monthTotals } = await import('../planner/model.js');
+  const { makeTemplate } = await import('../planner/runs.js');
+  const p = emptyPlanner();
+  const a = addSession(p, { date: '2026-12-01', type: 'run', run: makeTemplate('easy') });
+  addSession(p, { date: '2026-12-20', type: 'run', run: makeTemplate('long') });
+  const s = addSession(p, { date: '2026-12-02', type: 'strength', strength: { session: 'A', programWeek: 1 } });
+  const nov = addSession(p, { date: '2026-11-30', type: 'run', run: makeTemplate('easy') });
+  setStatus(p, a.id, 'completed', { km: 6.4, minutes: 40 });
+  setStatus(p, s.id, 'completed');
+  setStatus(p, nov.id, 'completed', { km: 9 });
+  const m = monthTotals(p, '2026-12');
+  assert.equal(m.run.planned.count, 2);
+  assert.equal(m.run.completed.count, 1);
+  assert.equal(m.run.completed.km, 6.4);
+  assert.equal(m.strength.completed.count, 1);
+  assert.equal(monthTotals(p, '2026-11').run.completed.km, 9);
+});

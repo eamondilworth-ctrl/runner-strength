@@ -7,7 +7,7 @@ import {
 import {
   PLANNER_KEY, loadPlanner, availabilityFor, setDefaultAvailability, setDayOverride, sessionsOn, sessionsInWeek,
   addSession, updateSession, moveSession, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
-  sessionTitle, weekTotals, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
+  sessionTitle, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
 } from './model.js';
 import {
@@ -156,6 +156,21 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // This Week
   // -------------------------------------------------------------------------
+  // Month summary for the Home overview card. month: 'YYYY-MM'.
+  function monthOverview(month) {
+    const m = monthTotals(planner, month);
+    const runsDone = monthSessions(planner, month).filter((s) => s.type === 'run' && s.status === 'completed');
+    const km = Math.round(runsDone.reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
+    const name = formatDay(`${month}-01`, { month: 'long', year: 'numeric' });
+    const stat = (label, value, sub) => `<div class="ov-stat"><span>${label}</span><strong>${value}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    return `<p class="ov-month">${esc(name)}</p>
+      <div class="ov-stats">
+        ${stat('Runs', m.run.completed.count, `of ${m.run.planned.count} planned`)}
+        ${stat('Strength', m.strength.completed.count, `of ${m.strength.planned.count} planned`)}
+        ${stat('Distance', `${km} km`, m.run.completed.minutes ? minutesText(m.run.completed.minutes) : '')}
+      </div>`;
+  }
+
   function renderWeek() {
     const start = ui.weekStart;
     const dates = weekDates(start);
@@ -194,19 +209,6 @@ export function createPlanner(ctx) {
     return `<div class="app-shell planner">
       ${topbarHome()}
       ${tabs('week')}
-      <section class="home-overview">
-        <div class="overview">
-          <div class="overview-head"><h3>Week overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
-          ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
-          </div>` : ''}
-          <div class="segments" aria-hidden="true">${segments}</div>
-          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
-          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>
-        </div>
-      </section>
       <section class="week-head">
         <div class="week-nav">
           <button class="week-step" type="button" data-action="pl-week" data-delta="-7" aria-label="Previous week">‹</button>
@@ -232,6 +234,24 @@ export function createPlanner(ctx) {
           <button type="button" class="primary-button dark" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
         </div>
         ${pending}
+      <div class="home-overview below">
+        <div class="overview">
+          <div class="overview-head"><h3>Overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
+          ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
+          </div>` : ''}
+          <div class="ov-switch" role="tablist">
+            <button type="button" role="tab" class="${ui.ovRange === 'month' ? '' : 'on'}" aria-selected="${ui.ovRange !== 'month'}" data-action="pl-ov-range" data-range="week">Week</button>
+            <button type="button" role="tab" class="${ui.ovRange === 'month' ? 'on' : ''}" aria-selected="${ui.ovRange === 'month'}" data-action="pl-ov-range" data-range="month">Month</button>
+          </div>
+          ${ui.ovRange === 'month' ? monthOverview(sel.slice(0, 7)) : `
+          <div class="segments" aria-hidden="true">${segments}</div>
+          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
+          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>`}
+        </div>
+      </div>
 
         <button type="button" class="link-button glance-link" data-action="pl-tab" data-view="overview">See the week at a glance →</button>
       </section>
@@ -480,7 +500,7 @@ export function createPlanner(ctx) {
     const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
     return `<div class="act-box">
-      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>From your watch${when ? ` · ${esc(when)}` : ''}</span></div>
+      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
       <div class="act-grid">
         ${stat('Distance', act.km != null ? `${act.km} km` : '')}
         ${stat('Time', act.seconds ? clock(act.seconds) : '')}
@@ -1260,6 +1280,7 @@ export function createPlanner(ctx) {
       ui.menu = false; commit();
     },
     'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
+    'pl-ov-range': (b) => { ui.ovRange = b.dataset.range; ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
     'pl-status': (b) => {
       setStatus(planner, b.dataset.id, b.dataset.status);
