@@ -733,3 +733,46 @@ body.dragging { overflow: hidden; }
 .strip.slide-prev { animation: strip-in-prev .22s ease; }
 @keyframes strip-in-next { from { transform: translateX(40%); opacity: 0; } }
 @keyframes strip-in-prev { from { transform: translateX(-40%); opacity: 0; } }
+
+/* ---------------------------------------------------------------------------
+   Dark mode, easier to read: neutral (not green-black) greys, cards that
+   stand clear of the background, brighter secondary text, clear borders.
+   --------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f3f5f6;
+    --muted: #b9c1c7;
+    --paper: #16191c;
+    --canvas: #0f1113;
+    --card: #1f2327;
+    --sage: #1f3a30;
+    --sage-strong: #275040;
+    --line: #3a4148;
+    --soft: #343b42;
+    --track: #2e353b;
+    --strip-ink: #f3f5f6;
+    --green: #6fd0a7;
+    --green-dark: #8adcb9;
+    --on-green: #08140f;
+  }
+  .overview, .week-head, .workout-card, .glance, .empty-day, .settings,
+  .planner .add-button, .ov-week .glance, .favourites, .status-card { border: 1px solid #2f363c; box-shadow: none; }
+  .planner .add-button { border-style: dashed; border-color: #46505a; }
+  .segments i { background: #3b434a; }
+  .segments i.on { background: var(--green); }
+  .primary-button.dark:disabled { opacity: 1; background: #2c3237; color: #a3acb3; }
+  .sheet-backdrop { background: rgba(0, 0, 0, .62); }
+  .sheet { background: #1b1f23; border-top: 1px solid #353c43; }
+  .tabs { background: rgba(24, 27, 31, .94); border-top-color: #30373d; }
+  .tab { color: #a7b0b7; }
+  .tab.active { color: #ffffff; }
+  .strip-name { color: #a7b0b7; }
+  .glance li { border-top-color: #2c3338; }
+  .glance li.today { background: #1f3a30; }
+  .glance-empty, .glance li.past .glance-day { color: #9aa3aa; }
+  .avail-chip.rest { background: #2e353b; color: #c3cbd0; border-color: #3a4148; }
+  .sheet-more, .sheet-close, .cog-button { background: #2a3035; color: #e6eaec; }
+  .chip { background: #2e353b; color: #d4dade; }
+  .day-warn { color: #f5c389; }
+  .hint, .sheet-note, .lede { color: var(--muted); }
+}
