@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v47';
+const CACHE = 'runner-strength-v48';
 const FILES = [
   "./",
   "./index.html",
