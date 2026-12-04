@@ -863,7 +863,37 @@ export function createPlanner(ctx) {
     const approx = !done && t.timeEstimate;
     return `${approx ? '~' : ''}${minutesText(min)} · ${done && s.result.km ? '' : '~'}${kmText(km)} km`;
   }
+  // Month calendar on Overview: a dot per session, filled once done, hollow while planned.
+  const shiftMonth = (month, n) => { const [y, m] = month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+  function monthCalendar() {
+    const month = ui.calMonth || today().slice(0, 7);
+    const first = `${month}-01`;
+    const start = weekStartOf(first);
+    const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
+    const weeks = Math.ceil((daysBetween(start, last) + 1) / 7);
+    const cells = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((date) => {
+      const inMonth = date.slice(0, 7) === month;
+      const list = sessionsOn(planner, date);
+      const dots = list.slice(0, 4).map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`).join('');
+      return `<button type="button" class="cal-day ${inMonth ? '' : 'out'} ${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-action="pl-goto-day" data-date="${date}" data-drop-date="${date}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${list.length} session${list.length === 1 ? '' : 's'}">
+        <span class="cal-num">${Number(date.slice(8))}</span><span class="cal-dots">${dots}</span></button>`;
+    }).join('');
+    const t = monthTotals(planner, month);
+    return `<section class="month-cal">
+      <div class="cal-head">
+        <button type="button" class="icon-button" data-action="pl-cal-month" data-step="-1" aria-label="Previous month">‹</button>
+        <h2>${esc(formatDay(first, { month: 'long', year: 'numeric' }))}</h2>
+        <button type="button" class="icon-button" data-action="pl-cal-month" data-step="1" aria-label="Next month">›</button>
+      </div>
+      <div class="cal-grid">${DAY_SHORT.map((d) => `<span class="cal-name">${d[0]}</span>`).join('')}${cells}</div>
+      <p class="cal-legend"><span><i class="dot kind-easy completed"></i> Done</span><span><i class="dot kind-easy planned"></i> Planned</span><span>Colours match your sessions</span></p>
+      <div class="cal-totals">${t.run.completed.count}/${t.run.planned.count} runs · ${t.strength.completed.count}/${t.strength.planned.count} strength · ${monthKm(month)} km · ${minutesText(t.run.completed.minutes)}</div>
+    </section>`;
+  }
+
   function renderOverview() {
+    const mode = ui.ovMode || 'weeks';
+    const toggle = `<div class="segmented ov-mode" role="tablist"><button type="button" class="${mode === 'weeks' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="weeks" aria-selected="${mode === 'weeks'}">Weeks</button><button type="button" class="${mode === 'month' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="month" aria-selected="${mode === 'month'}">Month</button></div>`;
     const first = weekStartOf(today());
     const count = ui.overviewWeeks || 6;
     const weeks = Array.from({ length: count }, (_, i) => addDays(first, i * 7)).map((ws, i) => {
@@ -880,9 +910,10 @@ export function createPlanner(ctx) {
       <section class="page overview-page">
         ${noticeHtml()}
         <h1 class="small-h1">Overview</h1>
-        <p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
+        ${toggle}
+        ${mode === 'month' ? `${monthCalendar()}<p class="hint cal-hint">Tap a day to open it.</p>` : `<p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
         ${weeks}
-        <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>
+        <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>`}
       </section>
       ${doneToast()}
       ${ui.undo ? `<div class="undo-toast" role="status"><span>Deleted ${esc(ui.undo.label)} · ${esc(formatDay(ui.undo.session.date, { weekday: 'short', day: 'numeric' }))}</span><button type="button" data-action="pl-undo-delete">Undo</button></div>` : ''}
@@ -1108,6 +1139,8 @@ export function createPlanner(ctx) {
       ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-ov-mode': (b) => { ui.ovMode = b.dataset.mode; ctx.render(); },
+    'pl-cal-month': (b) => { ui.calMonth = shiftMonth(ui.calMonth || today().slice(0, 7), Number(b.dataset.step)); ctx.render(); },
     'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
     'pl-select-day': (b) => { ui.selectedDate = b.dataset.date; ui.notice = null; ctx.render(); },
     'pl-check': (b) => {

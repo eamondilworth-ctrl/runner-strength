@@ -488,6 +488,21 @@ if (await page.locator('[data-action="finish-set"]').count()) {
 }
 await page.click('[data-action="exit-session"]');
 
+// 19. Overview month calendar: dots per session, month arrows, tap a day opens it
+await page.click('nav.tabs [data-view="overview"]');
+await page.click('[data-action="pl-ov-mode"][data-mode="month"]');
+await page.waitForSelector('.month-cal');
+assert.ok(await page.locator('.cal-day .dot').count() > 0, 'calendar shows session dots');
+const calTitle = await page.locator('.cal-head h2').innerText();
+await page.click('[data-action="pl-cal-month"][data-step="1"]');
+assert.notEqual(await page.locator('.cal-head h2').innerText(), calTitle);
+await page.click('[data-action="pl-cal-month"][data-step="-1"]');
+assert.equal(await page.locator('.cal-head h2').innerText(), calTitle);
+await page.locator('.cal-day.today').click();
+await page.waitForSelector('.week-head');
+await page.click('nav.tabs [data-view="overview"]');
+await page.click('[data-action="pl-ov-mode"][data-mode="weeks"]');
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
