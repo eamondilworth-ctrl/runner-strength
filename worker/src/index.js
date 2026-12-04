@@ -22,6 +22,8 @@
 //   GET  /activities     read-only: completed runs between two dates (max 62 days),
 //                        trimmed to the summary fields the app shows
 //   GET  /activities/:id/laps   read-only: that run's splits (Intervals' intervals)
+//   GET  /activities/:id/streams read-only: a thinned GPS trace plus pace and heart rate
+//                        (at most 200 points) for the run's map and charts
 // It never lists or clears the calendar and never touches other events or activities.
 
 const ROOT = 'https://intervals.icu/api/v1';
@@ -253,6 +255,47 @@ async function activityLaps(env, id, cors) {
   return json({ ok: true, laps }, 200, cors);
 }
 
+// Thin Intervals' per-second streams to at most `max` points. Heart rate and speed are
+// averaged over each slice so the charts stay smooth; GPS takes the slice's middle point.
+export const MAX_STREAM_POINTS = 200;
+export function slimStreams(streams, max = MAX_STREAM_POINTS) {
+  const list = Array.isArray(streams) ? streams : [];
+  const get = (type) => list.find((x) => x && x.type === type) || null;
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const dist = arr(get('distance')?.data); const time = arr(get('time')?.data);
+  const hr = arr(get('heartrate')?.data); const vel = arr(get('velocity_smooth')?.data);
+  const ll = get('latlng');
+  // latlng comes as data = latitudes, data2 = longitudes; older shapes put [lat, lng] pairs in data.
+  const lat = arr(ll?.data2).length ? arr(ll.data) : arr(ll?.data).map((p) => (Array.isArray(p) ? p[0] : null));
+  const lng = arr(ll?.data2).length ? arr(ll.data2) : arr(ll?.data).map((p) => (Array.isArray(p) ? p[1] : null));
+  const n = Math.max(dist.length, time.length, hr.length, vel.length, lat.length);
+  if (!n) return [];
+  const step = Math.max(1, n / max);
+  const mean = (a, from, to) => { let sum = 0; let c = 0; for (let i = from; i < to; i++) { const v = num(a[i]); if (v != null && v > 0) { sum += v; c++; } } return c ? sum / c : null; };
+  const round = (v, d) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
+  const out = [];
+  for (let k = 0; k * step < n && out.length < max; k++) {
+    const from = Math.floor(k * step); const to = Math.min(n, Math.max(from + 1, Math.floor((k + 1) * step))); const mid = Math.floor((from + to - 1) / 2);
+    const la = num(lat[mid]); const lo = num(lng[mid]);
+    const okGps = la != null && lo != null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+    out.push({
+      km: round(num(dist[to - 1]) != null ? dist[to - 1] / 1000 : null, 3),
+      t: num(time[to - 1]),
+      hr: round(mean(hr, from, to), 0),
+      v: round(mean(vel, from, to), 2),
+      lat: okGps ? round(la, 5) : null, lng: okGps ? round(lo, 5) : null,
+    });
+  }
+  return out;
+}
+
+async function activityStreams(env, id, cors) {
+  const res = await intervals(env, `/activity/${encodeURIComponent(id)}/streams.json?types=latlng,distance,time,heartrate,velocity_smooth`, {}, ROOT);
+  if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
+  const data = await res.json().catch(() => []);
+  return json({ ok: true, points: slimStreams(data) }, 200, cors);
+}
+
 // ---------------------------------------------------------------------------
 // Backup and sync of the app's data (plan, run results, strength progress)
 // in a Cloudflare KV namespace bound as SYNC_KV. One record, with a revision
@@ -299,6 +342,8 @@ async function handle(request, env) {
   if (url.pathname === '/activities' && request.method === 'GET') return listActivities(env, url, cors);
   const lapPath = url.pathname.match(/^\/activities\/([A-Za-z0-9_-]{1,40})\/laps$/);
   if (lapPath && request.method === 'GET') return activityLaps(env, lapPath[1], cors);
+  const streamPath = url.pathname.match(/^\/activities\/([A-Za-z0-9_-]{1,40})\/streams$/);
+  if (streamPath && request.method === 'GET') return activityStreams(env, streamPath[1], cors);
 
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Body must be JSON' }, 400, cors); }

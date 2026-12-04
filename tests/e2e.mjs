@@ -26,12 +26,22 @@ globalThis.fetch = async (url, init = {}) => {
   if (m) { const e = events.get(Number(m[1])); if (!e) return new Response('', { status: 404 }); if (method === 'PUT') Object.assign(e, body); if (method === 'DELETE') events.delete(e.id); return ok(e); }
   if (p === '/activities' && method === 'GET') return ok(activities);
   if (/^\/api\/v1\/activity\/[^/]+\/intervals$/.test(p)) return ok({ icu_intervals: [1, 2, 3].map((k) => ({ type: 'WORK', distance: 1000, moving_time: 300 - k * 5, average_heartrate: 140 + k })) });
+  if (/^\/api\/v1\/activity\/[^/]+\/streams\.json$/.test(p)) {
+    const n = 1980; const idx = Array.from({ length: n }, (_, i) => i);
+    const ang = (i) => (i / n) * 2 * Math.PI;
+    return ok([
+      { type: 'latlng', data: idx.map((i) => -33.89 + 0.008 * Math.sin(ang(i)) + 0.002 * Math.sin(3 * ang(i))), data2: idx.map((i) => 151.27 + 0.012 * (1 - Math.cos(ang(i)))) },
+      { type: 'distance', data: idx.map((i) => i * 3.24) }, { type: 'time', data: idx },
+      { type: 'heartrate', data: idx.map((i) => Math.round(128 + 30 * (i / n) + 6 * Math.sin(i / 90))) },
+      { type: 'velocity_smooth', data: idx.map((i) => 3.24 + 0.35 * Math.sin(i / 140)) },
+    ]);
+  }
   if (p === '/events/bulk-delete') { for (const { external_id } of body) for (const [id, e] of events) if (e.external_id === external_id) events.delete(id); return ok({}); }
   return realFetch(url, init);
 };
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Australia/Sydney' });
+const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Australia/Sydney', colorScheme: process.env.SCHEME || 'light' });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -436,7 +446,15 @@ assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:0
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
 assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);
+await page.waitForSelector('.sheet .trace-map .route');
+assert.equal(await page.locator('.sheet .trace-chart').count(), 2, 'pace and heart rate charts');
+const paceSvg = page.locator('.sheet .trace-chart.pace svg');
+await paceSvg.scrollIntoViewIfNeeded();
+const pb = await paceSvg.boundingBox();
+await paceSvg.dispatchEvent('pointerdown', { clientX: pb.x + pb.width * 0.6, clientY: pb.y + 20, bubbles: true });
+assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · \d+ bpm/);
 if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
+if (process.env.ACT_SHOT2) { await page.locator('.sheet .trace-chart.hr').scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.ACT_SHOT2 }); }
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
 await sheet('[data-action="pl-status"][data-status="planned"]').click();

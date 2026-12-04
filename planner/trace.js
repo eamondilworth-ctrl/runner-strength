@@ -1,0 +1,83 @@
+// Route map and pace / heart-rate charts for a completed run, drawn as inline SVG
+// from the thinned points the Worker returns: [{ km, t, hr, v, lat, lng }].
+
+const W = 320;
+const fmtPace = (sec) => { const s = Math.round(sec); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export const paceOf = (v) => (v != null && v >= 1 ? 1000 / v : null); // m/s → s/km; slower than 16:40/km counts as stopped
+
+// GPS trace scaled into a box, north up. Returns null when there's no usable GPS.
+export function routeShape(points, w = W, h = 170, pad = 10) {
+  const gps = (points || []).filter((p) => p.lat != null && p.lng != null);
+  if (gps.length < 2) return null;
+  const midLat = gps.reduce((s, p) => s + p.lat, 0) / gps.length;
+  const kx = Math.cos((midLat * Math.PI) / 180);
+  const xs = gps.map((p) => p.lng * kx); const ys = gps.map((p) => p.lat);
+  const minX = Math.min(...xs); const maxX = Math.max(...xs); const minY = Math.min(...ys); const maxY = Math.max(...ys);
+  const span = Math.max(maxX - minX, maxY - minY) || 1e-6;
+  const scale = Math.min((w - pad * 2) / Math.max(maxX - minX, span * 0.02), (h - pad * 2) / Math.max(maxY - minY, span * 0.02));
+  const ox = (w - (maxX - minX) * scale) / 2; const oy = (h - (maxY - minY) * scale) / 2;
+  const pts = gps.map((p, i) => [Math.round((ox + (xs[i] - minX) * scale) * 10) / 10, Math.round((oy + (maxY - ys[i]) * scale) * 10) / 10]);
+  return { w, h, d: `M${pts.map((q) => q.join(' ')).join('L')}`, start: pts[0], end: pts[pts.length - 1] };
+}
+
+// Robust range: ignore the odd spike so one GPS glitch doesn't flatten the line.
+function range(values) {
+  const v = values.filter((x) => x != null).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const lo = v[Math.floor(v.length * 0.03)]; const hi = v[Math.min(v.length - 1, Math.ceil(v.length * 0.97) - 1)];
+  const padv = Math.max((hi - lo) * 0.12, 1);
+  return [lo - padv, hi + padv];
+}
+
+// One line chart (single series, one axis). invert: smaller values plot higher (pace).
+export function lineChart(points, key, { invert = false, h = 96 } = {}) {
+  const xs = (points || []).map((p, i) => (p.km != null ? p.km : i));
+  const ys = (points || []).map((p) => (key === 'pace' ? paceOf(p.v) : p[key] ?? null));
+  if (ys.filter((y) => y != null).length < 2) return null;
+  const [lo, hi] = range(ys);
+  const x0 = 40; const x1 = W - 6; const y0 = 6; const y1 = h - 18;
+  const maxX = xs[xs.length - 1] || 1;
+  const sx = (x) => x0 + (x / maxX) * (x1 - x0);
+  const sy = (y) => { const c = Math.min(hi, Math.max(lo, y)); const f = (c - lo) / (hi - lo); return invert ? y0 + f * (y1 - y0) : y1 - f * (y1 - y0); };
+  let d = ''; let pen = false;
+  ys.forEach((y, i) => { if (y == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${sx(xs[i]).toFixed(1)} ${sy(y).toFixed(1)}`; pen = true; });
+  const label = (y) => (key === 'pace' ? fmtPace(y) : String(Math.round(y)));
+  const top = invert ? lo : hi; const bottom = invert ? hi : lo;
+  const kmTicks = [0, maxX / 2, maxX].map((k) => `<text x="${sx(k).toFixed(1)}" y="${h - 4}" text-anchor="${k === 0 ? 'start' : k === maxX ? 'end' : 'middle'}">${k === 0 ? '0' : `${k.toFixed(k < 10 ? 1 : 0)} km`}</text>`).join('');
+  return { h, x0, x1, maxX, svg: `<line class="grid" x1="${x0}" x2="${x1}" y1="${y0}" y2="${y0}"/><line class="grid" x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}"/>
+    <text x="${x0 - 6}" y="${y0 + 4}" text-anchor="end">${label(top)}</text><text x="${x0 - 6}" y="${y1 + 4}" text-anchor="end">${label(bottom)}</text>
+    ${kmTicks}<path class="line" d="${d}"/>` };
+}
+
+// The point nearest a fraction (0..1) along the run, for the scrub readout.
+export function pointAt(points, frac) {
+  if (!points?.length) return null;
+  const maxX = points[points.length - 1].km || points.length - 1;
+  const target = Math.min(1, Math.max(0, frac)) * maxX;
+  let best = points[0]; let bestD = Infinity;
+  points.forEach((p, i) => { const x = p.km != null ? p.km : i; const dd = Math.abs(x - target); if (dd < bestD) { bestD = dd; best = p; } });
+  return best;
+}
+
+export function readout(p) {
+  if (!p) return '';
+  const pace = paceOf(p.v);
+  return [p.km != null ? `${p.km.toFixed(2)} km` : '', pace ? `${fmtPace(pace)} /km` : '', p.hr ? `${p.hr} bpm` : ''].filter(Boolean).join(' · ');
+}
+
+// The whole block: map, then pace and heart rate charts that share one scrub line.
+export function traceHtml(points) {
+  const route = routeShape(points);
+  const pace = lineChart(points, 'pace', { invert: true });
+  const hr = lineChart(points, 'hr');
+  if (!route && !pace && !hr) return '';
+  const chart = (c, title, cls) => (c ? `<figure class="trace-chart ${cls}"><figcaption>${title}</figcaption><svg viewBox="0 0 ${W} ${c.h}" role="img" aria-label="${title} over the run">${c.svg}<line class="scrub" x1="0" x2="0" y1="4" y2="${c.h - 16}" visibility="hidden"/></svg></figure>` : '');
+  const first = pace || hr;
+  return `<div class="trace">
+    ${route ? `<svg class="trace-map" viewBox="0 0 ${route.w} ${route.h}" role="img" aria-label="Route map"><path class="route" d="${route.d}"/><circle class="start" cx="${route.start[0]}" cy="${route.start[1]}" r="5"/><circle class="end" cx="${route.end[0]}" cy="${route.end[1]}" r="5"/></svg>` : ''}
+    ${first ? `<div class="trace-charts" data-x0="${first.x0}" data-x1="${first.x1}" data-w="${W}">
+      <p class="trace-readout" aria-live="polite">Touch a chart to see pace and heart rate at that point</p>
+      ${chart(pace, 'Pace', 'pace')}${chart(hr, 'Heart rate', 'hr')}
+    </div>` : ''}
+  </div>`;
+}

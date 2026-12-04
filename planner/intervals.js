@@ -51,4 +51,5 @@ export const deleteEvents = (endpoint, items, opts) => call(endpoint, '/events/d
 
 // Read-only: completed runs between two dates (YYYY-MM-DD), and one run's splits.
 export const fetchActivities = (endpoint, oldest, newest, opts) => call(endpoint, `/activities?oldest=${oldest}&newest=${newest}`, opts);
+export const fetchStreams = (endpoint, id, opts) => call(endpoint, `/activities/${encodeURIComponent(id)}/streams`, opts);
 export const fetchLaps = (endpoint, id, opts) => call(endpoint, `/activities/${encodeURIComponent(id)}/laps`, opts);
