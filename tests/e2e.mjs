@@ -257,6 +257,26 @@ assert.equal(await page.locator('.drag-ghost').count(), 0);
 await page.locator(`.ov-week li[data-drop-date="${dropDate}"] .glance-day`).click();
 await page.waitForSelector('.week-page .workout-card.kind-long');
 
+// 11. Tap a step in the workout pop-up: small editor, save updates Intervals in place
+await page.click('nav.tabs [data-view="overview"]');
+await page.locator('.ov-week .glance-chip.kind-easy').first().click();
+const runStep = sheet('.steps-preview.editable .step-tap').filter({ has: page.locator('.chip.step-run') }).first();
+await runStep.click();
+await page.waitForSelector('.sheet.step-sheet');
+assert.equal(await sheet('[data-se="km"]').count(), 1, 'distance step edits distance');
+assert.equal(await sheet('[data-se="min"]').count(), 0);
+await sheet('[data-se="km"]').selectOption('6');
+await sheet('[data-se="slow"]').selectOption('6:40');
+await sheet('[data-se="fast"]').selectOption('6:20');
+const before5 = events.size;
+await sheet('[data-action="pl-se-save"]').click();
+await page.waitForSelector('.sheet:not(.step-sheet) .steps-preview');
+assert.match(await sheet('.steps-preview').innerText(), /6 km @ 6:40–6:20/);
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.equal(events.size, before5);
+assert.ok([...events.values()].some((e) => /6km 6:40-6:20\/km Pace/.test(e.description)));
+await sheet('[data-action="pl-close-sheet"]').first().click();
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);

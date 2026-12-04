@@ -701,3 +701,16 @@ body.dragging { overflow: hidden; }
 .glance-chip { display: grid; gap: 1px; padding: 8px 14px; border-radius: 14px; text-align: left; line-height: 1.2; box-shadow: 0 2px 8px rgba(20, 30, 40, .1); }
 .glance-chip strong { font-size: 14px; font-weight: 750; }
 .glance-chip small { font-size: 12px; font-weight: 600; opacity: .92; }
+
+/* Tap a step to edit it */
+.steps-preview.editable li { display: block; }
+.step-tap { width: 100%; display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 4px 6px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.step-tap:active { background: var(--track); }
+.step-tap > span:nth-child(2) { flex: 1; }
+.step-edit-hint { color: var(--muted); font-size: 18px; line-height: 1; opacity: .6; }
+.step-sheet .se-row { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.step-sheet .se-row .picker { flex: 1; min-width: 0; }
+.step-sheet .se-row .unit { color: var(--muted); font-size: 13px; }
+.step-sheet .se-child { margin-top: 14px; }
+.step-sheet .se-child .chip { display: inline-block; }
+.step-sheet .primary-button { margin-top: 12px; }

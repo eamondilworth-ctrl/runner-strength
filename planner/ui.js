@@ -265,6 +265,7 @@ export function createPlanner(ctx) {
     switch (sh.kind) {
       case 'add': return sheetAdd(sh.date);
       case 'quick': return sheetQuick();
+      case 'step': return ui.se ? sheetStep() : '';
       case 'import': return ui.imp ? sheetImport() : '';
       case 'session': return sheetSession(s);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
@@ -417,7 +418,7 @@ export function createPlanner(ctx) {
       const t = workoutTotals(s.run, easyPace());
       const sync = syncStatus(planner, s);
       details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${kmText(t.km)} km</p>
-        ${stepsPreview(s.run)}
+        ${stepsPreview(s.run, s.status === 'planned' ? s.id : null)}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
         ${sync === 'sent' || sync === 'update' ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
         ${sync === 'conflict' ? conflictBox(s) : ''}`;
@@ -499,17 +500,42 @@ export function createPlanner(ctx) {
   }
 
   const CHIP = { warmup: 'Warm up', run: 'Run', rest: 'Rest', recovery: 'Recover', cooldown: 'Cool down' };
-  function stepsPreview(run) {
+  // With sid, each line is a button that opens the small step editor.
+  function stepsPreview(run, sid = null) {
     const secText = (sec) => (sec % 60 === 0 ? minutesText(sec / 60) : sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`);
     const amount = (st) => (st.measure.by === 'time' ? secText(st.measure.seconds) : `${st.measure.km} km`);
     const pace = (st) => (st.pace && st.type !== 'rest' ? ` @ ${formatPace(st.pace.slow)}–${formatPace(st.pace.fast)}` : '');
     const label = (st) => (st.label && !/^(run|rest|recovery|warm ?up|cool ?down|easy jog)$/i.test(st.label.trim()) ? ` <span class="step-label">${esc(st.label)}</span>` : st.label && /easy jog/i.test(st.label) ? ' <span class="step-label">easy</span>' : '');
-    const line = (st) => `<li><span class="chip step-${st.type}">${CHIP[st.type]}</span><span>${esc(amount(st))}${esc(pace(st))}${label(st)}</span></li>`;
-    const repeatLine = (st) => {
+    const wrap = (i, inner) => (sid ? `<li><button type="button" class="step-tap" data-action="pl-se-open" data-id="${sid}" data-path="${i}">${inner}<span class="step-edit-hint" aria-hidden="true">›</span></button></li>` : `<li>${inner}</li>`);
+    const line = (st, i) => wrap(i, `<span class="chip step-${st.type}">${CHIP[st.type]}</span><span>${esc(amount(st))}${esc(pace(st))}${label(st)}</span>`);
+    const repeatLine = (st, i) => {
       const parts = st.steps.map((c) => `${esc(amount(c))}${esc(pace(c))}${c.type === 'rest' || c.type === 'recovery' ? ` ${c.type === 'rest' ? 'rest' : 'easy'}` : ''}`);
-      return `<li><span class="chip step-run">${st.reps} ×</span><span>${parts.join(' <span class="step-label">then</span> ')}</span></li>`;
+      return wrap(i, `<span class="chip step-run">${st.reps} ×</span><span>${parts.join(' <span class="step-label">then</span> ')}</span>`);
     };
-    return `<ul class="steps-preview">${run.steps.map((st) => (st.type === 'repeat' ? repeatLine(st) : line(st))).join('')}</ul>`;
+    return `<ul class="steps-preview ${sid ? 'editable' : ''}">${run.steps.map((st, i) => (st.type === 'repeat' ? repeatLine(st, i) : line(st, i))).join('')}</ul>`;
+  }
+
+  // Small step editor: change just what the pill shows (time or distance,
+  // pace, reps), save, and Intervals is updated straight away.
+  function seFields(st, child = '') {
+    const c = `data-se-child="${child}"`;
+    const amountRow = st.measure.by === 'time'
+      ? `${picker(`data-se="min" ${c} aria-label="Minutes"`, range(0, 180, 1), Math.floor(st.measure.seconds / 60), (v) => `${v} min`)}${picker(`data-se="sec" ${c} aria-label="Seconds"`, range(0, 55, 5), st.measure.seconds % 60, (v) => `${v} s`)}`
+      : picker(`data-se="km" ${c} aria-label="Distance"`, KM_VALUES, st.measure.km, (v) => `${v} km`);
+    const paceRow = st.pace && st.type !== 'rest'
+      ? `<div class="se-row">${pacePicker(`data-se="slow" ${c} aria-label="Slowest pace"`, st.pace.slow, 'none')}<span class="unit">to</span>${pacePicker(`data-se="fast" ${c} aria-label="Fastest pace"`, st.pace.fast, 'none')}<span class="unit">/km</span></div>` : '';
+    return `<div class="se-row">${amountRow}</div>${paceRow}`;
+  }
+  function sheetStep() {
+    const se = ui.se; const s = planner.sessions[se.id];
+    if (!s) return '';
+    const st = se.step;
+    const body = st.type === 'repeat'
+      ? `<div class="se-row">${picker('data-se="reps" aria-label="Repeats"', range(1, 30, 1), st.reps, (v) => `${v} ×`)}</div>
+        ${st.steps.map((c, i) => `<div class="se-child"><span class="chip step-${c.type}">${CHIP[c.type]}</span>${seFields(c, i)}</div>`).join('')}`
+      : seFields(st);
+    return sheetWrap(st.type === 'repeat' ? 'Repeats' : CHIP[st.type], `${body}
+      <button type="button" class="primary-button full" data-action="pl-se-save">Save</button>`, false, '', `themed kind-${KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'} step-sheet`);
   }
 
   // -------------------------------------------------------------------------
@@ -1040,6 +1066,24 @@ export function createPlanner(ctx) {
       const r = await sendSessions(runs.map((x) => planner.sessions[x.id]));
       notify(`${what}. ${sendMessage(r)}`, r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
     },
+    'pl-se-open': (b) => {
+      const s = planner.sessions[b.dataset.id];
+      if (!s) return;
+      ui.menu = false;
+      ui.se = { id: s.id, path: Number(b.dataset.path), step: clone(s.run.steps[Number(b.dataset.path)]) };
+      ui.sheet = { kind: 'step', id: s.id }; ctx.render();
+    },
+    'pl-se-save': () => {
+      const se = ui.se; const s = planner.sessions[se.id];
+      if (!s) return;
+      const run = clone(s.run); run.steps[se.path] = se.step;
+      const problems = validateWorkout(run);
+      if (problems.length) { notify(problems[0], 'warn'); ctx.render(); return; }
+      updateSession(planner, s.id, { run });
+      ui.se = null; ui.sheet = { kind: 'session', id: s.id };
+      commit();
+      autoSend(s.id);
+    },
     'pl-new-strength': (b) => {
       const s = addSession(planner, { date: b.dataset.date, type: 'strength', strength: { session: b.dataset.letter, programWeek: ctx.strengthWeek() } });
       ui.sheet = null; notify(`Strength ${s.strength.session} added to ${formatDay(s.date)}.`); commit();
@@ -1305,6 +1349,20 @@ export function createPlanner(ctx) {
 
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.se && ui.se) {
+      const f = t.dataset.se; const top = ui.se.step;
+      const st = t.dataset.seChild === '' || t.dataset.seChild == null ? top : top.steps[Number(t.dataset.seChild)];
+      const row = t.closest('.se-row');
+      const val = (n) => row.querySelector(`[data-se="${n}"]`)?.value;
+      if (f === 'reps') top.reps = Number(t.value);
+      else if (f === 'min' || f === 'sec') { const v = Number(val('min')) * 60 + Number(val('sec')); if (v > 0) st.measure.seconds = v; }
+      else if (f === 'km') st.measure.km = Number(t.value);
+      else if (f === 'slow' || f === 'fast') {
+        const a = parsePace(val('slow')); const b = parsePace(val('fast'));
+        st.pace = a || b ? { slow: Math.max(a || b, b || a), fast: Math.min(a || b, b || a) } : null;
+      }
+      return true;
+    }
     if (t.dataset.quickNopace !== undefined && ui.quick) {
       ui.quick.noPace = t.checked;
       planner.prefs.noPace = { ...(planner.prefs.noPace || {}), [ui.quick.kind]: t.checked }; save();
