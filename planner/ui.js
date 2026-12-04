@@ -326,8 +326,8 @@ export function createPlanner(ctx) {
       </div>
       <p class="sheet-note quick-total">${q.by === 'distance' ? `About ${minutesText(t.minutes)}` : `About ${kmText(t.km)} km`}${(q.by === 'time' ? Math.abs(t.minutes - q.minutes) >= 3 : Math.abs(t.km - q.km) >= 0.5) ? ` · ${q.by === 'time' ? minutesText(t.minutes) : `${kmText(t.km)} km`} with whole reps` : ''}</p>
       ${stepsPreview(w)}
-      <button type="button" class="primary-button full" data-action="pl-quick-add" data-send="1">Add and send to Intervals</button>
-      <button type="button" class="quiet-button full" data-action="pl-quick-add">Add to calendar only</button>
+      <button type="button" class="primary-button full" data-action="pl-quick-add">Add to calendar</button>
+      <p class="hint center">${configured() ? 'Also goes to Intervals.icu, which passes it to your watch.' : 'Sign in on the Settings tab to send it to Intervals and your watch too.'}</p>
       <div class="sheet-foot"><button type="button" class="link-button" data-action="pl-quick-edit">Edit in full editor</button></div>`);
   }
 
@@ -767,6 +767,15 @@ export function createPlanner(ctx) {
     } catch (err) { return { ok: false, error: err.message }; }
   }
 
+  // Runs go to Intervals as soon as they're added or changed, when signed in.
+  async function autoSend(id) {
+    const s = id && planner.sessions[id];
+    if (!s || s.type !== 'run' || s.status !== 'planned' || !configured() || s.date < today()) return;
+    if (syncStatus(planner, s) === 'sent' || syncStatus(planner, s) === 'conflict') return;
+    const r = await sendSessions([s]);
+    notify(sendMessage(r, s.run.name), r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
+  }
+
   const sendMessage = (r, name) => {
     const parts = [];
     if (r.sent) parts.push(name && r.sent === 1 ? `${name} sent to Intervals` : `${r.sent} run${r.sent === 1 ? '' : 's'} sent to Intervals`);
@@ -863,7 +872,6 @@ export function createPlanner(ctx) {
       ui.sheet = null; ui.quick = null;
       ui.weekStart = weekStartOf(date); ui.selectedDate = date; ui.view = 'week'; ctx.setView('planner');
       const when = formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' });
-      if (!b.dataset.send) { notify(`${w.name} added to ${when}.`); commit(); return; }
       if (!configured()) { notify(`${w.name} added to ${when}. Sign in on the Settings tab to send it to Intervals.`, 'warn'); commit(); return; }
       save(); notify(`${w.name} added to ${when}. Sending…`); ctx.render();
       const r = await sendSessions([planner.sessions[s.id]]);
@@ -1039,15 +1047,17 @@ export function createPlanner(ctx) {
       const b = ui.builder;
       const problems = validateWorkout(b.workout);
       if (problems.length) { notify(problems[0], 'warn'); ctx.render(); return; }
+      let savedId = b.sessionId;
       if (b.sessionId && planner.sessions[b.sessionId]) {
         updateSession(planner, b.sessionId, { run: b.workout, date: b.date, time: b.time });
-        notify(`${b.workout.name} updated.${planner.sessions[b.sessionId].sync?.sentHash ? ' Send again to update Intervals.' : ''}`);
+        notify(`${b.workout.name} updated.`);
       } else {
-        addSession(planner, { date: b.date, time: b.time, type: 'run', run: b.workout });
+        savedId = addSession(planner, { date: b.date, time: b.time, type: 'run', run: b.workout }).id;
         notify(`${b.workout.name} added to ${formatDay(b.date, { weekday: 'long', day: 'numeric', month: 'short' })}.`);
       }
       ui.weekStart = weekStartOf(b.date); ui.selectedDate = b.date;
       ui.view = 'week'; ui.builder = null; commit();
+      autoSend(savedId);
     },
     'pl-builder-fav': () => {
       const w = ui.builder.workout;

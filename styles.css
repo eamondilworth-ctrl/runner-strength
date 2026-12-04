@@ -585,3 +585,4 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .quick-total { text-align: center; margin-bottom: 4px; }
 .quiet-button.full { width: 100%; margin-top: 8px; }
 .tile { min-height: 76px; }
+.hint.center { text-align: center; }

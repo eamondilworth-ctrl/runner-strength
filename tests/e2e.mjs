@@ -170,7 +170,7 @@ await sheet('[data-action="pl-quick-step"][data-delta="0.5"]').click();
 assert.equal(await sheet('[data-quick="distance"]').inputValue(), '8.5');
 assert.match(await sheet('.quick-total').innerText(), /About \d+ min/);
 const before = events.size;
-await sheet('[data-action="pl-quick-add"][data-send="1"]').click();
+await sheet('[data-action="pl-quick-add"]').click();
 await page.waitForSelector('.week-page .workout-card.kind-easy .sync-sent');
 assert.equal(events.size, before + 1);
 assert.match([...events.values()].at(-1).description, /8\.\d+km/);
