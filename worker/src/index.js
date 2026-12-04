@@ -19,9 +19,13 @@
 //   GET/POST /sync       backs up and restores the app data (plan, results, strength progress)
 //   POST /events/delete  deletes only "strengths:run:" events: by id after checking its
 //                        external_id, or by external_id via events/bulk-delete
-// It never lists or clears the calendar and never touches other events.
+//   GET  /activities     read-only: completed runs between two dates (max 62 days),
+//                        trimmed to the summary fields the app shows
+//   GET  /activities/:id/laps   read-only: that run's splits (Intervals' intervals)
+// It never lists or clears the calendar and never touches other events or activities.
 
-const API = 'https://intervals.icu/api/v1/athlete/0';
+const ROOT = 'https://intervals.icu/api/v1';
+const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
 const MAX_EVENTS = 21;
 const ALLOWED_TARGETS = ['PACE', 'HR', 'AUTO'];
@@ -56,8 +60,8 @@ function authorised(request, env) {
 
 const intervalsAuth = (env) => `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`;
 
-async function intervals(env, path, init = {}) {
-  return fetch(`${API}${path}`, {
+async function intervals(env, path, init = {}, base = API) {
+  return fetch(`${base}${path}`, {
     ...init,
     headers: { Authorization: intervalsAuth(env), Accept: 'application/json', 'User-Agent': 'runner-strength-proxy/1.0', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
   });
@@ -201,6 +205,54 @@ export function sanitiseEvent(e) {
 }
 
 // ---------------------------------------------------------------------------
+// Completed runs (read-only). Only summary numbers leave the Worker: no GPS
+// tracks, streams or other activity types.
+// ---------------------------------------------------------------------------
+const MAX_ACTIVITY_DAYS = 62;
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
+export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
+
+export function slimActivity(a) {
+  return {
+    id: str(String(a.id ?? ''), 40), name: str(a.name, 120), type: str(a.type, 30), start_date_local: str(a.start_date_local, 19),
+    distance: num(a.distance), moving_time: num(a.moving_time), elapsed_time: num(a.elapsed_time),
+    average_speed: num(a.average_speed), average_heartrate: num(a.average_heartrate), max_heartrate: num(a.max_heartrate),
+    total_elevation_gain: num(a.total_elevation_gain), average_cadence: num(a.average_cadence),
+    icu_training_load: num(a.icu_training_load), paired_event_id: num(a.paired_event_id),
+  };
+}
+
+export function slimLap(l) {
+  return {
+    type: str(l.type, 20), label: str(l.label, 40), distance: num(l.distance), moving_time: num(l.moving_time), elapsed_time: num(l.elapsed_time),
+    average_speed: num(l.average_speed), average_heartrate: num(l.average_heartrate), max_heartrate: num(l.max_heartrate),
+  };
+}
+
+const isoDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+
+async function listActivities(env, url, cors) {
+  const oldest = url.searchParams.get('oldest'); const newest = url.searchParams.get('newest');
+  if (!isoDate(oldest) || !isoDate(newest) || oldest > newest) return json({ error: 'oldest and newest must be YYYY-MM-DD' }, 400, cors);
+  if ((Date.parse(newest) - Date.parse(oldest)) / 86400000 > MAX_ACTIVITY_DAYS) return json({ error: `At most ${MAX_ACTIVITY_DAYS} days at a time` }, 400, cors);
+  const res = await intervals(env, `/activities?oldest=${oldest}&newest=${newest}`);
+  if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
+  const all = await res.json().catch(() => []);
+  // Activities Intervals can't share over the API (for example Strava imports) come back without numbers; leave them out.
+  const runs = (Array.isArray(all) ? all : []).filter((a) => isRunType(a?.type) && num(a.distance) && num(a.moving_time)).slice(0, 100).map(slimActivity);
+  return json({ ok: true, activities: runs }, 200, cors);
+}
+
+async function activityLaps(env, id, cors) {
+  const res = await intervals(env, `/activity/${encodeURIComponent(id)}/intervals`, {}, ROOT);
+  if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
+  const data = await res.json().catch(() => ({}));
+  const laps = (Array.isArray(data?.icu_intervals) ? data.icu_intervals : []).slice(0, 60).map(slimLap);
+  return json({ ok: true, laps }, 200, cors);
+}
+
+// ---------------------------------------------------------------------------
 // Backup and sync of the app's data (plan, run results, strength progress)
 // in a Cloudflare KV namespace bound as SYNC_KV. One record, with a revision
 // number so two devices can't silently overwrite each other.
@@ -242,6 +294,10 @@ async function handle(request, env) {
     const a = await res.json();
     return json({ ok: true, athlete: { id: a.id, name: a.name || a.firstname || '' } }, 200, cors);
   }
+
+  if (url.pathname === '/activities' && request.method === 'GET') return listActivities(env, url, cors);
+  const lapPath = url.pathname.match(/^\/activities\/([A-Za-z0-9_-]{1,40})\/laps$/);
+  if (lapPath && request.method === 'GET') return activityLaps(env, lapPath[1], cors);
 
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Body must be JSON' }, 400, cors); }

@@ -13,6 +13,7 @@ const env = { INTERVALS_API_KEY: 'k-secret-123', APP_PASSCODE: 'passcode-for-tes
 
 // Fake Intervals behind the Worker.
 const events = new Map(); let next = 500; let failNext = false; const realFetch = globalThis.fetch;
+const activities = []; // completed runs, as Intervals lists them
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url); const method = init.method || 'GET'; const p = u.pathname.replace('/api/v1/athlete/0', '');
   const ok = (d) => new Response(JSON.stringify(d), { status: 200 });
@@ -23,6 +24,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === '/events' && method === 'GET') return ok([...events.values()]);
   const m = p.match(/^\/events\/(\d+)$/);
   if (m) { const e = events.get(Number(m[1])); if (!e) return new Response('', { status: 404 }); if (method === 'PUT') Object.assign(e, body); if (method === 'DELETE') events.delete(e.id); return ok(e); }
+  if (p === '/activities' && method === 'GET') return ok(activities);
+  if (/^\/api\/v1\/activity\/[^/]+\/intervals$/.test(p)) return ok({ icu_intervals: [1, 2, 3].map((k) => ({ type: 'WORK', distance: 1000, moving_time: 300 - k * 5, average_heartrate: 140 + k })) });
   if (p === '/events/bulk-delete') { for (const { external_id } of body) for (const [id, e] of events) if (e.external_id === external_id) events.delete(id); return ok({}); }
   return realFetch(url, init);
 };
@@ -405,6 +408,30 @@ await page.waitForFunction((l) => document.querySelector('.week-nav-label').inne
 assert.equal(await weekLabel(), thisWeek);
 await swipe(sb.x + 30, sb.x + 50); // too short: no change
 assert.equal(await weekLabel(), thisWeek);
+
+// 16. Completed runs come in from Intervals, tick off the plan and show the watch numbers
+const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }));
+activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84 });
+activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
+await page.click('[data-action="cog"], .cog-button');
+await page.click('[data-action="pl-pull-runs"]');
+await page.waitForFunction(() => /Pulled in 1 run/.test(document.querySelector('.notice')?.innerText || ''));
+await page.click('nav.tabs [data-view="week"]');
+if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
+await page.click(`.strip-day[data-date="${todayStr}"]`);
+const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.4 km' });
+await doneCard.locator('.wc-main').click();
+await page.waitForSelector('.sheet .act-box');
+assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
+await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
+assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1 km\s+4:55\s+4:55\s+141/);
+if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
+// unlinking puts it back to planned for good
+await sheet('.sheet-more').click();
+await sheet('[data-action="pl-status"][data-status="planned"]').click();
+assert.equal(await page.locator('.sheet .act-box').count(), 0);
+assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).ignoredActivities.includes('i777')));
+await sheet('.sheet-close').click();
 
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });

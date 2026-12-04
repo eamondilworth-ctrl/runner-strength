@@ -48,3 +48,7 @@ export const sendEvents = (endpoint, items, opts) => call(endpoint, '/events', {
 
 // items: [{ external_id, id? }]. Removes only this app's events.
 export const deleteEvents = (endpoint, items, opts) => call(endpoint, '/events/delete', { ...opts, method: 'POST', body: { items } });
+
+// Read-only: completed runs between two dates (YYYY-MM-DD), and one run's splits.
+export const fetchActivities = (endpoint, oldest, newest, opts) => call(endpoint, `/activities?oldest=${oldest}&newest=${newest}`, opts);
+export const fetchLaps = (endpoint, id, opts) => call(endpoint, `/activities/${encodeURIComponent(id)}/laps`, opts);

@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyPlanner, addSession, setStatus, removeSession, sessionsOn } from '../planner/model.js';
+import { matchActivities, slimActivity, slimLaps } from '../planner/activities.js';
+import { makeTemplate } from '../planner/runs.js';
+
+const act = (id, start, minutes, km, extra = {}) => ({ id, type: 'Run', name: 'Morning Run', start_date_local: start, moving_time: minutes * 60, distance: km * 1000, average_heartrate: 150.4, max_heartrate: 172, ...extra });
+
+function plan() {
+  const p = emptyPlanner();
+  const easy = addSession(p, { date: '2026-12-03', type: 'run', run: makeTemplate('easy') });
+  const long = addSession(p, { date: '2026-12-06', type: 'run', run: makeTemplate('long') });
+  return { p, easy, long };
+}
+
+test('a run on a planned day ticks that run off with the watch numbers', () => {
+  const { p, easy, long } = plan();
+  const r = matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.03)], { today: '2026-12-04' });
+  assert.deepEqual(r.matched, [{ id: easy.id, activityId: 'i1' }]);
+  const s = p.sessions[easy.id];
+  assert.equal(s.status, 'completed');
+  assert.equal(s.result.minutes, 42);
+  assert.equal(s.result.km, 7);
+  assert.equal(s.result.activity.avgHr, 150);
+  assert.equal(s.result.activity.pace, Math.round(2520 / 7.03));
+  assert.equal(p.sessions[long.id].status, 'planned');
+  // Running the match again changes nothing.
+  assert.deepEqual(matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.03)], { today: '2026-12-04' }), { matched: [], added: [] });
+});
+
+test('Intervals pairing wins, then the closest length on the same day', () => {
+  const p = emptyPlanner();
+  const a = addSession(p, { date: '2026-12-03', type: 'run', run: makeTemplate('easy') });
+  const b = addSession(p, { date: '2026-12-03', type: 'run', run: makeTemplate('long') });
+  const c = addSession(p, { date: '2026-12-05', type: 'run', run: makeTemplate('easy') });
+  c.sync = { eventId: 555 };
+  const r = matchActivities(p, [
+    act('long', '2026-12-03T07:00:00', 95, 15),
+    act('paired', '2026-12-04T06:00:00', 40, 6.5, { paired_event_id: 555 }),
+  ], { today: '2026-12-05' });
+  assert.deepEqual(r.matched.map((m) => [m.activityId, m.id]), [['long', b.id], ['paired', c.id]]);
+  assert.equal(p.sessions[a.id].status, 'planned');
+});
+
+test('a run with nothing planned is added as a completed unplanned run', () => {
+  const { p } = plan();
+  const r = matchActivities(p, [act('i9', '2026-12-02T18:30:00', 30, 5)], { today: '2026-12-04' });
+  assert.equal(r.added.length, 1);
+  const [s] = sessionsOn(p, '2026-12-02');
+  assert.equal(s.unplanned, true);
+  assert.equal(s.status, 'completed');
+  assert.equal(s.time, '18:30');
+  assert.equal(s.result.activity.id, 'i9');
+});
+
+test('skipped runs are left alone, hand-ticked runs get the watch data, other sports and the future are ignored', () => {
+  const { p, easy, long } = plan();
+  setStatus(p, long.id, 'skipped');
+  setStatus(p, easy.id, 'completed', { effort: 4, note: 'nice' });
+  const r = matchActivities(p, [
+    act('ride', '2026-12-03T08:00:00', 60, 20, { type: 'Ride' }),
+    act('e', '2026-12-03T06:00:00', 40, 6.2),
+    act('future', '2026-12-09T06:00:00', 40, 6.2),
+  ], { today: '2026-12-04', addUnplanned: false });
+  assert.deepEqual(r.matched.map((m) => m.activityId), ['e']);
+  const s = p.sessions[easy.id];
+  assert.equal(s.result.effort, 4, 'feedback kept');
+  assert.equal(s.result.note, 'nice');
+  assert.equal(s.result.activity.id, 'e');
+  assert.equal(p.sessions[long.id].status, 'skipped');
+});
+
+test('unlinking or removing remembers the run so it is never matched again', () => {
+  const { p, easy } = plan();
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7)], { today: '2026-12-04' });
+  setStatus(p, easy.id, 'planned');
+  assert.deepEqual(p.ignoredActivities, ['i1']);
+  assert.equal(p.sessions[easy.id].result, null);
+  assert.equal(matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7)], { today: '2026-12-04' }).matched.length, 0);
+
+  const r = matchActivities(p, [act('i2', '2026-12-01T06:00:00', 30, 5)], { today: '2026-12-04' });
+  removeSession(p, r.added[0].id);
+  assert.ok(p.ignoredActivities.includes('i2'));
+  assert.equal(matchActivities(p, [act('i2', '2026-12-01T06:00:00', 30, 5)], { today: '2026-12-04' }).added.length, 0);
+});
+
+test('slim helpers', () => {
+  const a = slimActivity({ id: 'i1', type: 'Run', start_date_local: '2026-12-03T06:00:00', distance: 10000, moving_time: 3000, average_cadence: 86 });
+  assert.equal(a.pace, 300);
+  assert.equal(a.cadence, 172, 'Garmin half-cadence doubled to steps per minute');
+  assert.deepEqual(slimLaps([{ distance: 1000, moving_time: 290, average_heartrate: 155.2, type: 'WORK' }, {}]), [{ type: 'WORK', label: null, km: 1, seconds: 290, pace: 290, avgHr: 155 }]);
+});

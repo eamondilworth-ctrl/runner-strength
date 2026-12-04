@@ -776,3 +776,18 @@ body.dragging { overflow: hidden; }
   .day-warn { color: #f5c389; }
   .hint, .sheet-note, .lede { color: var(--muted); }
 }
+
+/* Completed run pulled from Intervals.icu */
+.act-box { margin: 14px 0; padding: 16px; border-radius: 18px; background: var(--sage); }
+.act-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.act-head strong { font-size: 17px; }
+.act-head span { font-size: 13px; color: var(--muted); }
+.act-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
+.act-stat span { display: block; font-size: 12px; color: var(--muted); }
+.act-stat strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.act-plan { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+.act-laps { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.act-laps th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 4px 6px 6px 0; }
+.act-laps td { padding: 6px 6px 6px 0; border-top: 1px solid var(--line); }
+.act-laps tr.rec td { color: var(--muted); }
+.act-link { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--green-dark); text-decoration: none; }

@@ -791,8 +791,10 @@ sync = createSync({
 
 render();
 setInterval(tick, 250);
-sync.syncNow();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync.syncNow(); });
+// Sync first, then look for completed runs so both devices agree on what's linked.
+const refresh = () => Promise.resolve(sync.syncNow()).catch(() => {}).then(() => planner.pullActivities());
+refresh();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('online', () => sync.syncNow());
 
 // Updates: check for a new version whenever the app comes to the front, and
