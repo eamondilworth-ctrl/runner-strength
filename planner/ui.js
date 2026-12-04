@@ -204,10 +204,10 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // Bottom sheets
   // -------------------------------------------------------------------------
-  function sheetWrap(title, body, wide = false) {
+  function sheetWrap(title, body, wide = false, headExtra = '') {
     return `<div class="sheet-backdrop" data-action="pl-close-sheet"></div>
       <div class="sheet ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-        <div class="sheet-head"><h2>${esc(title)}</h2><button type="button" class="sheet-close" data-action="pl-close-sheet" aria-label="Close">×</button></div>
+        <div class="sheet-head"><h2>${esc(title)}</h2><div class="sheet-head-actions">${headExtra}<button type="button" class="sheet-close" data-action="pl-close-sheet" aria-label="Close">×</button></div></div>
         <div class="sheet-body">${body}</div>
       </div>`;
   }
@@ -248,6 +248,9 @@ export function createPlanner(ctx) {
           ${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-swap-to" data-id="${s.id}" data-fav="${f.id}">★ ${esc(f.run.name)}</button>`).join('')}</div>`);
       }
       case 'feedback': return sheetFeedback(s);
+      case 'time': return sheetWrap('Start time', `<p class="sheet-note">Optional. Leave it empty for any time that day.</p>
+        <label class="field inline"><span>Start time</span><input type="time" value="${esc(s.time)}" data-session-time="${s.id}"/></label>
+        <button type="button" class="primary-button full" data-action="pl-open" data-id="${s.id}">Done</button>`);
       case 'avail': return sheetAvail(sh.date);
       case 'send-week': return sheetSendWeek();
       case 'text': return sheetWrap('Intervals workout text', `<p class="sheet-note">Fallback only: direct send is the normal way. Paste this into a new Intervals workout if you need to.</p><pre class="workout-text" data-copy-source>${esc(intervalsText(s.run))}</pre><button type="button" class="primary-button full" data-action="pl-copy" data-id="${s.id}">Copy text</button>`);
@@ -304,27 +307,28 @@ export function createPlanner(ctx) {
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
       : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(s.strength.session, s.strength.programWeek).complete ? 'Resume' : 'Start'} Strength ${s.strength.session} →</button>` : ''}`;
+    const item = (action, label, extra = '', cls = '') => `<button type="button" class="menu-item ${cls}" role="menuitem" data-action="${action}" data-id="${s.id}" ${extra}>${label}</button>`;
+    const menu = [
+      isRun ? item('pl-edit-run', 'Edit run') : item('pl-swap-strength', `Swap to Strength ${s.strength.session === 'A' ? 'B' : 'A'}`),
+      item('pl-sheet', 'Move to another day', 'data-kind="move"'),
+      item('pl-sheet', 'Duplicate', 'data-kind="duplicate"'),
+      isRun ? item('pl-sheet', 'Shorten', 'data-kind="shorten"') : '',
+      isRun ? item('pl-sheet', 'Swap type', 'data-kind="swap"') : '',
+      item('pl-sheet', s.time ? `Start time · ${esc(s.time)}` : 'Set start time', 'data-kind="time"'),
+      item('pl-pin', s.pinned ? 'Unpin' : 'Pin (keep when suggesting)'),
+      '<hr/>',
+      s.status !== 'completed' ? (isRun ? item('pl-sheet', 'Mark completed…', 'data-kind="feedback"') : item('pl-status', 'Mark completed', 'data-status="completed"')) : (isRun ? item('pl-sheet', 'Edit feedback', 'data-kind="feedback"') : ''),
+      s.status !== 'skipped' ? item('pl-status', 'Skip', 'data-status="skipped"') : '',
+      s.status !== 'planned' ? item('pl-status', 'Back to planned', 'data-status="planned"') : '',
+      isRun ? item('pl-sheet', 'Copy Intervals text', 'data-kind="text"') : '',
+      '<hr/>',
+      item('pl-remove', ui.confirmRemove === s.id ? 'Tap again to remove' : 'Remove from plan', '', 'danger'),
+    ].join('');
+    const menuButton = `<button type="button" class="sheet-more" data-action="pl-menu" aria-label="More options" aria-haspopup="menu" aria-expanded="${ui.menu ? 'true' : 'false'}">⋯</button>`;
+    if (ui.menu) return sheetWrap(sessionTitle(s), `<div class="sheet-menu" role="menu">${menu}</div>`, false, menuButton);
     return sheetWrap(sessionTitle(s), `${details}${result}
       ${primary}
-      <div class="action-grid">
-        ${isRun ? `<button type="button" class="quiet-button" data-action="pl-edit-run" data-id="${s.id}">Edit run</button>` : `<button type="button" class="quiet-button" data-action="pl-swap-strength" data-id="${s.id}">Swap to ${s.strength.session === 'A' ? 'B' : 'A'}</button>`}
-        <button type="button" class="quiet-button" data-action="pl-sheet" data-kind="move" data-id="${s.id}">Move to another day</button>
-        <button type="button" class="quiet-button" data-action="pl-sheet" data-kind="duplicate" data-id="${s.id}">Duplicate</button>
-        ${isRun ? `<button type="button" class="quiet-button" data-action="pl-sheet" data-kind="shorten" data-id="${s.id}">Shorten</button><button type="button" class="quiet-button" data-action="pl-sheet" data-kind="swap" data-id="${s.id}">Swap type</button>` : ''}
-        <button type="button" class="quiet-button" data-action="pl-pin" data-id="${s.id}">${s.pinned ? 'Unpin' : 'Pin (keep when suggesting)'}</button>
-      </div>
-      <label class="field inline"><span>Start time (optional)</span><input type="time" value="${esc(s.time)}" data-session-time="${s.id}"/></label>
-      <h3 class="sheet-sub">Status</h3>
-      <div class="action-grid">
-        ${s.status !== 'completed' ? (isRun ? `<button type="button" class="quiet-button" data-action="pl-sheet" data-kind="feedback" data-id="${s.id}">Mark completed…</button>` : `<button type="button" class="quiet-button" data-action="pl-status" data-status="completed" data-id="${s.id}">Mark completed</button>`) : (isRun ? `<button type="button" class="quiet-button" data-action="pl-sheet" data-kind="feedback" data-id="${s.id}">Edit feedback</button>` : '')}
-        ${s.status !== 'skipped' ? `<button type="button" class="quiet-button" data-action="pl-status" data-status="skipped" data-id="${s.id}">Skip</button>` : ''}
-        ${s.status !== 'planned' ? `<button type="button" class="quiet-button" data-action="pl-status" data-status="planned" data-id="${s.id}">Back to planned</button>` : ''}
-      </div>
-      <div class="sheet-foot">
-        ${isRun ? `<button type="button" class="link-button" data-action="pl-sheet" data-kind="text" data-id="${s.id}">Copy Intervals text</button>` : ''}
-        <button type="button" class="link-button danger" data-action="pl-remove" data-id="${s.id}">${ui.confirmRemove === s.id ? 'Tap again to remove' : 'Remove from plan'}</button>
-      </div>
-      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`);
+      ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton);
   }
 
   // Intervals sends planned workouts to Garmin Connect for roughly the coming
@@ -746,9 +750,10 @@ export function createPlanner(ctx) {
       setStatus(planner, s.id, 'completed'); commit();
     },
     'pl-add': (b) => { ui.sheet = { kind: 'add', date: b.dataset.date }; ctx.render(); },
-    'pl-open': (b) => { ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
-    'pl-sheet': (b) => { ui.sheet = { kind: b.dataset.kind, id: b.dataset.id }; ctx.render(); },
-    'pl-close-sheet': () => { ui.sheet = null; ui.confirmRemove = null; ctx.render(); },
+    'pl-open': (b) => { ui.menu = false; ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
+    'pl-sheet': (b) => { ui.menu = false; ui.sheet = { kind: b.dataset.kind, id: b.dataset.id }; ctx.render(); },
+    'pl-close-sheet': () => { ui.menu = false; ui.sheet = null; ui.confirmRemove = null; ctx.render(); },
+    'pl-menu': () => { ui.menu = !ui.menu; ui.confirmRemove = null; ctx.render(); },
     'pl-day-avail': (b) => { ui.sheet = { kind: 'avail', date: b.dataset.date }; ctx.render(); },
     'pl-new-run': (b) => {
       const date = b.dataset.date;
@@ -791,12 +796,12 @@ export function createPlanner(ctx) {
     'pl-swap-strength': (b) => {
       const s = planner.sessions[b.dataset.id];
       updateSession(planner, s.id, { strength: { session: s.strength.session === 'A' ? 'B' : 'A' } });
-      commit();
+      ui.menu = false; commit();
     },
-    'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); commit(); },
+    'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
     'pl-status': (b) => {
       setStatus(planner, b.dataset.id, b.dataset.status);
-      commit();
+      ui.menu = false; commit();
     },
     'pl-feedback-save': (b) => {
       const val = (k) => document.querySelector(`[data-fb="${k}"]`)?.value ?? '';
@@ -809,7 +814,7 @@ export function createPlanner(ctx) {
       const s = planner.sessions[b.dataset.id];
       const wasSent = s?.type === 'run' && s.sync?.sentHash;
       removeSession(planner, b.dataset.id);
-      ui.sheet = null; ui.confirmRemove = null;
+      ui.sheet = null; ui.confirmRemove = null; ui.menu = false;
       save();
       if (wasSent && configured()) {
         notify('Removed. Removing it from Intervals…'); ctx.render();
