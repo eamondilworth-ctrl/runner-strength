@@ -16,6 +16,7 @@ import {
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps } from './intervals.js';
+import { matchScore, targetText } from './compliance.js';
 import { matchActivities, slimLaps, LOOKBACK_DAYS } from './activities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -132,7 +133,8 @@ export function createPlanner(ctx) {
     const done = s.status === 'completed';
     const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
       ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
-    const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
+    const score = matchScore(s, easyPace());
+    const pills = [score ? pill(score.label, `match-${score.level}`) : '', s.status === 'skipped' ? pill('Skipped', 'skipped') : '', s.status === 'completed' ? '' : syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
         <span class="wc-title">${esc(sessionTitle(s))}</span>
@@ -495,6 +497,11 @@ export function createPlanner(ctx) {
     const laps = act.laps || [];
     const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
+    const score = matchScore(s, easyPace());
+    const paced = score?.steps?.rows.filter((r) => r.status !== 'none') || [];
+    const mark = { hit: '✓ On pace', fast: '↑ Too fast', slow: '↓ Too slow' };
+    const paceCheck = paced.length ? `<h3 class="sheet-sub">Pace check</h3><table class="act-laps pace-check"><thead><tr><th>Step</th><th>Target</th><th>Actual</th><th></th></tr></thead><tbody>${paced.map((r) => `<tr class="pc-${r.status}"><td>${esc(r.step.rep ? `Rep ${r.step.rep}/${r.step.reps}` : r.step.label || 'Run')}</td><td>${targetText(r.step.pace)}</td><td>${r.lap.pace ? formatPace(r.lap.pace) : '–'}</td><td>${mark[r.status]}</td></tr>`).join('')}</tbody></table>`
+      : act.laps && hasPaceTarget(s.run) && !score?.steps ? '<p class="sheet-note">The watch laps don\'t line up with the workout steps, so there\'s no per-step pace check for this run.</p>' : '';
     return `<div class="act-box">
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
       <div class="act-grid">
@@ -507,7 +514,8 @@ export function createPlanner(ctx) {
         ${stat('Cadence', act.cadence ? `${act.cadence} spm` : '')}
         ${stat('Load', act.load ? String(act.load) : '')}
       </div>
-      ${planned}
+      ${score ? `<div class="match-line match-${score.level}"><strong>${score.label}</strong><span>${esc(score.measure)}${score.pace ? `<br/>${esc(score.pace)}` : ''}</span></div>` : planned}
+      ${paceCheck}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
         : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}
