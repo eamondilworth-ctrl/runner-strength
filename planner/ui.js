@@ -12,7 +12,7 @@ import {
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
-  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
+  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode } from './intervals.js';
@@ -427,6 +427,7 @@ export function createPlanner(ctx) {
       const sync = syncStatus(planner, s);
       details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${kmText(t.km)} km</p>
         ${stepsPreview(s.run, s.status === 'planned' ? s.id : null)}
+        ${NO_PACE_KINDS.includes(s.run.kind) && !hasPaceTarget(s.run) ? '<p class="sheet-note no-pace-note">No pace target · run by feel</p>' : ''}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
         ${sync === 'sent' || sync === 'update' ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
         ${sync === 'conflict' ? conflictBox(s) : ''}`;
@@ -525,13 +526,18 @@ export function createPlanner(ctx) {
 
   // Small step editor: change just what the pill shows (time or distance,
   // pace, reps), save, and Intervals is updated straight away.
-  function seFields(st, child = '') {
+  function seFields(st, child = '', noPace = false) {
     const c = `data-se-child="${child}"`;
     const amountRow = st.measure.by === 'time'
       ? `${picker(`data-se="min" ${c} aria-label="Minutes"`, range(0, 180, 1), Math.floor(st.measure.seconds / 60), (v) => `${v} min`)}${picker(`data-se="sec" ${c} aria-label="Seconds"`, range(0, 55, 5), st.measure.seconds % 60, (v) => `${v} s`)}`
       : picker(`data-se="km" ${c} aria-label="Distance"`, KM_VALUES, st.measure.km, (v) => `${v} km`);
-    const paceRow = st.pace && st.type !== 'rest'
-      ? `<div class="se-row">${pacePicker(`data-se="slow" ${c} aria-label="Slowest pace"`, st.pace.slow, 'none')}<span class="unit">to</span>${pacePicker(`data-se="fast" ${c} aria-label="Fastest pace"`, st.pace.fast, 'none')}<span class="unit">/km</span></div>` : '';
+    // Pace shows for running steps that have one, or (on easy, recovery and
+    // long runs) faded out while "No pace target" is on.
+    const shown = st.type !== 'rest' && (st.pace || (noPace && st.type === 'run'));
+    const p = st.pace || (noPace ? ui.se?.lastPace : null);
+    const off = noPace ? 'disabled' : '';
+    const paceRow = shown
+      ? `<div class="se-row se-pace ${noPace ? 'off' : ''}" ${noPace ? 'aria-disabled="true"' : ''}>${pacePicker(`data-se="slow" ${c} aria-label="Slowest pace" ${off}`, p?.slow ?? null, 'none')}<span class="unit">to</span>${pacePicker(`data-se="fast" ${c} aria-label="Fastest pace" ${off}`, p?.fast ?? null, 'none')}<span class="unit">/km</span></div>` : '';
     return `<div class="se-row">${amountRow}</div>${paceRow}`;
   }
   function sheetStep() {
@@ -541,8 +547,10 @@ export function createPlanner(ctx) {
     const body = st.type === 'repeat'
       ? `<div class="se-row">${picker('data-se="reps" aria-label="Repeats"', range(1, 30, 1), st.reps, (v) => `${v} ×`)}</div>
         ${st.steps.map((c, i) => `<div class="se-child"><span class="chip step-${c.type}">${CHIP[c.type]}</span>${seFields(c, i)}</div>`).join('')}`
-      : seFields(st);
-    return sheetWrap(st.type === 'repeat' ? 'Repeats' : CHIP[st.type], `${body}
+      : seFields(st, '', se.noPace);
+    const toggle = se.canNoPace && st.type === 'run'
+      ? `<label class="toggle plain"><span>No pace target<small>Run by feel. Removes pace from the whole run.</small></span><input type="checkbox" data-se-nopace ${se.noPace ? 'checked' : ''}/><i aria-hidden="true"></i></label>` : '';
+    return sheetWrap(st.type === 'repeat' ? 'Repeats' : CHIP[st.type], `${body}${toggle}
       <button type="button" class="primary-button full" data-action="pl-se-save">Save</button>`, false, '', `themed kind-${KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'} step-sheet`);
   }
 
@@ -1115,13 +1123,16 @@ export function createPlanner(ctx) {
       const s = planner.sessions[b.dataset.id];
       if (!s) return;
       ui.menu = false;
-      ui.se = { id: s.id, path: Number(b.dataset.path), step: clone(s.run.steps[Number(b.dataset.path)]) };
+      const step = clone(s.run.steps[Number(b.dataset.path)]);
+      const canNoPace = NO_PACE_KINDS.includes(s.run.kind);
+      ui.se = { id: s.id, path: Number(b.dataset.path), step, canNoPace, noPace: canNoPace && !hasPaceTarget(s.run), lastPace: step.pace || planner.paces[s.run.kind] || null };
       openOver({ kind: 'step', id: s.id }); ctx.render();
     },
     'pl-se-save': () => {
       const se = ui.se; const s = planner.sessions[se.id];
       if (!s) return;
-      const run = clone(s.run); run.steps[se.path] = se.step;
+      let run = clone(s.run); run.steps[se.path] = se.step;
+      if (se.canNoPace) run = se.noPace ? withoutPace(run) : hasPaceTarget(run) ? run : withPace(run, planner.paces);
       const problems = validateWorkout(run);
       if (problems.length) { notify(problems[0], 'warn'); ctx.render(); return; }
       updateSession(planner, s.id, { run });
@@ -1155,7 +1166,7 @@ export function createPlanner(ctx) {
       const s = planner.sessions[b.dataset.id];
       const minutes = sessionMinutes(planner, s);
       let run = runFor(b);
-      if (!b.dataset.fav) run = fitToMinutes(run, minutes, easyPace());
+      if (!b.dataset.fav) run = applyPacePref(fitToMinutes(run, minutes, easyPace()), planner.prefs);
       updateSession(planner, s.id, { run: cloneWorkout(run) });
       backToSession(s.id); commit();
     },
@@ -1399,6 +1410,13 @@ export function createPlanner(ctx) {
 
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.seNopace !== undefined && ui.se) {
+      const se = ui.se;
+      se.noPace = t.checked;
+      if (t.checked) { if (se.step.pace) se.lastPace = se.step.pace; se.step.pace = null; }
+      else if (se.step.type === 'run') se.step.pace = se.lastPace ? { ...se.lastPace } : null;
+      setTimeout(() => { if (ui.sheet?.kind === 'step') ctx.render(); }, 0); return true;
+    }
     if (t.dataset.se && ui.se) {
       const f = t.dataset.se; const top = ui.se.step;
       const st = t.dataset.seChild === '' || t.dataset.seChild == null ? top : top.steps[Number(t.dataset.seChild)];
@@ -1420,12 +1438,7 @@ export function createPlanner(ctx) {
     }
     if (t.dataset.builder === 'nopace' && ui.builder) {
       const w = ui.builder.workout;
-      if (t.checked) ui.builder.workout = withoutPace(w);
-      else {
-        const key = { easy: 'easy', recovery: 'recovery', long: 'long' }[w.kind];
-        const fill = (st) => { if (st.type === 'repeat') st.steps.forEach(fill); else if (st.type === 'run' && !st.pace && planner.paces[key]) st.pace = { ...planner.paces[key] }; };
-        w.steps.forEach(fill);
-      }
+      ui.builder.workout = t.checked ? withoutPace(w) : withPace(w, planner.paces);
       ctx.render(); return true;
     }
     if (t.dataset.quick && ui.quick) {

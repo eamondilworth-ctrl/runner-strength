@@ -12,7 +12,7 @@
 
 import { addDays, dayIndex, isDate, weekDates, daysBetween } from './dates.js';
 import {
-  DEFAULT_PACES, cloneWorkout, fitToMinutes, intervalsText, makeTemplate, workoutTotals, hasPaceTarget, TEMPLATE_NAMES,
+  DEFAULT_PACES, cloneWorkout, fitToMinutes, intervalsText, makeTemplate, workoutTotals, hasPaceTarget, TEMPLATE_NAMES, applyPacePref,
 } from './runs.js';
 
 export const PLANNER_KEY = 'runner-strength-planner-v1';
@@ -412,7 +412,7 @@ export function suggestWeek(planner, start, opts) {
     const i = candidates.sort((a, b) => score(b) - score(a) || a - b)[0];
     const preferred = kind === 'long' ? FOCUS[focus].long : (PREFERRED[kind] ?? 40);
     const minutes = Math.min(remaining(i), preferred);
-    const run = fitToMinutes(makeTemplate(kind, planner.paces), minutes, easyPace(planner));
+    const run = applyPacePref(fitToMinutes(makeTemplate(kind, planner.paces), minutes, easyPace(planner)), planner.prefs);
     const actual = workoutTotals(run, easyPace(planner)).minutes;
     const reasons = [];
     if (kind === 'long') reasons.push(i === longDay ? 'Your long-run day.' : `Your long-run day (${DAY_LABELS[longDay]}) ${remaining(longDay) < min ? 'does not have enough time' : 'is taken'}, so it goes on the day with the most time.`);
