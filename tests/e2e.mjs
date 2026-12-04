@@ -94,6 +94,7 @@ assert.equal(ev.start_date_local, `${today}T00:00:00`);
 
 // 4. Move to tomorrow → "Update needed" → send week → still one event, new date
 await day.locator('.workout-card.kind-custom .wc-main').click();
+await sheet('[data-action="pl-menu"]').click();
 await sheet('[data-kind="move"]').click();
 const tomorrow = await page.evaluate((d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }, today);
 await page.locator(`.sheet [data-action="pl-move-to"][data-date="${tomorrow}"]`).first().click();
@@ -116,6 +117,8 @@ assert.equal([...events.values()][0].start_date_local, `${tomorrow}T00:00:00`);
 
 // 5. Duplicate → separate event; remove → only that one deleted
 await tmr.locator('.workout-card.kind-custom .wc-main').click();
+assert.equal(await sheet('[data-kind="duplicate"]').count(), 0); // hidden until ⋯ is opened
+await sheet('[data-action="pl-menu"]').click();
 await sheet('[data-kind="duplicate"]').click();
 await page.locator(`.sheet [data-action="pl-duplicate-to"][data-date="${tomorrow}"]`).first().click();
 const copy = tmr.locator('.workout-card.kind-custom').nth(1);
@@ -124,6 +127,7 @@ await tmr.locator('.workout-card.kind-custom .sync-sent').nth(1).waitFor();
 await sheet('.sheet-close').click();
 assert.equal(events.size, 2);
 await tmr.locator('.workout-card.kind-custom .wc-main').nth(1).click();
+await sheet('[data-action="pl-menu"]').click();
 await sheet('[data-action="pl-remove"]').click();
 await sheet('[data-action="pl-remove"]').click();
 await page.waitForSelector('.notice >> text=Removed from your plan and from Intervals');

@@ -498,3 +498,14 @@ body.planner-bg { background: var(--canvas); }
 .sync-box { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; padding: 12px 14px; border-radius: 14px; background: var(--sage); color: var(--green); font-size: 14px; font-weight: 650; }
 .sync-box.error { background: var(--warn-pale); color: var(--warn-ink); }
 .sync-box.off { background: var(--card); color: var(--muted); }
+
+/* Session sheet: extra actions live in a ⋯ menu next to the close button */
+.sheet-head { z-index: 3; }
+.sheet-head-actions { display: flex; gap: 8px; align-items: center; }
+.sheet-more { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--track); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.sheet-more[aria-expanded="true"] { background: var(--ink); color: var(--paper); }
+.sheet-menu { padding: 2px 0 6px; }
+.sheet-menu hr { border: 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); margin: 4px 6px; }
+.menu-item { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--track); }
+.menu-item.danger { color: #b3261e; }
