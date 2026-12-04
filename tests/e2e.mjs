@@ -160,6 +160,21 @@ await page.click('[data-view="strength"]');
 await page.waitForSelector('.session-card');
 assert.match(await page.locator('.history').innerText(), /Week 1 · Session A/);
 
+// 7. Quick create from Runs: pick distance, add and send in one tap
+await page.click('[data-view="runs"]');
+assert.equal(await page.locator('.tile small').count(), 0); // tiles show only the name
+await page.click('.tile.kind-easy');
+await sheet('[data-action="pl-quick-by"][data-by="distance"]').click();
+await sheet('[data-quick="distance"]').fill('8'); await sheet('[data-quick="distance"]').dispatchEvent('change');
+await sheet('[data-action="pl-quick-step"][data-delta="0.5"]').click();
+assert.equal(await sheet('[data-quick="distance"]').inputValue(), '8.5');
+assert.match(await sheet('.quick-total').innerText(), /About \d+ min/);
+const before = events.size;
+await sheet('[data-action="pl-quick-add"]').click();
+await page.waitForSelector('.week-page .workout-card.kind-easy .sync-sent');
+assert.equal(events.size, before + 1);
+assert.match([...events.values()].at(-1).description, /8\.\d+km/);
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);

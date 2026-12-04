@@ -258,6 +258,23 @@ export function garminTestWorkout() {
 // Fit a workout into a time allowance (minutes) by changing the part that
 // naturally flexes: reps for intervals/strides blocks, otherwise the longest
 // main 'run' time step. Warmup and cooldown are kept. Returns a new workout.
+// Fit a template to a target distance. Steady runs get a distance-based main
+// step (so the watch counts kilometres); interval and tempo sessions keep their
+// structure and are fitted by the time that distance would take.
+export function fitToKm(workout, km, fallbackPace = DEFAULT_PACES.easy.slow) {
+  const w = clone(workout);
+  const block = w.steps.find((s) => s.type === 'repeat');
+  if (block && (w.kind === 'intervals' || w.kind === 'tempo')) {
+    const t = workoutTotals(w, fallbackPace);
+    return fitToMinutes(w, Math.max(10, Math.round((t.seconds / 60) * (km / t.km))), fallbackPace);
+  }
+  const main = w.steps.filter((s) => s.type === 'run').sort((a, b) => stepKm(b, fallbackPace).km - stepKm(a, fallbackPace).km)[0];
+  if (!main) return w;
+  const others = workoutTotals(w, fallbackPace).km - stepKm(main, fallbackPace).km;
+  main.measure = { by: 'distance', km: Math.max(1, Math.round((km - others) * 10) / 10) };
+  return w;
+}
+
 export function fitToMinutes(workout, minutes, fallbackPace = DEFAULT_PACES.easy.slow) {
   const w = clone(workout);
   const target = minutes * 60;

@@ -565,3 +565,24 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .sync-box { margin-top: 0; }
 .toggle + .settings-link { border-top: 0; }
 .settings > :last-child { border-bottom: 0; }
+
+/* Quick create sheet */
+.quick-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 4px 0 14px; }
+.quick-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border: 0; border-radius: 12px; background: var(--track); color: var(--ink); font: inherit; cursor: pointer; }
+.quick-day small { color: var(--muted); font-size: 11px; }
+.quick-day strong { font-size: 16px; }
+.quick-day.on { background: var(--ink); color: var(--paper); }
+.quick-day.on small { color: inherit; opacity: .8; }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: var(--track); }
+.segmented button { min-height: 38px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.segmented button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+.quick-amount { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 18px 0 4px; }
+.quick-amount label { display: flex; align-items: baseline; gap: 6px; }
+.quick-amount input { width: 96px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 40px; font-weight: 780; text-align: right; letter-spacing: -.03em; }
+.quick-amount input:focus { outline: none; border-bottom: 2px solid var(--green); }
+.quick-amount span { color: var(--muted); font-size: 18px; font-weight: 650; }
+.round-button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--track); color: var(--ink); font-size: 24px; cursor: pointer; }
+.quick-total { text-align: center; margin-bottom: 4px; }
+.quiet-button.full { width: 100%; margin-top: 8px; }
+.tile { min-height: 76px; }
+.hint.center { text-align: center; }
