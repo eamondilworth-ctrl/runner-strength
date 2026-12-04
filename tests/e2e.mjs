@@ -93,20 +93,18 @@ const [ev] = [...events.values()];
 assert.equal(ev.target, 'PACE'); assert.match(ev.description, /- Rest 1m intensity=rest/);
 assert.equal(ev.start_date_local, `${today}T00:00:00`);
 
-// 4. Move to tomorrow → "Update needed" → send week → still one event, new date
+// 4. Move to tomorrow → Intervals is updated straight away; a failed update
+// keeps the plan, and sending the week again fixes it without duplicates
 await day.locator('.workout-card.kind-custom .wc-main').click();
 await sheet('[data-action="pl-menu"]').click();
 await sheet('[data-kind="move"]').click();
 const tomorrow = await page.evaluate((d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }, today);
+failNext = true;
 await page.locator(`.sheet [data-action="pl-move-to"][data-date="${tomorrow}"]`).first().click();
+await page.waitForFunction(() => /failed/.test(document.querySelector('.notice')?.innerText || ''));
 await page.goto(BASE); await page.waitForSelector('.strip-day');
 await pick(tomorrow);
 const tmr = day;
-await tmr.locator('.sync-update').waitFor();
-// failed upload keeps the plan
-failNext = true;
-await page.click('[data-action="pl-send-week"]');
-await sheet('[data-action="pl-send-week-confirm"]').click();
 await tmr.locator('.sync-failed').waitFor();
 assert.equal(await tmr.locator('.workout-card.kind-custom').count(), 1);
 await page.click('[data-action="pl-send-week"]');
@@ -220,6 +218,43 @@ await page.waitForFunction((n) => document.querySelectorAll('.workout-card .sync
 await page.waitForFunction(() => /2 runs sent to Intervals/.test(document.body.innerText));
 assert.equal(events.size, before3 + 2);
 assert.ok([...events.values()].some((e) => /5x/.test(e.description) && /5:15-5:00\/km Pace/.test(e.description)));
+
+// 10. Bottom tabs and Overview; press-and-hold drag moves a run and updates Intervals
+assert.equal(await page.locator('nav.tabs .tab').count(), 4);
+assert.equal(await page.locator('nav.tabs').evaluate((n) => getComputedStyle(n).position), 'fixed');
+await page.click('nav.tabs [data-view="overview"]');
+await page.waitForSelector('.overview-page');
+assert.equal(await page.locator('.ov-week').count(), 6);
+await page.click('[data-action="pl-more-weeks"]');
+assert.equal(await page.locator('.ov-week').count(), 10);
+const longChip = page.locator('.ov-week .glance-chip.kind-long').first();
+const longId = await longChip.getAttribute('data-drag-id');
+const longDate = await page.evaluate((id) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[id].date, longId);
+const dropDate = await page.evaluate((d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }, longDate);
+await longChip.scrollIntoViewIfNeeded();
+const from = await longChip.boundingBox();
+const to = await page.locator(`.ov-week li[data-drop-date="${dropDate}"]`).boundingBox();
+const cdp = await ctx.newCDPSession(page);
+const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+const fx = from.x + from.width / 2; const fy = from.y + from.height / 2;
+const tx = to.x + to.width - 30; const ty = to.y + to.height / 2;
+const before4 = events.size;
+await touch('touchStart', fx, fy);
+await page.waitForTimeout(500);
+for (let i = 1; i <= 6; i++) await touch('touchMove', fx + ((tx - fx) * i) / 6, fy + ((ty - fy) * i) / 6);
+assert.equal(await page.locator('.drag-ghost').count(), 1);
+await touch('touchEnd', tx, ty);
+assert.equal(await page.locator('.sheet').count(), 0, 'a drag does not open the session');
+await page.waitForFunction(([id, d]) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[id].date === d, [longId, dropDate]);
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.equal(events.size, before4, 'the same Intervals workout is updated, not duplicated');
+assert.ok([...events.values()].some((e) => e.start_date_local === `${dropDate}T00:00:00` && !/Pace/.test(e.description)));
+// a quick swipe still scrolls instead of dragging
+await touch('touchStart', fx, fy); await touch('touchMove', fx, fy - 60); await touch('touchEnd', fx, fy - 60);
+assert.equal(await page.locator('.drag-ghost').count(), 0);
+// tapping a day opens it on Home
+await page.locator(`.ov-week li[data-drop-date="${dropDate}"] .glance-day`).click();
+await page.waitForSelector('.week-page .workout-card.kind-long');
 
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
