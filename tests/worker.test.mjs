@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { sanitiseEvent, slimStreams } from '../worker/src/index.js';
+import worker, { sanitiseEvent, slimStreams, hrDrift, slimZones } from '../worker/src/index.js';
 
 const KEY = 'secret-intervals-key-123';
 const env = { INTERVALS_API_KEY: KEY, APP_PASSCODE: 'pass-pass-pass-pass-1', ALLOWED_ORIGINS: 'https://eamondilworth-ctrl.github.io' };
@@ -186,7 +186,7 @@ test('activities: read-only, runs only, trimmed, date range checked', async () =
   assert.deepEqual(laps.laps[0], { type: 'WORK', label: null, distance: 1000, moving_time: 300, elapsed_time: null, average_speed: null, average_heartrate: 150, max_heartrate: null });
 
   const st = await (await call('/activities/i1/streams')).json();
-  assert.deepEqual(st.points[1], { km: 1, t: 300, hr: 150, v: 3.4, lat: -33.91, lng: 151.21 });
+  assert.deepEqual(st.points[1], { km: 1, t: 300, hr: 150, v: 3.4, lat: -33.91, lng: 151.21, alt: null, cad: null, w: null, g: null });
   assert.ok(calls.some((c) => c.path.startsWith('/api/v1/activity/i1/streams.json?types=')));
 
   assert.equal((await call('/activities?oldest=2026-01-01&newest=2026-12-04')).status, 400, 'range too long');
@@ -208,4 +208,27 @@ test('slimStreams thins long runs and drops bad GPS', () => {
   assert.equal(pts[0].hr, 150);
   assert.equal(pts[0].lat, null, 'a 0,0 fix is not a real position');
   assert.deepEqual(slimStreams(null), []);
+});
+
+test('extra streams: elevation, cadence (per leg doubled), power, grade; drift and zones', () => {
+  const n = 600;
+  const pts = slimStreams([
+    { type: 'distance', data: Array.from({ length: n }, (_, i) => i * 3) },
+    { type: 'altitude', data: Array.from({ length: n }, (_, i) => -2 + i / 100) },
+    { type: 'cadence', data: Array.from({ length: n }, () => 86) },
+    { type: 'watts', data: Array.from({ length: n }, () => 250) },
+    { type: 'grade_smooth', data: Array.from({ length: n }, () => -1.5) },
+  ], 100);
+  assert.equal(pts[0].cad, 172);
+  assert.equal(pts[0].w, 250);
+  assert.equal(pts[0].g, -1.5);
+  assert.ok(pts[0].alt < 0, 'altitude below zero is kept');
+  const time = Array.from({ length: n }, (_, i) => i);
+  const d = hrDrift([{ type: 'time', data: time }, { type: 'heartrate', data: time.map((i) => (i < 300 ? 140 : 147)) }, { type: 'velocity_smooth', data: time.map(() => 3) }]);
+  assert.deepEqual(d.first, { hr: 140, pace: 333 });
+  assert.equal(d.second.hr, 147);
+  assert.equal(d.pct, 4.8);
+  assert.equal(hrDrift([]), null);
+  assert.deepEqual(slimZones({ icu_hr_zones: [130, 145, 155, 165, 175], icu_hr_zone_times: [60, 1200, 600, null, 0] }), { tops: [130, 145, 155, 165, 175], secs: [60, 1200, 600, 0, 0] });
+  assert.equal(slimZones({}), null);
 });

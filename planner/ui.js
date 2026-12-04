@@ -16,7 +16,7 @@ import {
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
-import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout } from './trace.js';
+import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich } from './trace.js';
 import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 
@@ -37,6 +37,7 @@ export function createPlanner(ctx) {
     view: 'week',         // week | builder | suggest | availability | runs | intervals
     selectedDate: todayInSydney(),
     lapsLoading: new Set(),
+    streamExtra: new Map(), // activity id → { zones, drift, version } from the same request
     streams: new Map(),    // activity id → points | 'loading' | 'none' (kept in memory only, not synced)
     pulling: false, lastPull: 0,
   };
@@ -526,14 +527,18 @@ export function createPlanner(ctx) {
     </div>`;
   }
 
-  const WORKER_NEEDED = 3; // matches WORKER_VERSION in worker/src/index.js
+  const WORKER_NEEDED = 4; // matches WORKER_VERSION in worker/src/index.js
   const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
   function traceBlock(act, tab) {
     const st = ui.streams.get(act.id);
     if (st === 'loading') return `<p class="sheet-note">Loading ${tab === 'map' ? 'map' : 'charts'}…</p>`;
     if (st?.error) return `<p class="sheet-note trace-error">${tab === 'map' ? 'Map' : 'Charts'} not available: ${esc(st.error)} <button type="button" class="quiet-button small" data-action="pl-retry-trace" data-act="${esc(act.id)}">Try again</button></p>`;
     if (!Array.isArray(st)) return '';
-    if (tab === 'charts') return chartsHtml(st) || '<p class="sheet-note">No pace or heart rate data for this run.</p>';
+    if (tab === 'charts') {
+      const extra = ui.streamExtra.get(act.id) || {};
+      const old = !(Number(extra.version) >= WORKER_NEEDED) ? '<p class="sheet-note">Elevation, cadence, power and heart-rate zones need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>' : '';
+      return `${old}${chartsHtml(st, extra) || '<p class="sheet-note">No chart data for this run.</p>'}`;
+    }
     if (!routeLatLngs(st).length) return '<p class="sheet-note">No GPS in this run, so there\'s no map.</p>';
     return `<div class="run-map" data-act="${esc(act.id)}" role="img" aria-label="Route on a street map"></div>`;
   }
@@ -574,6 +579,7 @@ export function createPlanner(ctx) {
     try {
       const res = await fetchStreams(planner.intervals.endpoint, activityId);
       ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : { error: 'Intervals has no recorded data for this run.', at: Date.now() });
+      ui.streamExtra.set(activityId, { zones: res?.zones || null, drift: res?.drift || null, version: res?.version });
     } catch (err) {
       // An older proxy has no /streams route and answers GETs it doesn't know with "Body must be JSON".
       const old = /Body must be JSON|Not found|404/i.test(err?.message || '');
@@ -587,8 +593,9 @@ export function createPlanner(ctx) {
     root.querySelectorAll('.run-map').forEach((el) => { const pts = ui.streams.get(el.dataset.act); if (Array.isArray(pts)) mountMap(el, pts); });
     root.querySelectorAll('.trace-charts').forEach((box) => {
       const actId = box.closest('.act-box')?.dataset.act;
-      const points = ui.streams.get(actId);
-      if (!Array.isArray(points)) return;
+      const raw = ui.streams.get(actId);
+      if (!Array.isArray(raw)) return;
+      const points = enrich(raw);
       const x0 = Number(box.dataset.x0); const x1 = Number(box.dataset.x1); const w = Number(box.dataset.w);
       const out = box.querySelector('.trace-readout');
       const move = (e) => {

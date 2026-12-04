@@ -34,8 +34,12 @@ globalThis.fetch = async (url, init = {}) => {
       { type: 'distance', data: idx.map((i) => i * 3.24) }, { type: 'time', data: idx },
       { type: 'heartrate', data: idx.map((i) => Math.round(128 + 30 * (i / n) + 6 * Math.sin(i / 90))) },
       { type: 'velocity_smooth', data: idx.map((i) => 3.24 + 0.35 * Math.sin(i / 140)) },
+      { type: 'altitude', data: idx.map((i) => 22 + 14 * Math.sin(ang(i) * 2) + 6 * Math.sin(ang(i) * 5)) },
+      { type: 'cadence', data: idx.map((i) => 84 + 2 * Math.sin(i / 140)) },
+      { type: 'watts', data: idx.map((i) => Math.round(255 + 25 * Math.sin(i / 140))) },
     ]);
   }
+  if (/^\/api\/v1\/activity\/i777$/.test(p)) return ok({ id: 'i777', icu_hr_zones: [128, 142, 152, 163, 172, 180, 190], icu_hr_zone_times: [140, 610, 820, 360, 50, 0, 0] });
   if (p === '/events/bulk-delete') { for (const { external_id } of body) for (const [id, e] of events) if (e.external_id === external_id) events.delete(id); return ok({}); }
   return realFetch(url, init);
 };
@@ -463,13 +467,16 @@ assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s
 assert.equal(await page.locator('.sheet .run-map').count(), 0);
 if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
 await sheet('[data-action="pl-act-tab"][data-tab="charts"]').click();
-assert.equal(await page.locator('.sheet .trace-chart').count(), 2, 'pace and heart rate charts');
+assert.ok(await page.locator('.sheet .trace-chart').count() >= 2, 'pace and heart rate charts');
 const paceSvg = page.locator('.sheet .trace-chart.pace svg');
 await paceSvg.scrollIntoViewIfNeeded();
 const pb = await paceSvg.boundingBox();
 await paceSvg.dispatchEvent('pointerdown', { clientX: pb.x + pb.width * 0.6, clientY: pb.y + 20, bubbles: true });
-assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · \d+ bpm/);
+assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · (GAP \d:\d\d · )?\d+ bpm · \d+ m · \d+ spm · \d+ W/);
 assert.match(await sheet('.trace-chart.hr').innerText(), /avg \d+/);
+if (process.env.ACT_LONG) { await page.setViewportSize({ width: 390, height: 2300 }); await page.evaluate(() => document.querySelectorAll('.sheet, .sheet *').forEach((el) => { el.scrollTop = 0; })); await page.waitForTimeout(200); await page.screenshot({ path: process.env.ACT_LONG }); await page.setViewportSize({ width: 390, height: 664 }); }
+for (const cls of ['alt', 'cad', 'stride', 'power', 'zones', 'drift']) assert.equal(await page.locator(`.sheet .trace-chart.${cls}`).count(), 1, cls);
+assert.match(await sheet('.trace-chart.zones').innerText(), /Z3[\s\S]*14 min/);
 if (process.env.ACT_SHOT2) {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.evaluate(() => { document.querySelector('.sheet .sheet-body, .sheet')?.scrollTo?.(0, 0); document.querySelectorAll('.sheet *').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }); });

@@ -22,12 +22,13 @@
 //   GET  /activities     read-only: completed runs between two dates (max 62 days),
 //                        trimmed to the summary fields the app shows
 //   GET  /activities/:id/laps   read-only: that run's splits (Intervals' intervals)
-//   GET  /activities/:id/streams read-only: a thinned GPS trace plus pace and heart rate
-//                        (at most 200 points) for the run's map and charts
+//   GET  /activities/:id/streams read-only: a thinned GPS trace plus pace, heart rate,
+//                        elevation, cadence and power (at most 200 points), HR drift and
+//                        HR zone times, for the run's map and charts
 // It never lists or clears the calendar and never touches other events or activities.
 
 // Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
-export const WORKER_VERSION = 3; // 3: /activities/:id/streams and icu_ctl / icu_atl
+export const WORKER_VERSION = 4; // 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -266,36 +267,80 @@ export function slimStreams(streams, max = MAX_STREAM_POINTS) {
   const arr = (x) => (Array.isArray(x) ? x : []);
   const dist = arr(get('distance')?.data); const time = arr(get('time')?.data);
   const hr = arr(get('heartrate')?.data); const vel = arr(get('velocity_smooth')?.data);
+  const alt = arr(get('altitude')?.data); const cad = arr(get('cadence')?.data);
+  const watts = arr(get('watts')?.data); const grade = arr(get('grade_smooth')?.data);
   const ll = get('latlng');
   // latlng comes as data = latitudes, data2 = longitudes; older shapes put [lat, lng] pairs in data.
   const lat = arr(ll?.data2).length ? arr(ll.data) : arr(ll?.data).map((p) => (Array.isArray(p) ? p[0] : null));
   const lng = arr(ll?.data2).length ? arr(ll.data2) : arr(ll?.data).map((p) => (Array.isArray(p) ? p[1] : null));
-  const n = Math.max(dist.length, time.length, hr.length, vel.length, lat.length);
+  const n = Math.max(dist.length, time.length, hr.length, vel.length, lat.length, alt.length);
   if (!n) return [];
+  // Garmin running cadence often arrives per leg (rpm); double it to steps per minute.
+  const cadPos = cad.map(num).filter((v) => v != null && v > 0).sort((x, y) => x - y);
+  const cadScale = cadPos.length && cadPos[Math.floor(cadPos.length / 2)] < 120 ? 2 : 1;
   const step = Math.max(1, n / max);
-  const mean = (a, from, to) => { let sum = 0; let c = 0; for (let i = from; i < to; i++) { const v = num(a[i]); if (v != null && v > 0) { sum += v; c++; } } return c ? sum / c : null; };
+  const mean = (a, from, to, positive = true) => { let sum = 0; let c = 0; for (let i = from; i < to; i++) { const v = num(a[i]); if (v != null && (!positive || v > 0)) { sum += v; c++; } } return c ? sum / c : null; };
   const round = (v, d) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
   const out = [];
   for (let k = 0; k * step < n && out.length < max; k++) {
     const from = Math.floor(k * step); const to = Math.min(n, Math.max(from + 1, Math.floor((k + 1) * step))); const mid = Math.floor((from + to - 1) / 2);
     const la = num(lat[mid]); const lo = num(lng[mid]);
     const okGps = la != null && lo != null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+    const c = mean(cad, from, to);
     out.push({
       km: round(num(dist[to - 1]) != null ? dist[to - 1] / 1000 : null, 3),
       t: num(time[to - 1]),
       hr: round(mean(hr, from, to), 0),
       v: round(mean(vel, from, to), 2),
       lat: okGps ? round(la, 5) : null, lng: okGps ? round(lo, 5) : null,
+      alt: round(mean(alt, from, to, false), 1),
+      cad: c == null ? null : Math.round(c * cadScale),
+      w: round(mean(watts, from, to), 0),
+      g: round(mean(grade, from, to, false), 1),
     });
   }
   return out;
 }
 
+// HR drift from the full-resolution streams: average HR and speed while moving in the
+// first and second halves of the run (by time). Plain numbers, no rating.
+export function hrDrift(streams) {
+  const list = Array.isArray(streams) ? streams : [];
+  const get = (type) => (list.find((x) => x && x.type === type)?.data) || [];
+  const hr = get('heartrate'); const vel = get('velocity_smooth'); const time = get('time');
+  const n = Math.min(hr.length, vel.length, time.length);
+  if (n < 120) return null;
+  const end = num(time[n - 1]) || n; const half = end / 2;
+  const acc = [{ hr: 0, v: 0, c: 0 }, { hr: 0, v: 0, c: 0 }];
+  for (let i = 0; i < n; i++) {
+    const h = num(hr[i]); const v = num(vel[i]); const t = num(time[i]) ?? i;
+    if (h == null || h <= 0 || v == null || v < 1) continue;
+    const a = acc[t < half ? 0 : 1]; a.hr += h; a.v += v; a.c++;
+  }
+  if (acc[0].c < 30 || acc[1].c < 30) return null;
+  const [f, s] = acc.map((a) => ({ hr: a.hr / a.c, v: a.v / a.c }));
+  const ef1 = f.v / f.hr; const ef2 = s.v / s.hr;
+  const r = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
+  return { first: { hr: r(f.hr), pace: r(1000 / f.v) }, second: { hr: r(s.hr), pace: r(1000 / s.v) }, pct: r(((ef1 - ef2) / ef1) * 100, 1) };
+}
+
+// HR zones from the activity: Intervals' zone tops (bpm) and seconds in each zone.
+export function slimZones(a) {
+  const tops = Array.isArray(a?.icu_hr_zones) ? a.icu_hr_zones.map(num).filter((v) => v != null).slice(0, 10) : [];
+  const secs = Array.isArray(a?.icu_hr_zone_times) ? a.icu_hr_zone_times.map(num).map((v) => (v == null ? 0 : v)).slice(0, 10) : [];
+  return tops.length || secs.length ? { tops, secs } : null;
+}
+
 async function activityStreams(env, id, cors) {
-  const res = await intervals(env, `/activity/${encodeURIComponent(id)}/streams.json?types=latlng,distance,time,heartrate,velocity_smooth`, {}, ROOT);
+  const path = `/activity/${encodeURIComponent(id)}`;
+  const [res, act] = await Promise.all([
+    intervals(env, `${path}/streams.json?types=latlng,distance,time,heartrate,velocity_smooth,altitude,cadence,watts,grade_smooth`, {}, ROOT),
+    intervals(env, path, {}, ROOT).catch(() => null),
+  ]);
   if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
   const data = await res.json().catch(() => []);
-  return json({ ok: true, points: slimStreams(data) }, 200, cors);
+  const detail = act && act.ok ? await act.json().catch(() => null) : null;
+  return json({ ok: true, version: WORKER_VERSION, points: slimStreams(data), drift: hrDrift(data), zones: slimZones(detail) }, 200, cors);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { smooth, routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
+import { enrich, gapFactor, zonesHtml, driftHtml, smooth, routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
 
 const pts = Array.from({ length: 50 }, (_, i) => ({ km: i * 0.1, t: i * 30, hr: 130 + i, v: 3 + (i % 5) * 0.1, lat: -33.9 + i * 0.0005, lng: 151.2 + Math.sin(i / 5) * 0.001 }));
 
@@ -43,4 +43,19 @@ test('charts are labelled: gridline values, km markers, average', () => {
   assert.match(hr.svg, /avg 15\d/);
   const pace = lineChart(pts, 'pace', { invert: true });
   assert.match(pace.svg, /avg \d:\d\d/);
+});
+
+test('GAP, stride and the extra charts appear only with data', () => {
+  assert.equal(gapFactor(0), 1);
+  assert.ok(gapFactor(0.05) > 1.2 && gapFactor(-0.05) < 1);
+  const hill = pts.map((p, i) => ({ ...p, alt: 20 + i * 2, cad: 170, w: 260 }));
+  const e = enrich(hill);
+  assert.ok(e[10].gap < e[10].pace, 'uphill: grade-adjusted pace is faster');
+  assert.equal(e[10].stride, Math.round((hill[10].v / (170 / 60)) * 100) / 100);
+  const html = chartsHtml(hill, { zones: { tops: [130, 145, 155, 165, 175], secs: [60, 600, 900, 300, 0] }, drift: { first: { hr: 140, pace: 330 }, second: { hr: 147, pace: 332 }, pct: 4.8 } });
+  for (const t of ['Pace', 'Grade-adjusted', 'Heart rate', 'Elevation', 'Cadence', 'Stride length', 'Power', 'Time in heart-rate zones', 'Heart-rate drift']) assert.ok(html.includes(t), t);
+  assert.ok(!chartsHtml(pts).includes('Power'), 'no power data, no power chart');
+  assert.match(zonesHtml({ tops: [130, 145], secs: [60, 1140] }), /Z2[\s\S]*131–145 bpm[\s\S]*19 min[\s\S]*95%/);
+  assert.match(driftHtml({ first: { hr: 140, pace: 330 }, second: { hr: 147, pace: 332 }, pct: 4.8 }), /\+4\.8%/);
+  assert.equal(zonesHtml(null), '');
 });
