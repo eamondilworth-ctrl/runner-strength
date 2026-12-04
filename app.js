@@ -1,6 +1,7 @@
 import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
 import { createPlanner } from './planner/ui.js';
 import { createSync } from './planner/sync.js';
+import { KG_STEP, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
 const SWITCH_SECONDS = 5;
@@ -126,6 +127,8 @@ const state = {
   completed: saved.completed && typeof saved.completed === 'object' ? saved.completed : {},
   warmups: saved.warmups && typeof saved.warmups === 'object' ? saved.warmups : {},
   log: Array.isArray(saved.log) ? saved.log : [],
+  setLog: saved.setLog && typeof saved.setLog === 'object' ? saved.setLog : {}, // reps/weight per set, see progress.js
+  draft: null, // { key, reps, kg } for the set about to be logged
   restSeconds: [30, 45, 60, 90, 120].includes(Number(saved.restSeconds)) ? Number(saved.restSeconds) : 60,
   settings: { sound: true, vibrate: true, voice: false, ...(saved.settings || {}) },
   view: 'planner', // planner | home (strength) | warmup | workout
@@ -144,7 +147,7 @@ function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       week: state.week, selectedSession: state.selectedSession, completed: state.completed,
-      warmups: state.warmups, log: state.log, restSeconds: state.restSeconds, settings: state.settings,
+      warmups: state.warmups, log: state.log, setLog: state.setLog, restSeconds: state.restSeconds, settings: state.settings,
     }));
   } catch { /* still usable without storage */ }
   sync?.markDirty();
@@ -298,6 +301,7 @@ function completeSet(exercise, setIndex) {
   if (marks[setIndex]) return;
   marks[setIndex] = true;
   state.completed[keyFor(state.activeSession, exercise)] = marks;
+  recordSet(exercise, setIndex);
   state.timer = null;
   state.restFinished = false;
   if (sessionDone()) {
@@ -311,11 +315,32 @@ function completeSet(exercise, setIndex) {
   render();
 }
 
+// Log what was done in a set: reps and added weight from the logger, or the hold time.
+function currentDraft(exercise) {
+  const key = keyFor(state.activeSession, exercise);
+  if (state.draft?.key !== key) state.draft = { key, ...draftFor(state.setLog, exercise.id, key, targetTop(targetText(exercise, state.week))) };
+  return state.draft;
+}
+function recordSet(exercise, setIndex) {
+  const key = keyFor(state.activeSession, exercise);
+  const prior = personalBest(exerciseHistory(state.setLog, exercise.id));
+  let entry;
+  if (exercise.kind === 'hold') entry = { secs: holdSeconds(exercise, state.week) };
+  else { const d = currentDraft(exercise); entry = { reps: d.reps, kg: d.kg, top: targetTop(targetText(exercise, state.week)) }; }
+  const best = personalBest([...(prior ? [{ sets: [prior] }] : []), { sets: [entry] }]); // a tie keeps the old best
+  if (prior && best === entry) entry.pr = true;
+  const list = (state.setLog[key] || []).slice();
+  list[setIndex] = entry;
+  state.setLog[key] = list;
+}
+
 function toggleSet(exercise, setIndex) {
   const marks = setMarks(state.activeSession, exercise);
   if (marks[setIndex]) {
     marks[setIndex] = false;
     state.completed[keyFor(state.activeSession, exercise)] = marks;
+    const logged = state.setLog[keyFor(state.activeSession, exercise)];
+    if (logged) logged[setIndex] = null;
     state.timer = null; state.restFinished = false;
     persist(); render();
     return;
@@ -477,11 +502,25 @@ function renderHome() {
       <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
       <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the Home tab.</p></details>
 
+      ${progressSection()}
+
       <h2 class="section-title">Recent sessions</h2>
       ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
 
     </section>
   </div>`;
+}
+
+// Personal bests and step-up flags for every exercise with something logged.
+function progressSection() {
+  const rows = ['A', 'B'].flatMap((session) => exercises[session].map((e) => {
+    const history = exerciseHistory(state.setLog, e.id);
+    if (!history.length) return '';
+    const last = history[history.length - 1];
+    const ready = e.kind === 'reps' && readyToProgress(history);
+    return `<li><span class="pg-name">${e.name}${ready ? ' <b class="step-chip">Step up</b>' : ''}</span><span class="pg-best">Best ${setText(personalBest(history))}</span><span class="pg-last">Last (week ${last.week}): ${last.sets.map((x) => (x.secs != null ? `${x.secs}s` : `${x.reps}${x.kg ? `@+${x.kg}` : ''}`)).join(', ')}</span></li>`;
+  })).join('');
+  return rows ? `<h2 class="section-title">Progress</h2><ul class="progress-list">${rows}</ul>` : '';
 }
 
 function renderWarmup() {
@@ -552,10 +591,17 @@ function renderWorkout() {
   const totals = setTotals(session);
   const t = state.timer;
 
+  const logged = state.setLog[keyFor(session, exercise)] || [];
+  const history = exerciseHistory(state.setLog, exercise.id);
+  const best = personalBest(history);
+  const stepUp = exercise.kind === 'reps' && readyToProgress(history.filter((h) => !(h.week === state.week && h.session === session)));
+  const nextHarder = exercise.harder?.[exercise.harder.indexOf(harderVersion(exercise, state.week)) + 1] || '';
+  const draft = exercise.kind === 'reps' ? currentDraft(exercise) : null;
   const setRows = marks.map((complete, i) => {
     const current = i === setIndex && !complete;
+    const done = complete && logged[i] ? `${setText(logged[i])}${logged[i].pr ? ' <b class="pr-badge">PR</b>' : ''}` : 'Done';
     return `<button class="set-row ${current ? 'current' : ''}" type="button" data-action="toggle-set" data-set="${i}" aria-pressed="${complete}" aria-label="${complete ? 'Uncheck' : 'Complete'} set ${i + 1}">
-      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? 'Done' : current ? target : 'Up next'}</span>
+      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? done : current ? target : 'Up next'}</span>
     </button>`;
   }).join('');
 
@@ -597,7 +643,12 @@ function renderWorkout() {
           <div class="exercise-dose">${target} · ${marks.length} set${marks.length === 1 ? '' : 's'}</div>
           <p class="exercise-cue">${exercise.cue}</p>
           <p class="form-tip">${cue || exercise.tip}</p>
+          ${stepUp ? `<div class="step-up"><strong>Ready to step up</strong><span>Your last two sessions hit the top of the range on every set. Add ${KG_STEP} kg${nextHarder ? `, or try: ${nextHarder}` : ''}.</span></div>` : ''}
           ${restPanel()}
+          ${draft && setAction ? `<div class="set-logger" aria-label="Log set ${setIndex + 1}">
+            <div class="logger-field"><span>Reps</span><button type="button" data-action="log-adjust" data-field="reps" data-delta="-1" aria-label="One fewer rep">−</button><strong>${draft.reps}</strong><button type="button" data-action="log-adjust" data-field="reps" data-delta="1" aria-label="One more rep">+</button></div>
+            <div class="logger-field"><span>Added kg</span><button type="button" data-action="log-adjust" data-field="kg" data-delta="-${KG_STEP}" aria-label="Less weight">−</button><strong>${draft.kg ? `+${draft.kg}` : '0'}</strong><button type="button" data-action="log-adjust" data-field="kg" data-delta="${KG_STEP}" aria-label="More weight">+</button></div>
+          </div>${best ? `<p class="best-line">Best: ${setText(best)}</p>` : ''}` : ''}
           ${setAction}
           <div class="sets-heading"><h3>Sets</h3><span>Tap to tick off or undo</span></div>
           <div class="set-list">${setRows}</div>
@@ -708,6 +759,12 @@ const actions = {
   },
   'toggle-set': (b) => toggleSet(exerciseList()[state.exerciseIndex], Number(b.dataset.set)),
   'start-set': () => startRepSet(exerciseList()[state.exerciseIndex]),
+  'log-adjust': (b) => {
+    const e = exerciseList()[state.exerciseIndex]; const d = currentDraft(e);
+    const f = b.dataset.field; const step = Number(b.dataset.delta);
+    d[f] = f === 'reps' ? Math.max(0, Math.min(99, d.reps + step)) : Math.max(0, Math.min(200, Math.round((d.kg + step) * 10) / 10));
+    render();
+  },
   'finish-set': () => { const e = exerciseList()[state.exerciseIndex]; completeSet(e, currentSetIndex(e)); },
   'start-hold': () => startHold(exerciseList()[state.exerciseIndex]),
   'pause-timer': pauseTimer,
@@ -726,7 +783,7 @@ const actions = {
   reset: () => { state.confirmReset = true; render(); },
   'reset-cancel': () => { state.confirmReset = false; render(); },
   'reset-confirm': () => {
-    Object.assign(state, { week: 1, selectedSession: 'A', completed: {}, warmups: {}, log: [], confirmReset: false });
+    Object.assign(state, { week: 1, selectedSession: 'A', completed: {}, warmups: {}, log: [], setLog: {}, draft: null, confirmReset: false });
     persist(); render();
   },
 };
