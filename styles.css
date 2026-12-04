@@ -586,3 +586,28 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .quiet-button.full { width: 100%; margin-top: 8px; }
 .tile { min-height: 76px; }
 .hint.center { text-align: center; }
+
+/* Scroll pickers (native wheels on iPhone) */
+.picker { -webkit-appearance: none; appearance: none; min-height: 40px; padding: 8px 28px 8px 12px; border: 0; border-radius: 10px; background: var(--track) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2365736c' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; color: var(--ink); font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
+.picker:disabled { opacity: .45; }
+.picker.pace { min-width: 84px; }
+.quick-amount .picker { min-width: 150px; padding: 6px 34px 6px 16px; font-size: 32px; font-weight: 780; letter-spacing: -.02em; text-align: center; text-align-last: center; border-radius: 16px; background-position: right 14px center; }
+.step-edit-row .picker + .picker { margin-left: 4px; }
+.pace-row .picker { min-height: 38px; }
+
+/* Run-type colours carried into quick create and the full editor */
+.themed .primary-button, .themed .wc-go { background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; border: 0; }
+.themed .segmented button.on { box-shadow: inset 0 -3px 0 var(--k), 0 1px 4px rgba(0,0,0,.1); }
+.themed .quick-day.on { background: var(--k); color: #fff; }
+.themed .round-button { background: color-mix(in srgb, var(--k) 16%, var(--track)); }
+.themed .quick-amount .picker { background-color: color-mix(in srgb, var(--k) 14%, var(--track)); }
+.themed .link-button { color: var(--k); }
+.sheet.themed { border-top: 0; overflow: hidden auto; }
+.sheet.themed::before { content: ""; display: block; height: 8px; margin: 0 -16px; background: linear-gradient(90deg, var(--ka), var(--kb)); }
+.sheet.themed .sheet-head h2 { color: var(--k); }
+.app-shell.themed { position: relative; }
+.theme-band { height: 8px; margin: 0 -16px; border-radius: 0 0 8px 8px; background: linear-gradient(90deg, var(--ka), var(--kb)); }
+.themed .builder .section-title { color: var(--k); }
+.themed .step-edit.step-run { border-left-color: var(--k); }
+.themed .repeat-edit { border-color: color-mix(in srgb, var(--k) 55%, transparent); }
+.themed .builder .field input:focus, .themed .builder select:focus, .themed .builder textarea:focus { outline: 2px solid var(--k); outline-offset: 1px; }

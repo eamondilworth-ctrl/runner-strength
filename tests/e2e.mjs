@@ -51,7 +51,7 @@ const pick = async (d) => { if (!(await page.locator(`.strip-day[data-date="${d}
 await pick(today);
 await day.locator('.avail-chip').click();
 await sheet('[data-avail-available]').setChecked(true, { force: true });
-await sheet('[data-avail-minutes]').fill('20');
+await sheet('[data-avail-minutes]').selectOption('20');
 await sheet('[data-action="pl-avail-save"]').click();
 assert.match(await day.locator('.avail-chip').innerText(), /20 min · this week/);
 await page.click('[data-action="pl-week"][data-delta="7"]');
@@ -165,7 +165,7 @@ await page.click('[data-view="runs"]');
 assert.equal(await page.locator('.tile small').count(), 0); // tiles show only the name
 await page.click('.tile.kind-easy');
 await sheet('[data-action="pl-quick-by"][data-by="distance"]').click();
-await sheet('[data-quick="distance"]').fill('8'); await sheet('[data-quick="distance"]').dispatchEvent('change');
+await sheet('[data-quick="distance"]').selectOption('8');
 await sheet('[data-action="pl-quick-step"][data-delta="0.5"]').click();
 assert.equal(await sheet('[data-quick="distance"]').inputValue(), '8.5');
 assert.match(await sheet('.quick-total').innerText(), /About \d+ min/);
