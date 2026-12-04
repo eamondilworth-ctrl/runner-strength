@@ -374,8 +374,20 @@ await sheet('[data-action="pl-quick-add"]').click();
 await page.waitForSelector('.week-page .workout-card.kind-intervals');
 await page.locator('.week-page .workout-card.kind-intervals .wc-main').first().click();
 await sheet('.step-tap').nth(1).click();
-assert.equal(await sheet('[data-se-nopace]').count(), 0);
-await sheet('.sheet-close').click(); await sheet('.sheet-close').click();
+assert.equal(await sheet('[data-se-nopace]').count(), 0, 'no switch on the repeats');
+await sheet('.sheet-close').click();
+// warm-up on an intervals run: its own switch, faded while on; off adds an easy pace
+await sheet('.step-tap').first().click();
+assert.equal(await sheet('[data-se-nopace]').isChecked(), true);
+assert.equal(await sheet('.se-pace.off').count(), 1);
+await sheet('[data-se-nopace]').setChecked(false, { force: true });
+await page.waitForFunction(() => !document.querySelector('.se-pace.off'));
+await sheet('[data-action="pl-se-save"]').click();
+await page.waitForSelector('.sheet:not(.step-sheet) .steps-preview');
+assert.match((await sheet('.steps-preview li').first().innerText()), /@ \d:\d\d/);
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.ok([...events.values()].some((e) => /Pace intensity=warmup/.test(e.description)), 'warm-up pace sent');
+await sheet('.sheet-close').click();
 
 // 15. Swipe the week strip on Home to change weeks; a tap still selects a day
 await page.click('nav.tabs [data-view="week"]');
