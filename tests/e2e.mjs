@@ -227,6 +227,7 @@ await page.waitForSelector('.overview-page');
 assert.equal(await page.locator('.ov-week').count(), 6);
 await page.click('[data-action="pl-more-weeks"]');
 assert.equal(await page.locator('.ov-week').count(), 10);
+assert.match(await page.locator('.ov-week .glance-chip.kind-long small').first().innerText(), /\d+ (h|min).* · ~?\d+(\.\d)? km/);
 const longChip = page.locator('.ov-week .glance-chip.kind-long').first();
 const longId = await longChip.getAttribute('data-drag-id');
 const longDate = await page.evaluate((id) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[id].date, longId);

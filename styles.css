@@ -484,7 +484,7 @@ body.planner-bg { background: var(--canvas); }
 .glance-items { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .glance-chip { padding: 5px 10px; border: 0; border-radius: 99px; background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
 .glance-chip.skipped { opacity: .45; text-decoration: line-through; }
-.glance-chip.completed::after { content: " ✓"; }
+.glance-chip.completed strong::after { content: " ✓"; }
 .glance-empty { color: var(--muted); font-size: 12px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
@@ -694,3 +694,10 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .drag-source { opacity: .35; }
 body.dragging { overflow: hidden; }
 .strip-day.drop-over, .glance li.drop-over { outline: 2px dashed var(--orange); outline-offset: -2px; background: var(--orange-pale); }
+
+/* Overview pills: bigger, with time and distance */
+.glance li { padding: 10px 12px; }
+.glance-items { gap: 8px; }
+.glance-chip { display: grid; gap: 1px; padding: 8px 14px; border-radius: 14px; text-align: left; line-height: 1.2; box-shadow: 0 2px 8px rgba(20, 30, 40, .1); }
+.glance-chip strong { font-size: 14px; font-weight: 750; }
+.glance-chip small { font-size: 12px; font-weight: 600; opacity: .92; }
