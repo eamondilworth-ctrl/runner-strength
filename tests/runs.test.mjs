@@ -92,3 +92,12 @@ test('fitToKm sets a distance main step for steady runs and keeps interval struc
   assert.ok(iv.steps.some((s) => s.type === 'repeat'));
   assert.ok(Math.abs(workoutTotals(iv).km - 10) < 2, `intervals km ${workoutTotals(iv).km}`);
 });
+
+test('withoutPace removes every pace target and the PACE target from the text', async () => {
+  const { withoutPace, makeTemplate, intervalsText, hasPaceTarget, DEFAULT_PACES } = await import('../planner/runs.js');
+  const long = withoutPace(makeTemplate('long', DEFAULT_PACES));
+  assert.equal(hasPaceTarget(long), false);
+  const text = intervalsText(long);
+  assert.doesNotMatch(text, /Pace/);
+  assert.match(text, /intensity=active/);
+});
