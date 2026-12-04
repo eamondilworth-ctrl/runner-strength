@@ -26,6 +26,8 @@
 //                        (at most 200 points) for the run's map and charts
 // It never lists or clears the calendar and never touches other events or activities.
 
+// Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
+export const WORKER_VERSION = 3; // 3: /activities/:id/streams and icu_ctl / icu_atl
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -327,7 +329,7 @@ async function handle(request, env) {
   if (!originAllowed) return json({ error: 'Origin not allowed' }, 403, cors);
 
   const url = new URL(request.url);
-  if (url.pathname === '/health') return json({ ok: true, sync: Boolean(env.SYNC_KV) }, 200, cors);
+  if (url.pathname === '/health') return json({ ok: true, sync: Boolean(env.SYNC_KV), version: WORKER_VERSION }, 200, cors);
   if (!authorised(request, env)) return json({ error: 'Unauthorised' }, 401, cors);
   if (url.pathname === '/sync') return handleSync(request, env, cors);
   if (!env.INTERVALS_API_KEY) return json({ error: 'Proxy is missing INTERVALS_API_KEY' }, 500, cors);
@@ -336,7 +338,7 @@ async function handle(request, env) {
     const res = await intervals(env, '');
     if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
     const a = await res.json();
-    return json({ ok: true, athlete: { id: a.id, name: a.name || a.firstname || '' } }, 200, cors);
+    return json({ ok: true, version: WORKER_VERSION, athlete: { id: a.id, name: a.name || a.firstname || '' } }, 200, cors);
   }
 
   if (url.pathname === '/activities' && request.method === 'GET') return listActivities(env, url, cors);

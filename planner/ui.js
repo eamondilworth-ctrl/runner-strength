@@ -461,7 +461,8 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const act = s.status === 'completed' && s.result?.activity;
     if (act && !act.laps && !ui.lapsLoading.has(s.id)) loadLaps(s.id);
-    if (act && !ui.streams.has(act.id)) loadStreams(act.id);
+    const st = act && ui.streams.get(act.id);
+    if (act && (!st || (st.error && Date.now() - st.at > 30000))) loadStreams(act.id);
     const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
@@ -521,10 +522,18 @@ export function createPlanner(ctx) {
     </div>`;
   }
 
+  const WORKER_NEEDED = 3; // matches WORKER_VERSION in worker/src/index.js
+  const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
   function traceBlock(act) {
     const st = ui.streams.get(act.id);
     if (st === 'loading') return '<p class="sheet-note">Loading map and charts…</p>';
-    return Array.isArray(st) ? traceHtml(st) : '';
+    if (Array.isArray(st)) {
+      const html = traceHtml(st);
+      const noGps = !st.some((p) => p.lat != null);
+      return `${html}${noGps ? '<p class="sheet-note">No GPS in this run, so there\'s no map.</p>' : ''}`;
+    }
+    if (st?.error) return `<p class="sheet-note trace-error">Map and charts not available: ${esc(st.error)} <button type="button" class="quiet-button small" data-action="pl-retry-trace" data-act="${esc(act.id)}">Try again</button></p>`;
+    return '';
   }
 
   async function loadStreams(activityId) {
@@ -532,8 +541,12 @@ export function createPlanner(ctx) {
     ui.streams.set(activityId, 'loading');
     try {
       const res = await fetchStreams(planner.intervals.endpoint, activityId);
-      ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : 'none');
-    } catch { ui.streams.set(activityId, 'none'); } // optional; an older proxy without /streams just shows no map
+      ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : { error: 'Intervals has no recorded data for this run.', at: Date.now() });
+    } catch (err) {
+      // An older proxy has no /streams route and answers GETs it doesn't know with "Body must be JSON".
+      const old = /Body must be JSON|Not found|404/i.test(err?.message || '');
+      ui.streams.set(activityId, { error: old ? STALE_WORKER : (err?.message || 'unknown error'), at: Date.now() });
+    }
     ctx.render();
   }
 
@@ -1210,6 +1223,7 @@ export function createPlanner(ctx) {
       ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-retry-trace': (b) => { loadStreams(b.dataset.act); },
     'pl-ov-mode': (b) => { ui.ovMode = b.dataset.mode; ctx.render(); },
     'pl-cal-month': (b) => { ui.calMonth = shiftMonth(ui.calMonth || today().slice(0, 7), Number(b.dataset.step)); ctx.render(); },
     'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
@@ -1477,7 +1491,8 @@ export function createPlanner(ctx) {
       ui.conn = { ok: true, text: 'Testing…' }; ctx.render();
       try {
         const r = await testConnection(planner.intervals.endpoint);
-        ui.conn = { ok: true, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.` };
+        const stale = !(Number(r?.version) >= WORKER_NEEDED);
+        ui.conn = { ok: !stale, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.${stale ? ' ' + STALE_WORKER : ' Proxy code is up to date.'}` };
         ctx.syncNow?.().then(() => ctx.render());
       } catch (err) { ui.conn = { ok: false, text: err.message }; }
       ctx.render();

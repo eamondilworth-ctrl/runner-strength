@@ -92,6 +92,7 @@ await page.fill('[data-int="endpoint"]', PROXY);
 await page.fill('[data-int="passcode"]', env.APP_PASSCODE);
 await page.click('[data-action="pl-test-conn"]');
 await page.waitForSelector('.conn.ok >> text=Connected');
+assert.match(await page.locator('.conn').innerText(), /Proxy code is up to date/);
 const stored = await page.evaluate(() => JSON.stringify(localStorage));
 assert.ok(!stored.includes(env.INTERVALS_API_KEY), 'API key is never in browser storage');
 await page.click('[data-view="week"]');

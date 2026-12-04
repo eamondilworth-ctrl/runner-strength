@@ -70,6 +70,7 @@ test('connection test uses Basic API_KEY auth and never returns the key', async 
   const text = await res.text();
   assert.equal(res.status, 200);
   assert.ok(!text.includes(KEY));
+  assert.ok(JSON.parse(text).version >= 3, 'reports its code version so the app can spot an old deploy');
   assert.equal(calls[0].auth, `Basic ${btoa(`API_KEY:${KEY}`)}`);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
