@@ -12,7 +12,7 @@ import {
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
-  workoutTotals, validateWorkout, fitToMinutes, fitToKm, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
+  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode } from './intervals.js';
 
@@ -322,7 +322,8 @@ export function createPlanner(ctx) {
   function quickWorkout() {
     const q = ui.quick;
     const base = makeTemplate(q.kind, planner.paces);
-    return q.by === 'distance' ? fitToKm(base, q.km, easyPace()) : fitToMinutes(base, q.minutes, easyPace());
+    const w = q.by === 'distance' ? fitToKm(base, q.km, easyPace()) : fitToMinutes(base, q.minutes, easyPace());
+    return q.noPace && NO_PACE_KINDS.includes(q.kind) ? withoutPace(w) : w;
   }
   function sheetQuick() {
     const q = ui.quick;
@@ -346,6 +347,7 @@ export function createPlanner(ctx) {
         <button type="button" class="round-button" data-action="pl-quick-step" data-delta="${step}" aria-label="More">+</button>
       </div>
       <p class="sheet-note quick-total">${q.by === 'distance' ? `About ${minutesText(t.minutes)}` : `About ${kmText(t.km)} km`}${(q.by === 'time' ? Math.abs(t.minutes - q.minutes) >= 3 : Math.abs(t.km - q.km) >= 0.5) ? ` · ${q.by === 'time' ? minutesText(t.minutes) : `${kmText(t.km)} km`} with whole reps` : ''}</p>
+      ${NO_PACE_KINDS.includes(q.kind) ? `<label class="toggle plain"><span>No pace target<small>Run by feel. Steps are still sent as easy running.</small></span><input type="checkbox" data-quick-nopace ${q.noPace ? 'checked' : ''}/><i aria-hidden="true"></i></label>` : ''}
       ${stepsPreview(w)}
       <button type="button" class="primary-button full" data-action="pl-quick-add">Add to calendar</button>
       <p class="hint center">${configured() ? 'Also goes to Intervals.icu, which passes it to your watch.' : 'Sign in on the Settings tab to send it to Intervals and your watch too.'}</p>
@@ -533,6 +535,7 @@ export function createPlanner(ctx) {
           <label class="field"><span>Fit to total time (min)</span><span class="inline-input">${picker('data-builder="fit" aria-label="Total minutes"', range(10, 300, 5), Math.max(10, Math.round(workoutTotals(w, easyPace()).minutes / 5) * 5), (v) => minutesText(v))}<button type="button" class="quiet-button" data-action="pl-builder-fit">Fit</button></span></label>
         </div>
         <label class="field"><span>Notes / cues (optional, shown in Intervals)</span><textarea rows="2" maxlength="500" data-builder="notes" placeholder="Relaxed shoulders on the reps">${esc(w.notes || '')}</textarea></label>
+        ${NO_PACE_KINDS.includes(w.kind) ? `<label class="toggle plain"><span>No pace target<small>Run by feel. Removes pace from every step.</small></span><input type="checkbox" data-builder="nopace" ${hasPaceTarget(w) ? '' : 'checked'}/><i aria-hidden="true"></i></label>` : ''}
         <h2 class="section-title">Steps</h2>
         <div class="steps-edit">${steps}</div>
         <div class="step-tools add-tools">
@@ -866,7 +869,7 @@ export function createPlanner(ctx) {
         const t = workoutTotals(makeTemplate(b.dataset.kind, planner.paces), easyPace());
         const free = a.available ? a.minutes - used : 0;
         const minutes = free >= 15 && t.minutes > free ? Math.floor(free / 5) * 5 : t.minutes;
-        ui.quick = { kind: b.dataset.kind, date: date < today() ? today() : date, by: 'time', minutes, km: Math.max(1, Math.round(t.km * 2) / 2) };
+        ui.quick = { kind: b.dataset.kind, date: date < today() ? today() : date, by: 'time', minutes, km: Math.max(1, Math.round(t.km * 2) / 2), noPace: Boolean(planner.prefs.noPace?.[b.dataset.kind]) };
         ui.sheet = { kind: 'quick' }; ctx.render(); return;
       }
       let run = runFor(b);
@@ -1162,6 +1165,21 @@ export function createPlanner(ctx) {
 
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.quickNopace !== undefined && ui.quick) {
+      ui.quick.noPace = t.checked;
+      planner.prefs.noPace = { ...(planner.prefs.noPace || {}), [ui.quick.kind]: t.checked }; save();
+      ctx.render(); return true;
+    }
+    if (t.dataset.builder === 'nopace' && ui.builder) {
+      const w = ui.builder.workout;
+      if (t.checked) ui.builder.workout = withoutPace(w);
+      else {
+        const key = { easy: 'easy', recovery: 'recovery', long: 'long' }[w.kind];
+        const fill = (st) => { if (st.type === 'repeat') st.steps.forEach(fill); else if (st.type === 'run' && !st.pace && planner.paces[key]) st.pace = { ...planner.paces[key] }; };
+        w.steps.forEach(fill);
+      }
+      ctx.render(); return true;
+    }
     if (t.dataset.quick && ui.quick) {
       const v = Number(t.value);
       if (t.dataset.quick === 'distance' && v > 0) ui.quick.km = Math.min(60, Math.max(1, Math.round(v * 10) / 10));

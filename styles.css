@@ -611,3 +611,5 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .themed .step-edit.step-run { border-left-color: var(--k); }
 .themed .repeat-edit { border-color: color-mix(in srgb, var(--k) 55%, transparent); }
 .themed .builder .field input:focus, .themed .builder select:focus, .themed .builder textarea:focus { outline: 2px solid var(--k); outline-offset: 1px; }
+.toggle.plain { padding: 10px 2px; border-bottom: 0; }
+.themed .toggle input:checked + i { background: var(--k); }

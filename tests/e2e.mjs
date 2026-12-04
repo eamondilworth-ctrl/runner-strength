@@ -175,6 +175,19 @@ await page.waitForSelector('.week-page .workout-card.kind-easy .sync-sent');
 assert.equal(events.size, before + 1);
 assert.match([...events.values()].at(-1).description, /8\.\d+km/);
 
+// 8. Long run with "No pace target": sent without any pace
+await page.click('[data-view="runs"]');
+await page.click('.tile.kind-long');
+await sheet('[data-quick-nopace]').setChecked(true, { force: true });
+assert.doesNotMatch(await sheet('.steps-preview').innerText(), /@/);
+const before2 = events.size;
+await sheet('[data-action="pl-quick-add"]').click();
+await page.waitForSelector('.week-page .workout-card.kind-long .sync-sent');
+assert.equal(events.size, before2 + 1);
+const longEvent = [...events.values()].at(-1);
+assert.doesNotMatch(longEvent.description, /Pace/);
+assert.notEqual(longEvent.target, 'PACE');
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);

@@ -168,6 +168,14 @@ export function intervalsText(workout) {
   return blocks.join('\n\n');
 }
 
+// Easy-effort runs can go without any pace target ("run by feel").
+export const NO_PACE_KINDS = ['easy', 'recovery', 'long'];
+export function withoutPace(workout) {
+  const w = clone(workout);
+  const strip = (st) => { if (st.type === 'repeat') st.steps.forEach(strip); else st.pace = null; };
+  w.steps.forEach(strip);
+  return w;
+}
 export const hasPaceTarget = (workout) => (workout.steps || []).some((s) => (s.type === 'repeat' ? s.steps.some((i) => i.pace) : s.pace));
 
 // ---------------------------------------------------------------------------
