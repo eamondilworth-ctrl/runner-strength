@@ -901,3 +901,22 @@ html, body { overscroll-behavior: none; }
 .trace-chart.pace .line { stroke: var(--green); }
 .trace-chart.hr .line { stroke: var(--danger); }
 .trace-chart .scrub { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+
+/* Running load card on Overview */
+.load-card { margin: 4px 0 14px; padding: 14px; border-radius: 18px; background: var(--card); }
+.load-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.load-head h2 { margin: 0; font-size: 17px; }
+.load-head span { font-size: 12px; color: var(--muted); }
+.load-row { display: grid; grid-template-columns: 112px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--muted); }
+.load-row strong { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.load-bar { height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.load-bar i { display: block; height: 100%; border-radius: 99px; }
+.load-bar i.week { background: var(--green); }
+.load-bar i.avg { background: var(--muted); opacity: .55; }
+.load-note { margin: 10px 0 0; font-size: 13px; color: var(--ink); }
+.load-note.warn { padding: 8px 10px; border-radius: 10px; background: var(--orange-pale); border: 1px solid var(--orange-line); color: var(--orange-ink); }
+.load-fit { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--soft); }
+.load-fit span { display: block; font-size: 12px; color: var(--muted); }
+.load-fit strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.load-fit small { display: block; font-size: 11px; color: var(--muted); }
+.load-card .hint { margin: 6px 0 0; font-size: 11px; }

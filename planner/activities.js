@@ -38,6 +38,8 @@ export function slimActivity(a) {
     load: a.icu_training_load != null ? Math.round(a.icu_training_load) : null,
     eventId: a.paired_event_id || null,
     device: a.device_name ? String(a.device_name).slice(0, 60) : null,
+    ctl: a.icu_ctl != null ? Math.round(a.icu_ctl * 10) / 10 : null,
+    atl: a.icu_atl != null ? Math.round(a.icu_atl * 10) / 10 : null,
   };
 }
 

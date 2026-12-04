@@ -222,7 +222,7 @@ export function slimActivity(a) {
     average_speed: num(a.average_speed), average_heartrate: num(a.average_heartrate), max_heartrate: num(a.max_heartrate),
     total_elevation_gain: num(a.total_elevation_gain), average_cadence: num(a.average_cadence),
     icu_training_load: num(a.icu_training_load), paired_event_id: num(a.paired_event_id),
-    device_name: str(a.device_name, 60),
+    device_name: str(a.device_name, 60), icu_ctl: num(a.icu_ctl), icu_atl: num(a.icu_atl),
   };
 }
 
