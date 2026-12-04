@@ -46,6 +46,17 @@ test('existing phone data is backed up, then restored on a fresh install', async
   assert.equal(reinstall.applied(), 1);
 });
 
+test('a blank device that backed up first does not wipe a fuller phone', async () => {
+  const env = makeEnv(makeKV());
+  const computer = device(env); computer.st.setItem(PLAN, '{"sessions":{}}');
+  assert.equal(await computer.s.syncNow(), 'pushed');
+  const phone = device(env); phone.st.setItem(PLAN, '{"sessions":{"a":1,"b":2}}'); phone.st.setItem(STRENGTH, '{"log":[1,2]}');
+  assert.equal(await phone.s.syncNow(), 'pushed');
+  assert.equal(phone.st.getItem(PLAN), '{"sessions":{"a":1,"b":2}}');
+  assert.equal(await computer.s.syncNow(), 'pulled');
+  assert.equal(computer.st.getItem(PLAN), '{"sessions":{"a":1,"b":2}}');
+});
+
 test('a never-synced device never overwrites the cloud copy', async () => {
   const env = makeEnv(makeKV());
   const phone = device(env);

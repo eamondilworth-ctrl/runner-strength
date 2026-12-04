@@ -12,6 +12,18 @@ import { getPasscode } from './intervals.js';
 
 export const SYNC_KEYS = ['runner-strength-planner-v1', 'runner-strength-progress-v1'];
 const META_KEY = 'runner-strength-sync-meta';
+const BACKUP_KEY = 'runner-strength-sync-backup';
+
+// Rough amount of real content: planned sessions, strength log and ticks.
+export function contentSize(data) {
+  let n = 0;
+  try { n += Object.keys(JSON.parse(data?.[SYNC_KEYS[0]] || '{}').sessions || {}).length; } catch { /* ignore */ }
+  try {
+    const s = JSON.parse(data?.[SYNC_KEYS[1]] || '{}');
+    n += (Array.isArray(s.log) ? s.log.length : 0) + Object.keys(s.completed || {}).length;
+  } catch { /* ignore */ }
+  return n;
+}
 
 export function createSync({ endpoint, storage = globalThis.localStorage, fetchImpl = (...a) => fetch(...a), passcode = getPasscode, onRemoteApplied, canApply = () => true, onStatus = () => {} }) {
   let timer = null;
@@ -60,9 +72,13 @@ export function createSync({ endpoint, storage = globalThis.localStorage, fetchI
     const neverSynced = !meta.rev;
     const remoteHasData = remote && remote.rev > 0 && remote.data;
     if (!remoteHasData) return push(true);
-    const remoteNewer = !meta.dirty || neverSynced || String(remote.updatedAt || '') > String(meta.localAt || '');
+    // A first sync never swaps a fuller local copy for an emptier cloud one
+    // (e.g. another device backed up a blank install first).
+    const keepLocal = neverSynced && contentSize(snapshot()) > contentSize(remote.data);
+    const remoteNewer = !keepLocal && (!meta.dirty || neverSynced || String(remote.updatedAt || '') > String(meta.localAt || ''));
     if (remoteNewer) {
       if (!canApply()) return 'deferred';
+      try { storage.setItem(BACKUP_KEY, JSON.stringify({ at: new Date().toISOString(), data: snapshot() })); } catch { /* ignore */ }
       apply(remote.data);
       writeMeta({ ...meta, rev: remote.rev, dirty: false, remoteAt: remote.updatedAt });
       onRemoteApplied?.();
