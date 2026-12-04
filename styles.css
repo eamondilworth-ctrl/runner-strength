@@ -885,7 +885,7 @@ html, body { overscroll-behavior: none; }
 .cal-hint { margin-top: 10px; }
 
 /* Route map and pace / heart-rate charts on a completed run */
-.trace { margin-top: 14px; }
+
 .trace-map { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--card); }
 .trace-map .route { fill: none; stroke: var(--green); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .trace-map .start { fill: var(--green); stroke: var(--card); stroke-width: 2; }
@@ -920,3 +920,12 @@ html, body { overscroll-behavior: none; }
 .load-fit strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .load-fit small { display: block; font-size: 11px; color: var(--muted); }
 .load-card .hint { margin: 6px 0 0; font-size: 11px; }
+
+/* Completed run tabs: Splits / Map / Charts */
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
+.act-tabs { margin-bottom: 14px; background: var(--card); }
+.act-tabs button.on { background: var(--green); color: var(--on-green); }
+.run-map { height: 340px; border-radius: 14px; overflow: hidden; background: var(--track); z-index: 0; }
+.run-map.fallback { height: auto; background: var(--card); }
+.run-map .leaflet-control-attribution { font-size: 10px; }
+.act-box .trace-charts { margin-top: 0; }

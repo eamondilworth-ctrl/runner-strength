@@ -45,6 +45,9 @@ const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Aus
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+// Street map tiles can't be fetched in tests: serve a plain stand-in tile.
+const TILE = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#eef0ea"/><path d="M0 70H256M0 190H256M60 0V256M180 0V256" stroke="#fff" stroke-width="10"/><rect x="80" y="90" width="80" height="80" fill="#d8ead2"/></svg>';
+await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: TILE }));
 await page.route(`${PROXY}/**`, async (route) => {
   const req = route.request();
   const res = await worker.fetch(new Request(req.url(), { method: req.method(), headers: req.headers(), body: req.method() === 'POST' ? req.postData() : undefined }), env);
@@ -92,6 +95,7 @@ await page.fill('[data-int="endpoint"]', PROXY);
 await page.fill('[data-int="passcode"]', env.APP_PASSCODE);
 await page.click('[data-action="pl-test-conn"]');
 await page.waitForSelector('.conn.ok >> text=Connected');
+assert.match(await page.locator('.conn').innerText(), /Proxy code is up to date/);
 const stored = await page.evaluate(() => JSON.stringify(localStorage));
 assert.ok(!stored.includes(env.INTERVALS_API_KEY), 'API key is never in browser storage');
 await page.click('[data-view="week"]');
@@ -448,15 +452,24 @@ assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:0
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
 assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);
-await page.waitForSelector('.sheet .trace-map .route');
+// Splits is the first tab; Map and Charts sit beside it
+assert.match(await sheet('.act-tabs').innerText(), /Splits\s+Map\s+Charts/);
+assert.equal(await page.locator('.sheet .act-laps').count(), 1);
+if (process.env.ACT_SHOT0) await page.screenshot({ path: process.env.ACT_SHOT0 });
+await sheet('[data-action="pl-act-tab"][data-tab="map"]').click();
+await page.waitForSelector('.sheet .run-map.leaflet-container path.leaflet-interactive');
+assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap/);
+assert.equal(await page.locator('.sheet .act-laps').count(), 0);
+if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
+await sheet('[data-action="pl-act-tab"][data-tab="charts"]').click();
 assert.equal(await page.locator('.sheet .trace-chart').count(), 2, 'pace and heart rate charts');
 const paceSvg = page.locator('.sheet .trace-chart.pace svg');
 await paceSvg.scrollIntoViewIfNeeded();
 const pb = await paceSvg.boundingBox();
 await paceSvg.dispatchEvent('pointerdown', { clientX: pb.x + pb.width * 0.6, clientY: pb.y + 20, bubbles: true });
 assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · \d+ bpm/);
-if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
-if (process.env.ACT_SHOT2) { await page.locator('.sheet .trace-chart.hr').scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.ACT_SHOT2 }); }
+if (process.env.ACT_SHOT2) await page.screenshot({ path: process.env.ACT_SHOT2 });
+await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
 await sheet('[data-action="pl-status"][data-status="planned"]').click();

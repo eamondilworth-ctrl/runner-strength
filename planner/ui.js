@@ -16,7 +16,7 @@ import {
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
-import { traceHtml, pointAt, readout } from './trace.js';
+import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout } from './trace.js';
 import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 
@@ -461,7 +461,8 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const act = s.status === 'completed' && s.result?.activity;
     if (act && !act.laps && !ui.lapsLoading.has(s.id)) loadLaps(s.id);
-    if (act && !ui.streams.has(act.id)) loadStreams(act.id);
+    const st = act && ui.streams.get(act.id);
+    if (act && (!st || (st.error && Date.now() - st.at > 30000))) loadStreams(act.id);
     const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
@@ -500,9 +501,9 @@ export function createPlanner(ctx) {
     const laps = act.laps || [];
     const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
-    return `<div class="act-box" data-act="${esc(act.id)}">
-      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
-      <div class="act-grid">
+    const tab = ui.actTab || 'splits';
+    const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
+    const splits = `<div class="act-grid">
         ${stat('Distance', act.km != null ? `${act.km} km` : '')}
         ${stat('Time', act.seconds ? clock(act.seconds) : '')}
         ${stat('Avg pace', act.pace ? `${formatPace(act.pace)} /km` : '')}
@@ -512,19 +513,56 @@ export function createPlanner(ctx) {
         ${stat('Cadence', act.cadence ? `${act.cadence} spm` : '')}
         ${stat('Load', act.load ? String(act.load) : '')}
       </div>
-      ${traceBlock(act)}
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       ${laps.length ? `<h3 class="sheet-sub">Splits</h3><table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
-        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}
+        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : ''}`;
+    return `<div class="act-box" data-act="${esc(act.id)}">
+      <div class="segmented three act-tabs" role="tablist">${tabBtn('splits', 'Splits')}${tabBtn('map', 'Map')}${tabBtn('charts', 'Charts')}</div>
+      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
+      ${tab === 'splits' ? splits : traceBlock(act, tab)}
       <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
     </div>`;
   }
 
-  function traceBlock(act) {
+  const WORKER_NEEDED = 3; // matches WORKER_VERSION in worker/src/index.js
+  const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
+  function traceBlock(act, tab) {
     const st = ui.streams.get(act.id);
-    if (st === 'loading') return '<p class="sheet-note">Loading map and charts…</p>';
-    return Array.isArray(st) ? traceHtml(st) : '';
+    if (st === 'loading') return `<p class="sheet-note">Loading ${tab === 'map' ? 'map' : 'charts'}…</p>`;
+    if (st?.error) return `<p class="sheet-note trace-error">${tab === 'map' ? 'Map' : 'Charts'} not available: ${esc(st.error)} <button type="button" class="quiet-button small" data-action="pl-retry-trace" data-act="${esc(act.id)}">Try again</button></p>`;
+    if (!Array.isArray(st)) return '';
+    if (tab === 'charts') return chartsHtml(st) || '<p class="sheet-note">No pace or heart rate data for this run.</p>';
+    if (!routeLatLngs(st).length) return '<p class="sheet-note">No GPS in this run, so there\'s no map.</p>';
+    return `<div class="run-map" data-act="${esc(act.id)}" role="img" aria-label="Route on a street map"></div>`;
+  }
+
+  // Street map: Leaflet (bundled in vendor/) with OpenStreetMap tiles, loaded the first time it's needed.
+  // Offline or if it fails to load, the plain SVG trace is shown instead.
+  let leafletReady = null;
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    leafletReady ||= new Promise((resolve, reject) => {
+      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = './vendor/leaflet/leaflet.css'; document.head.append(css);
+      const js = document.createElement('script'); js.src = './vendor/leaflet/leaflet.js';
+      js.onload = () => (window.L ? resolve(window.L) : reject(new Error('Leaflet missing')));
+      js.onerror = () => { leafletReady = null; reject(new Error('Map library failed to load')); };
+      document.head.append(js);
+    });
+    return leafletReady;
+  }
+  function mountMap(el, points) {
+    const latlngs = routeLatLngs(points);
+    loadLeaflet().then((L) => {
+      if (!el.isConnected) return;
+      const map = L.map(el, { zoomControl: false, scrollWheelZoom: false, attributionControl: true });
+      map.attributionControl.setPrefix(false);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
+      const line = L.polyline(latlngs, { color: '#225d4a', weight: 4, opacity: 0.9 }).addTo(map);
+      L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#1d2b24', fillOpacity: 1 }).addTo(map).bindTooltip('Finish');
+      L.circleMarker(latlngs[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#2e9e6a', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
+      map.fitBounds(line.getBounds(), { padding: [18, 18] });
+    }).catch(() => { if (el.isConnected) { el.classList.add('fallback'); el.innerHTML = routeSvg(points); } });
   }
 
   async function loadStreams(activityId) {
@@ -532,13 +570,18 @@ export function createPlanner(ctx) {
     ui.streams.set(activityId, 'loading');
     try {
       const res = await fetchStreams(planner.intervals.endpoint, activityId);
-      ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : 'none');
-    } catch { ui.streams.set(activityId, 'none'); } // optional; an older proxy without /streams just shows no map
+      ui.streams.set(activityId, Array.isArray(res?.points) && res.points.length ? res.points : { error: 'Intervals has no recorded data for this run.', at: Date.now() });
+    } catch (err) {
+      // An older proxy has no /streams route and answers GETs it doesn't know with "Body must be JSON".
+      const old = /Body must be JSON|Not found|404/i.test(err?.message || '');
+      ui.streams.set(activityId, { error: old ? STALE_WORKER : (err?.message || 'unknown error'), at: Date.now() });
+    }
     ctx.render();
   }
 
   // Scrub along the pace / HR charts: one line across both, with a readout above.
   function attachTrace(root) {
+    root.querySelectorAll('.run-map').forEach((el) => { const pts = ui.streams.get(el.dataset.act); if (Array.isArray(pts)) mountMap(el, pts); });
     root.querySelectorAll('.trace-charts').forEach((box) => {
       const actId = box.closest('.act-box')?.dataset.act;
       const points = ui.streams.get(actId);
@@ -1210,6 +1253,8 @@ export function createPlanner(ctx) {
       ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
+    'pl-retry-trace': (b) => { loadStreams(b.dataset.act); },
     'pl-ov-mode': (b) => { ui.ovMode = b.dataset.mode; ctx.render(); },
     'pl-cal-month': (b) => { ui.calMonth = shiftMonth(ui.calMonth || today().slice(0, 7), Number(b.dataset.step)); ctx.render(); },
     'pl-more-weeks': () => { ui.overviewWeeks = Math.min(52, (ui.overviewWeeks || 6) + 4); ctx.render(); },
@@ -1250,7 +1295,7 @@ export function createPlanner(ctx) {
     },
     'pl-open': (b) => {
       if (ui.swipeOpen) { const same = ui.swipeOpen === b.dataset.id; ui.swipeOpen = null; if (same) { ctx.render(); return; } }
-      ui.menu = false; ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
+      ui.menu = false; ui.confirmRemove = null; ui.actTab = 'splits'; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
     'pl-sheet': (b) => { ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render(); },
     'pl-close-sheet': () => {
       if (ui.menu) { ui.menu = false; ui.confirmRemove = null; ctx.render(); return; } // close the ⋯ menu first
@@ -1477,7 +1522,8 @@ export function createPlanner(ctx) {
       ui.conn = { ok: true, text: 'Testing…' }; ctx.render();
       try {
         const r = await testConnection(planner.intervals.endpoint);
-        ui.conn = { ok: true, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.` };
+        const stale = !(Number(r?.version) >= WORKER_NEEDED);
+        ui.conn = { ok: !stale, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.${stale ? ' ' + STALE_WORKER : ' Proxy code is up to date.'}` };
         ctx.syncNow?.().then(() => ctx.render());
       } catch (err) { ui.conn = { ok: false, text: err.message }; }
       ctx.render();

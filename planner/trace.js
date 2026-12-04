@@ -65,19 +65,25 @@ export function readout(p) {
   return [p.km != null ? `${p.km.toFixed(2)} km` : '', pace ? `${fmtPace(pace)} /km` : '', p.hr ? `${p.hr} bpm` : ''].filter(Boolean).join(' · ');
 }
 
-// The whole block: map, then pace and heart rate charts that share one scrub line.
-export function traceHtml(points) {
+// SVG trace with no background: the offline fallback for the Map tab.
+export function routeSvg(points) {
   const route = routeShape(points);
+  if (!route) return '';
+  return `<svg class="trace-map" viewBox="0 0 ${route.w} ${route.h}" role="img" aria-label="Route map"><path class="route" d="${route.d}"/><circle class="end" cx="${route.end[0]}" cy="${route.end[1]}" r="5"/><circle class="start" cx="${route.start[0]}" cy="${route.start[1]}" r="5"/></svg>`;
+}
+
+// GPS points for the street map, [[lat, lng], ...].
+export const routeLatLngs = (points) => (points || []).filter((p) => p.lat != null && p.lng != null).map((p) => [p.lat, p.lng]);
+
+// Pace and heart rate charts that share one scrub line.
+export function chartsHtml(points) {
   const pace = lineChart(points, 'pace', { invert: true });
   const hr = lineChart(points, 'hr');
-  if (!route && !pace && !hr) return '';
-  const chart = (c, title, cls) => (c ? `<figure class="trace-chart ${cls}"><figcaption>${title}</figcaption><svg viewBox="0 0 ${W} ${c.h}" role="img" aria-label="${title} over the run">${c.svg}<line class="scrub" x1="0" x2="0" y1="4" y2="${c.h - 16}" visibility="hidden"/></svg></figure>` : '');
   const first = pace || hr;
-  return `<div class="trace">
-    ${route ? `<svg class="trace-map" viewBox="0 0 ${route.w} ${route.h}" role="img" aria-label="Route map"><path class="route" d="${route.d}"/><circle class="start" cx="${route.start[0]}" cy="${route.start[1]}" r="5"/><circle class="end" cx="${route.end[0]}" cy="${route.end[1]}" r="5"/></svg>` : ''}
-    ${first ? `<div class="trace-charts" data-x0="${first.x0}" data-x1="${first.x1}" data-w="${W}">
+  if (!first) return '';
+  const chart = (c, title, cls) => (c ? `<figure class="trace-chart ${cls}"><figcaption>${title}</figcaption><svg viewBox="0 0 ${W} ${c.h}" role="img" aria-label="${title} over the run">${c.svg}<line class="scrub" x1="0" x2="0" y1="4" y2="${c.h - 16}" visibility="hidden"/></svg></figure>` : '');
+  return `<div class="trace-charts" data-x0="${first.x0}" data-x1="${first.x1}" data-w="${W}">
       <p class="trace-readout" aria-live="polite">Touch a chart to see pace and heart rate at that point</p>
       ${chart(pace, 'Pace', 'pace')}${chart(hr, 'Heart rate', 'hr')}
-    </div>` : ''}
-  </div>`;
+    </div>`;
 }
