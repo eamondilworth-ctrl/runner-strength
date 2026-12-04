@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v7';
+const CACHE = 'runner-strength-v8';
 const FILES = [
   "./",
   "./index.html",
@@ -56,19 +56,23 @@ self.addEventListener('activate', (event) => {
 });
 
 // Network first so updates arrive quickly; fall back to the cache offline.
+// cache: 'no-cache' makes the browser re-check every file with GitHub Pages
+// instead of reusing its own HTTP cache (which on iPhone home-screen apps
+// could keep an old version around), so reopening the app is enough to update.
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  const url = new URL(event.request.url);
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   event.respondWith(
-    fetch(event.request)
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
         }
         return response;
       })
-      .catch(() => caches.match(event.request, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
   );
 });

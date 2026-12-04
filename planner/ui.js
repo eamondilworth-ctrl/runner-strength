@@ -633,6 +633,9 @@ export function createPlanner(ctx) {
         ${planner.pendingDeletes.length ? `<h2 class="section-title">Waiting to remove from Intervals</h2><ul class="history">${planner.pendingDeletes.map((d) => `<li><span>${esc(d.name)}</span><span>${formatDay(d.date)}</span></li>`).join('')}</ul><button type="button" class="quiet-button" data-action="pl-retry-deletes">Remove now</button>` : ''}
         <div class="plan-note"><strong>What “Sent to Intervals” means</strong><br/>Intervals.icu has the workout. Garmin Connect usually picks it up within a few minutes, but check your watch's calendar before you rely on it. Only workouts created by this app are updated or removed; nothing else on your calendar is touched.</div>
         <p class="footer-note">Set-up steps are in <code>worker/README.md</code> in the app's GitHub repository.</p>
+        <h2 class="section-title">App updates</h2>
+        <p class="sheet-note">The app updates itself when you reopen it from your home screen. Your plan and connection are kept. Don't delete the app to update it, because that erases them.</p>
+        <button type="button" class="quiet-button" data-action="pl-check-update">Check for updates now</button>
       </section>
     </div>`;
   }
@@ -859,6 +862,15 @@ export function createPlanner(ctx) {
         ui.conn = { ok: true, text: `Connected to Intervals.icu${r?.athlete?.name ? ` as ${r.athlete.name}` : ''}.` };
       } catch (err) { ui.conn = { ok: false, text: err.message }; }
       ctx.render();
+    },
+    'pl-check-update': async () => {
+      notify('Checking for updates…'); ctx.render();
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        await reg?.update();
+        if (reg?.installing || reg?.waiting) { notify('Update found. Reloading…'); ctx.render(); return; }
+      } catch { /* offline */ }
+      window.location.reload();
     },
     'pl-forget-pass': () => { setPasscode(''); ui.conn = null; ctx.render(); },
     'pl-availability': () => { ui.returnView = ui.view === 'suggest' ? 'suggest' : 'week'; ui.view = 'availability'; ctx.render(); },

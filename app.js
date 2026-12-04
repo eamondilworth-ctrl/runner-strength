@@ -668,6 +668,7 @@ function startSession(plannedId = null) {
 }
 
 function exitSession() {
+  if (window.pendingUpdate) { persist(); window.location.reload(); return; }
   state.view = state.returnTo === 'planner' ? 'planner' : 'home'; state.plannedId = null; state.activeSession = null; state.timer = null; state.restFinished = false; state.warmTimer = null;
   keepAwake(false);
   persist(); window.scrollTo(0, 0); render();
@@ -773,6 +774,22 @@ const planner = createPlanner({
 render();
 setInterval(tick, 250);
 
+// Updates: check for a new version whenever the app comes to the front, and
+// reload once when it arrives (never in the middle of a workout).
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  const reloadWhenIdle = () => {
+    if (reloading) return;
+    if (state.view === 'warmup' || state.view === 'workout') { window.pendingUpdate = true; return; }
+    reloading = true; window.location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadWhenIdle(); });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+  });
 }
