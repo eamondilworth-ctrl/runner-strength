@@ -426,7 +426,7 @@ function setWarm(id, value) {
 const brandMark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="15.5" cy="4.5" r="2.1" fill="#f0a05a"/><path d="m13.8 7.4-3.1 3.2-3.2.4m3.2-.4 3.8 2.2 2.5-1.5m-9.5-.3 1.8 4.1-3 4.1m8.2-6.4 1 4.2 4.2 2.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const topbar = (back) => `<header class="topbar">
-  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'This week' : 'Home'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>`}
+  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'Home' : 'Strength'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>${planner.cog()}`}
   ${back ? `<span class="topbar-meta">Week ${state.week} · Session ${state.activeSession}</span>` : ''}
 </header>`;
 
@@ -440,7 +440,7 @@ function renderHome() {
   const cards = ['A', 'B'].map((session) => {
     const { complete, total, done } = sessionCounts(session);
     const selected = state.selectedSession === session;
-    return `<button class="session-card ${selected ? 'selected' : ''}" type="button" data-action="select-session" data-session="${session}" aria-pressed="${selected}">
+    return `<button class="session-card stile-${session} ${selected ? 'selected' : ''}" type="button" data-action="select-session" data-session="${session}" aria-pressed="${selected}">
       <span class="session-card-top"><span class="session-letter">Session ${session}</span><span class="selection-dot ${done ? 'done' : ''}" aria-hidden="true">✓</span></span>
       <span class="session-name">${sessionNames[session]}</span>
       <span class="session-progress"><span>${done ? 'Done this week' : `${complete} of ${total} exercises`}</span><span class="mini-progress" aria-hidden="true"><i style="width:${Math.round((complete / total) * 100)}%"></i></span></span>
@@ -475,7 +475,7 @@ function renderHome() {
       <h2 class="section-title">Choose a session</h2>
       <div class="session-grid">${cards}</div>
       <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
-      <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the This week tab.</p></details>
+      <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the Home tab.</p></details>
 
       <h2 class="section-title">Recent sessions</h2>
       ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}

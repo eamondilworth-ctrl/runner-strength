@@ -613,3 +613,27 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .themed .builder .field input:focus, .themed .builder select:focus, .themed .builder textarea:focus { outline: 2px solid var(--k); outline-offset: 1px; }
 .toggle.plain { padding: 10px 2px; border-bottom: 0; }
 .themed .toggle input:checked + i { background: var(--k); }
+
+/* Top menu: Home / Runs / Strength, Settings as a cog */
+.tabs { grid-template-columns: repeat(3, 1fr); }
+.cog-button { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--card); color: var(--muted); cursor: pointer; box-shadow: 0 2px 8px rgba(20, 30, 40, .06); }
+.cog-button svg { width: 22px; height: 22px; }
+.cog-button.active { background: var(--ink); color: var(--paper); }
+
+/* Strength sessions as colourful tiles */
+:root { --sa-a: #1f5f8b; --sa-b: #4fb3c8; --sb-a: #8a2f5c; --sb-b: #e07a8f; }
+.stile-A { --ka: var(--sa-a); --kb: var(--sa-b); --k: #2f8aa8; }
+.stile-B { --ka: var(--sb-a); --kb: var(--sb-b); --k: #b4506f; }
+.session-card.stile-A, .session-card.stile-B, .planner-bg .session-card.stile-A, .planner-bg .session-card.stile-B {
+  position: relative; min-height: 140px; border: 0; background: linear-gradient(135deg, var(--ka), var(--kb)); color: #fff; box-shadow: 0 4px 12px rgba(20, 30, 40, .1);
+}
+.session-card.stile-A .session-name, .session-card.stile-B .session-name,
+.session-card.stile-A .session-progress, .session-card.stile-B .session-progress { color: rgba(255,255,255,.92); }
+.session-card.stile-A .session-letter, .session-card.stile-B .session-letter { text-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.session-card.stile-A .selection-dot, .session-card.stile-B .selection-dot { border-color: rgba(255,255,255,.8); }
+.session-card.stile-A .selection-dot.done, .session-card.stile-B .selection-dot.done { background: #fff; color: var(--k); border-color: #fff; }
+.session-card.stile-A .mini-progress, .session-card.stile-B .mini-progress { background: rgba(255,255,255,.3); }
+.session-card.stile-A .mini-progress i, .session-card.stile-B .mini-progress i { background: #fff; }
+.planner-bg .session-card.selected.stile-A, .planner-bg .session-card.selected.stile-B, .session-card.selected.stile-A, .session-card.selected.stile-B { box-shadow: 0 0 0 3px var(--canvas, #fff), 0 0 0 6px var(--k); }
+.session-card.selected .selection-dot:not(.done) { background: rgba(255,255,255,.25); }
+.session-card:not(.selected).stile-A, .session-card:not(.selected).stile-B { opacity: .8; }

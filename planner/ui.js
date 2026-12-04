@@ -54,7 +54,7 @@ export function createPlanner(ctx) {
     return pill(SYNC_LABELS[st], `sync-${st}`);
   }
   const tabs = (active) => `<nav class="tabs" aria-label="Sections">
-    ${[['week', 'This week'], ['strength', 'Strength'], ['runs', 'Runs'], ['intervals', 'Settings']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}>${l}</button>`).join('')}
+    ${[['week', 'Home'], ['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}>${l}</button>`).join('')}
   </nav>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
@@ -87,6 +87,8 @@ export function createPlanner(ctx) {
   // Colour family for each kind of session (see .kind-* in styles.css).
   const KIND_LABEL = { easy: 'Easy run', recovery: 'Recovery', long: 'Long run', intervals: 'Intervals', tempo: 'Tempo', strides: 'Strides', custom: 'Custom', strength: 'Strength' };
   const kindOf = (s) => (s.type === 'strength' ? 'strength' : (KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'));
+  // Colour classes: run types, and Strength A / B with their own colours.
+  const kindCls = (s) => `kind-${kindOf(s)}${s.type === 'strength' ? ` stile-${s.strength.session}` : ''}`;
 
   function cardMeta(s) {
     const time = s.time ? `${s.time} · ` : '';
@@ -113,7 +115,7 @@ export function createPlanner(ctx) {
     const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
       ? `<span class="wc-result">Actual: ${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
-    return `<article class="workout-card kind-${kindOf(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
+    return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
         <span class="wc-title">${esc(sessionTitle(s))}</span>
         <span class="wc-when">${esc(m)}</span>
@@ -152,7 +154,7 @@ export function createPlanner(ctx) {
     const strip = dates.map((date) => {
       const list = sessionsOn(planner, date);
       const missed = date < today() && list.some((s) => s.status === 'planned');
-      const dots = list.slice(0, 4).map((s) => `<i class="dot kind-${kindOf(s)} ${s.status}"></i>`).join('');
+      const dots = list.slice(0, 4).map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`).join('');
       return `<button type="button" class="strip-day ${date === sel ? 'selected' : ''} ${date === today() ? 'today' : ''} ${missed ? 'missed' : ''}" data-action="pl-select-day" data-date="${date}" data-drop-date="${date}" aria-pressed="${date === sel}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${list.length} session${list.length === 1 ? '' : 's'}">
         <span class="strip-name">${DAY_SHORT[dayIndex(date)].toUpperCase()}</span>
         <span class="strip-num">${Number(date.slice(8))}</span>
@@ -173,7 +175,7 @@ export function createPlanner(ctx) {
       const av = availabilityFor(planner, date);
       return `<li class="${date === sel ? 'selected' : ''}" data-drop-date="${date}">
         <button type="button" class="glance-day" data-action="pl-select-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip kind-${kindOf(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
       </li>`;
     }).join('');
 
@@ -230,7 +232,9 @@ export function createPlanner(ctx) {
   // Coloured workout tiles for choosing a run type.
   const tiles = (action, extra) => `<div class="tiles">${TEMPLATE_IDS.map((k) => `<button type="button" class="tile kind-${k}" data-action="${action}" data-kind="${k}" ${extra}><span>${esc(TEMPLATE_NAMES[k])}</span></button>`).join('')}</div>`;
 
-  const topbarHome = () => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div></header>`;
+  const COG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
+  const cog = (active = false) => `<button type="button" class="cog-button ${active ? 'active' : ''}" data-action="pl-tab" data-view="intervals" aria-label="Settings" ${active ? 'aria-current="page"' : ''}>${COG}</button>`;
+  const topbarHome = () => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div>${cog(ui.view === 'intervals')}</header>`;
 
   // -------------------------------------------------------------------------
   // Bottom sheets
@@ -315,7 +319,7 @@ export function createPlanner(ctx) {
       ${tiles('pl-new-run', `data-date="${date}"`)}
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
       <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
-      <div class="choice-list">${['A', 'B'].map((l) => `<button type="button" class="choice" data-action="pl-new-strength" data-date="${date}" data-letter="${l}">Strength ${l}: ${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' <small>already planned this week</small>' : ''}</button>`).join('')}</div>`);
+      <div class="tiles">${['A', 'B'].map((l) => `<button type="button" class="tile stile-${l}" data-action="pl-new-strength" data-date="${date}" data-letter="${l}"><span>Strength ${l}</span><small>${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' · planned' : ''}</small></button>`).join('')}</div>`);
   }
 
   // Quick create: pick a time or distance, see the suggested workout, add it.
@@ -597,7 +601,7 @@ export function createPlanner(ctx) {
       <p class="sheet-note">Accepting only changes your plan. Nothing is sent to Intervals until you choose Send.</p>
       <button type="button" class="primary-button full" data-action="pl-suggest-accept" ${sg.proposals.some((p) => !p.excluded) || replacing.length ? '' : 'disabled'}>Accept selected</button>` : '';
     return `<div class="app-shell planner">
-      <header class="topbar"><button class="back-link" type="button" data-action="pl-tab" data-view="week"><span aria-hidden="true">←</span> This week</button><span class="topbar-meta">${formatWeekRange(start)}</span></header>
+      <header class="topbar"><button class="back-link" type="button" data-action="pl-tab" data-view="week"><span aria-hidden="true">←</span> Home</button><span class="topbar-meta">${formatWeekRange(start)}</span></header>
       <section class="page">
         <h1 class="small-h1">Suggest this week</h1>
         <p class="lede">Builds a draft from your availability, templates and a few simple rules. You choose what to accept.</p>
@@ -1307,9 +1311,9 @@ export function createPlanner(ctx) {
   }
 
   return {
-    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs,
+    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog,
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
-    title: () => ({ week: 'This week', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', intervals: 'Intervals' }[ui.view] || 'This week'),
+    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },
     reload() { planner = loadPlanner(read()); },
   };
