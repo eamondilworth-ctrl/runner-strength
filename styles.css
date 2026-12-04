@@ -929,7 +929,8 @@ html, body { overscroll-behavior: none; }
 .segmented.three { grid-template-columns: repeat(3, 1fr); }
 .act-tabs { margin-bottom: 14px; background: var(--card); }
 .act-tabs button.on { background: var(--green); color: var(--on-green); }
-.run-map { height: 340px; border-radius: 14px; overflow: hidden; background: var(--track); z-index: 0; }
+.run-map { height: 230px; border-radius: 14px; overflow: hidden; background: var(--track); z-index: 0; }
 .run-map.fallback { height: auto; background: var(--card); }
 .run-map .leaflet-control-attribution { font-size: 10px; }
 .act-box .trace-charts { margin-top: 0; }
+.act-map { margin-top: 12px; }
