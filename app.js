@@ -181,8 +181,28 @@ function beep(freq = 880, duration = 0.12, volume = 0.25) {
   } catch { /* ignore */ }
 }
 
+// Android vibrates; iPhone (iOS 18+) gives a light haptic tap when a switch
+// control is toggled, so a hidden one is toggled once per pulse instead.
+let hapticLabel = null;
+function iosTap() {
+  try {
+    if (!hapticLabel) {
+      hapticLabel = document.createElement('label');
+      hapticLabel.setAttribute('aria-hidden', 'true');
+      hapticLabel.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none';
+      const input = document.createElement('input');
+      input.type = 'checkbox'; input.setAttribute('switch', ''); input.tabIndex = -1;
+      hapticLabel.appendChild(input);
+      document.body.appendChild(hapticLabel);
+    }
+    hapticLabel.click();
+  } catch { /* ignore */ }
+}
 function buzz(pattern) {
-  if (state.settings.vibrate && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* ignore */ } }
+  if (!state.settings.vibrate) return;
+  if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* ignore */ } return; }
+  const pulses = Array.isArray(pattern) ? pattern.filter((_, i) => i % 2 === 0).length : 1;
+  for (let i = 0; i < pulses; i += 1) setTimeout(iosTap, i * 180);
 }
 
 function say(text) {
@@ -293,7 +313,17 @@ function nextLabelAfter() {
 function startRest() {
   state.restFinished = false;
   const label = nextLabelAfter();
-  state.timer = { mode: 'rest', endsAt: Date.now() + state.restSeconds * 1000, duration: state.restSeconds, nextLabel: label, paused: false, lastBeep: null };
+  state.timer = { mode: 'rest', endsAt: Date.now() + state.restSeconds * 1000, duration: state.restSeconds, nextLabel: label, nextIndex: state.exerciseIndex, paused: false, lastBeep: null };
+}
+
+// Add or take time off the rest (never below zero).
+function adjustRest(delta) {
+  const t = state.timer;
+  if (t?.mode !== 'rest') return;
+  if (t.paused) t.remaining = Math.max(1, t.remaining + delta);
+  else t.endsAt = Math.max(Date.now() + 1000, t.endsAt + delta * 1000);
+  t.duration = Math.max(t.duration + delta, timerSeconds(t), 1);
+  t.lastBeep = null;
 }
 
 function completeSet(exercise, setIndex) {
@@ -385,6 +415,7 @@ function countdownBeeps(t, remaining) {
   if (remaining <= 3 && remaining >= 1 && t.lastBeep !== remaining) {
     t.lastBeep = remaining;
     beep(660, 0.09, 0.18);
+    buzz(40);
   }
 }
 
@@ -408,6 +439,8 @@ function tick() {
   const remaining = timerSeconds(t);
   const display = document.querySelector('[data-clock="active"]');
   if (display) display.textContent = formatClock(remaining);
+  const ring = document.querySelector('[data-ring]');
+  if (ring && t.duration) ring.style.strokeDashoffset = String(RING * (1 - Math.min(1, (t.mode === 'rest' ? (t.endsAt - Date.now()) / 1000 : remaining) / t.duration)));
   if (t.mode === 'set') return;
   countdownBeeps(t, remaining);
   if (remaining > 0) return;
@@ -547,7 +580,37 @@ function renderWarmup() {
   </div>`;
 }
 
+const RING = 2 * Math.PI * 88;
+function nextUp(index) {
+  const list = exerciseList();
+  const e = list[index];
+  if (!e) return '';
+  const marks = setMarks(state.activeSession, e);
+  const n = Math.max(0, marks.findIndex((c) => !c));
+  return `<div class="next-card"><img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/><div><span class="next-kicker">Up next</span><strong>${e.name}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div></div>`;
+}
+
+function restOverlay() {
+  const t = state.timer;
+  const finished = state.restFinished;
+  const remaining = finished ? 0 : timerSeconds(t);
+  const frac = finished || !t.duration ? 1 : 1 - Math.min(1, remaining / t.duration);
+  return `<div class="rest-overlay ${finished ? 'done' : ''}" role="${finished ? 'status' : 'timer'}" aria-label="${finished ? 'Rest complete' : 'Rest'}">
+    <div class="rest-inner">
+      <div class="rest-title">${finished ? 'Time to go' : t.paused ? 'Rest · paused' : 'Rest'}</div>
+      <div class="rest-ring">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88" class="ring-track"/><circle cx="100" cy="100" r="88" class="ring-fill" data-ring style="stroke-dasharray:${RING};stroke-dashoffset:${RING * frac}"/></svg>
+        <div class="rest-digits" ${finished ? '' : 'data-clock="active"'}>${finished ? 'Go' : formatClock(remaining)}</div>
+      </div>
+      ${finished ? '' : `<div class="rest-adjust"><button type="button" data-action="rest-adjust" data-delta="-15">−15 s</button><button type="button" data-action="${t.paused ? 'resume-timer' : 'pause-timer'}">${t.paused ? 'Resume' : 'Pause'}</button><button type="button" data-action="rest-adjust" data-delta="15">+15 s</button></div>`}
+      ${nextUp(finished ? state.exerciseIndex : t.nextIndex ?? state.exerciseIndex)}
+      <button type="button" class="primary-button full" data-action="${finished ? 'dismiss-rest' : 'skip-rest'}">${finished ? 'Start next set' : 'Skip rest'}</button>
+    </div>
+  </div>`;
+}
+
 function restPanel() {
+  if (state.restFinished || state.timer?.mode === 'rest') return restOverlay();
   if (state.restFinished) {
     return `<div class="timer-panel ready" role="status"><div class="timer-label">Rest complete</div><div class="timer-digits">Go</div><p class="timer-next">Start your next set when you're ready.</p><div class="timer-controls"><button type="button" data-action="dismiss-rest">Continue</button></div></div>`;
   }
@@ -668,7 +731,7 @@ function strengthSettings() {
   const toggle = (key, label) => `<label class="toggle"><span>${label}</span><input type="checkbox" data-setting="${key}" ${settings[key] ? 'checked' : ''}/><i aria-hidden="true"></i></label>`;
   return `<div class="settings">
         ${toggle('sound', 'Beeps at the end of rest and holds')}
-        ${toggle('vibrate', 'Vibrate (Android)')}
+        ${toggle('vibrate', 'Vibrate / haptics')}
         ${toggle('voice', 'Spoken cues')}
         <div class="reset-row">${state.confirmReset
     ? '<span>Erase all strength progress and history?</span><button class="danger-button" type="button" data-action="reset-confirm">Erase</button><button class="quiet-button" type="button" data-action="reset-cancel">Cancel</button>'
@@ -770,6 +833,7 @@ const actions = {
   'pause-timer': pauseTimer,
   'resume-timer': resumeTimer,
   'cancel-timer': () => { state.timer = null; state.restFinished = false; render(); },
+  'rest-adjust': (b) => { adjustRest(Number(b.dataset.delta)); render(); },
   'skip-rest': () => { state.timer = null; state.restFinished = false; render(); },
   'dismiss-rest': () => { state.restFinished = false; render(); },
   'toggle-motion': () => {
