@@ -31,6 +31,7 @@ export function createPlanner(ctx) {
     notice: null,         // { text, tone }
     conn: null,           // connection test result
     view: 'week',         // week | builder | suggest | availability | runs | intervals
+    selectedDate: todayInSydney(),
   };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
@@ -57,30 +58,49 @@ export function createPlanner(ctx) {
   </nav>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
+  const kmText = (km) => String(Math.round(km * 10) / 10);
+
   function runSummary(run) {
     const t = workoutTotals(run, easyPace());
-    return `${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${t.km} km`;
+    return `${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${kmText(t.km)} km`;
+  }
+
+  // Colour family for each kind of session (see .kind-* in styles.css).
+  const KIND_LABEL = { easy: 'Easy run', recovery: 'Recovery', long: 'Long run', intervals: 'Intervals', tempo: 'Tempo', strides: 'Strides', custom: 'Custom', strength: 'Strength' };
+  const kindOf = (s) => (s.type === 'strength' ? 'strength' : (KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'));
+
+  function cardMeta(s) {
+    const when = `${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}${s.time ? ` · ${s.time}` : ''}`;
+    if (s.type === 'run') {
+      const t = workoutTotals(s.run, easyPace());
+      return { when: `${when} · ${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)}`, what: `${KIND_LABEL[kindOf(s)]} · ~${kmText(t.km)} km` };
+    }
+    const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
+    return { when: `${when} · ${STRENGTH_MINUTES} min`, what: `Strength ${s.strength.session} · program week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}` };
   }
 
   function sessionCard(s) {
-    const isRun = s.type === 'run';
-    let meta;
-    if (isRun) meta = runSummary(s.run);
-    else {
-      const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
-      meta = `${STRENGTH_MINUTES} min · Week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}`;
-    }
-    const result = s.result && s.status === 'completed' && isRun && (s.result.minutes || s.result.km)
-      ? `<span class="card-result">Actual: ${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
-    return `<button type="button" class="plan-card ${s.type} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">
-      <span class="plan-card-icon" aria-hidden="true">${isRun ? '🏃' : '💪'}</span>
-      <span class="plan-card-body">
-        <span class="plan-card-title">${s.time ? `<span class="plan-time">${esc(s.time)}</span> ` : ''}${esc(sessionTitle(s))}${s.pinned ? ' <span class="pin" title="Pinned">📌</span>' : ''}</span>
-        <span class="plan-card-meta">${esc(meta)}</span>
+    const m = cardMeta(s);
+    const done = s.status === 'completed';
+    const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
+      ? `<span class="wc-result">Actual: ${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
+    const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
+    return `<article class="workout-card kind-${kindOf(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
+      <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
+        <span class="wc-title">${esc(sessionTitle(s))}</span>
+        <span class="wc-when">${esc(m.when)}</span>
+        <span class="wc-what">${esc(m.what)}</span>
         ${result}
-        <span class="plan-card-pills">${statusPill(s)}${syncPill(s)}</span>
-      </span>
-    </button>`;
+        ${pills.trim() ? `<span class="plan-card-pills">${pills}</span>` : ''}
+      </button>
+      <button type="button" class="wc-check ${done ? 'on' : ''}" data-action="pl-check" data-id="${s.id}" aria-pressed="${done}" aria-label="${done ? 'Completed' : 'Mark completed'}: ${esc(sessionTitle(s))}">${done ? '✓' : ''}</button>
+    </article>`;
+  }
+
+  // Small progress ring for the week header.
+  function ring(fraction) {
+    const r = 9; const c = 2 * Math.PI * r;
+    return `<svg class="week-ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="${r}" class="ring-track"/><circle cx="12" cy="12" r="${r}" class="ring-fill" stroke-dasharray="${(c * fraction).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 12 12)"/></svg>`;
   }
 
   // -------------------------------------------------------------------------
@@ -88,26 +108,43 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   function renderWeek() {
     const start = ui.weekStart;
-    const t = weekTotals(planner, start);
+    const dates = weekDates(start);
+    if (!dates.includes(ui.selectedDate)) ui.selectedDate = dates.includes(today()) ? today() : start;
+    const sel = ui.selectedDate;
     const isThisWeek = start === weekStartOf(today());
     const toSend = runsToSend(planner, start, today());
-    const days = weekDates(start).map((date) => {
-      const a = availabilityFor(planner, date);
+    const all = sessionsInWeek(planner, start);
+    const done = all.filter((s) => s.status === 'completed');
+    const counted = all.filter((s) => s.status !== 'skipped');
+    const t = weekTotals(planner, start);
+    const kmDone = Math.round(done.filter((s) => s.type === 'run').reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
+
+    const strip = dates.map((date) => {
       const list = sessionsOn(planner, date);
-      const used = list.filter((s) => s.status !== 'skipped').reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
-      const over = a.available && used > a.minutes;
-      const chip = a.available ? `${minutesText(a.minutes)}${a.override ? ' · this week' : ''}` : `Rest day${a.override ? ' · this week' : ''}`;
-      const isToday = date === today();
-      return `<section class="day-card ${isToday ? 'today' : ''} ${a.available ? '' : 'unavailable'} ${date < today() ? 'past' : ''}" data-drop-date="${date}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}">
-        <header class="day-head">
-          <div><span class="day-name">${DAY_SHORT[dayIndex(date)]}</span> <span class="day-date">${formatDay(date, { day: 'numeric', month: 'short' })}</span>${isToday ? ' <span class="today-tag">Today</span>' : ''}</div>
-          <button type="button" class="avail-chip ${a.override ? 'override' : ''}" data-action="pl-day-avail" data-date="${date}">${esc(chip)}</button>
-        </header>
-        ${list.length ? `<div class="day-sessions">${list.map(sessionCard).join('')}</div>` : ''}
-        ${over ? `<p class="day-warn">Planned ${minutesText(used)}, but only ${minutesText(a.minutes)} available.</p>` : ''}
-        ${!a.available && list.some((s) => s.status === 'planned') ? '<p class="day-warn">This is marked as a rest day.</p>' : ''}
-        <button type="button" class="add-button" data-action="pl-add" data-date="${date}">+ Add session</button>
-      </section>`;
+      const missed = date < today() && list.some((s) => s.status === 'planned');
+      const dots = list.slice(0, 4).map((s) => `<i class="dot kind-${kindOf(s)} ${s.status}"></i>`).join('');
+      return `<button type="button" class="strip-day ${date === sel ? 'selected' : ''} ${date === today() ? 'today' : ''} ${missed ? 'missed' : ''}" data-action="pl-select-day" data-date="${date}" data-drop-date="${date}" aria-pressed="${date === sel}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${list.length} session${list.length === 1 ? '' : 's'}">
+        <span class="strip-name">${DAY_SHORT[dayIndex(date)].toUpperCase()}</span>
+        <span class="strip-num">${Number(date.slice(8))}</span>
+        <span class="strip-dots">${dots}</span>
+      </button>`;
+    }).join('');
+
+    const a = availabilityFor(planner, sel);
+    const dayList = sessionsOn(planner, sel);
+    const used = dayList.filter((s) => s.status !== 'skipped').reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
+    const chip = a.available ? `${minutesText(a.minutes)}${a.override ? ' · this week' : ''}` : `Rest day${a.override ? ' · this week' : ''}`;
+    const heading = sel === today() ? "Today's workouts" : `${DAY_NAMES[dayIndex(sel)]}'s workouts`;
+
+    const segments = Array.from({ length: Math.max(1, counted.length) }, (_, i) => `<i class="${i < done.length ? 'on' : ''}"></i>`).join('');
+
+    const glance = dates.map((date) => {
+      const list = sessionsOn(planner, date);
+      const av = availabilityFor(planner, date);
+      return `<li class="${date === sel ? 'selected' : ''}" data-drop-date="${date}">
+        <button type="button" class="glance-day" data-action="pl-select-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
+        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip kind-${kindOf(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+      </li>`;
     }).join('');
 
     const pending = planner.pendingDeletes.length
@@ -116,34 +153,51 @@ export function createPlanner(ctx) {
     return `<div class="app-shell planner">
       ${topbarHome()}
       ${tabs('week')}
-      <section class="page">
+      <section class="week-head">
         <div class="week-nav">
           <button class="week-step" type="button" data-action="pl-week" data-delta="-7" aria-label="Previous week">‹</button>
-          <div class="week-nav-label"><strong>${isThisWeek ? 'This week' : 'Week of'}</strong><span>${formatWeekRange(start)}</span>
-            ${isThisWeek ? '' : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</div>
+          <div class="week-nav-label">${ring(counted.length ? done.length / counted.length : 0)}<span><strong>${isThisWeek ? 'This week' : formatWeekRange(start)}</strong>${isThisWeek ? `<small>${formatWeekRange(start)}</small>` : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</span></div>
           <button class="week-step" type="button" data-action="pl-week" data-delta="7" aria-label="Next week">›</button>
         </div>
+        <div class="strip">${strip}</div>
+      </section>
+      <section class="page week-page">
         ${noticeHtml()}
-        <div class="totals">
-          <div class="total-box"><span class="total-label">Running</span>
-            <span class="total-main">${t.run.planned.count} planned · ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)} · ~${t.run.planned.km} km</span>
-            <span class="total-sub">Completed: ${t.run.completed.count} · ${minutesText(t.run.completed.minutes)}${t.run.completed.km ? ` · ${t.run.completed.km} km` : ''}${t.run.skipped ? ` · ${t.run.skipped} skipped` : ''}</span></div>
-          <div class="total-box"><span class="total-label">Strength</span>
-            <span class="total-main">${t.strength.planned.count} planned · ${minutesText(t.strength.planned.minutes)}</span>
-            <span class="total-sub">Completed: ${t.strength.completed.count}${t.strength.skipped ? ` · ${t.strength.skipped} skipped` : ''}</span></div>
+        <div class="day-heading">
+          <h2>${heading}</h2>
+          <button type="button" class="avail-chip ${a.override ? 'override' : ''} ${a.available ? '' : 'rest'}" data-action="pl-day-avail" data-date="${sel}">${esc(chip)}</button>
         </div>
+        <div class="workout-list" data-drop-date="${sel}">
+          ${dayList.length ? dayList.map(sessionCard).join('') : `<p class="empty-day">${a.available ? `Nothing planned. You have ${minutesText(a.minutes)} available.` : 'Rest day. Nothing planned.'}</p>`}
+        </div>
+        ${a.available && used > a.minutes ? `<p class="day-warn">Planned ${minutesText(used)}, but only ${minutesText(a.minutes)} available.</p>` : ''}
+        ${!a.available && dayList.some((s) => s.status === 'planned') ? '<p class="day-warn">This is marked as a rest day.</p>' : ''}
+        <button type="button" class="add-button" data-action="pl-add" data-date="${sel}">+ Add session</button>
+
+        <div class="overview">
+          <div class="overview-head"><h3>Week overview</h3><span>${formatWeekRange(start)}</span></div>
+          <div class="segments" aria-hidden="true">${segments}</div>
+          <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
+          <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>
+        </div>
+
         <div class="week-actions">
           <button type="button" class="quiet-button" data-action="pl-suggest-open">Suggest this week</button>
           <button type="button" class="quiet-button" data-action="pl-availability">Availability</button>
-          <button type="button" class="primary-button" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
+          <button type="button" class="primary-button dark" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
         </div>
         ${pending}
-        <div class="days">${days}</div>
+
+        <h3 class="section-title">Week at a glance</h3>
+        <ul class="glance">${glance}</ul>
         <p class="footer-note">Dates follow Sydney time. “Sent to Intervals” means Intervals.icu has the workout; Garmin Connect then delivers it to your watch, so check the watch before you head out.</p>
       </section>
       ${renderSheet()}
     </div>`;
   }
+
+  // Coloured workout tiles for choosing a run type.
+  const tiles = (action, extra) => `<div class="tiles">${TEMPLATE_IDS.map((k) => `<button type="button" class="tile kind-${k}" data-action="${action}" data-kind="${k}" ${extra}><span>${esc(TEMPLATE_NAMES[k])}</span><small>${esc(runSummary(makeTemplate(k, planner.paces)))}</small></button>`).join('')}</div>`;
 
   const topbarHome = () => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div></header>`;
 
@@ -223,7 +277,7 @@ export function createPlanner(ctx) {
     return sheetWrap(`Add to ${formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' })}`, `
       <p class="sheet-note">${a.available ? `${minutesText(free)} free of ${minutesText(a.minutes)}.` : 'Marked as a rest day. You can still add a session.'}</p>
       <h3 class="sheet-sub">Run</h3>
-      <div class="choice-list">${TEMPLATE_IDS.map((k) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-kind="${k}">${esc(TEMPLATE_NAMES[k])}</button>`).join('')}</div>
+      ${tiles('pl-new-run', `data-date="${date}"`)}
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
       <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
       <div class="choice-list">${['A', 'B'].map((l) => `<button type="button" class="choice" data-action="pl-new-strength" data-date="${date}" data-letter="${l}">Strength ${l}: ${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' <small>already planned this week</small>' : ''}</button>`).join('')}</div>`);
@@ -533,8 +587,8 @@ export function createPlanner(ctx) {
       <section class="page">
         ${noticeHtml()}
         <h2 class="section-title">Run templates</h2>
-        <div class="choice-list">${TEMPLATE_IDS.map((k) => `<button type="button" class="choice" data-action="pl-new-run" data-kind="${k}" data-date="${today()}">${esc(TEMPLATE_NAMES[k])} <small>${esc(runSummary(makeTemplate(k, planner.paces)))}</small></button>`).join('')}
-          <button type="button" class="choice" data-action="pl-new-run" data-kind="garmin-test" data-date="${today()}">Garmin integration test <small>10 min · checks pace and rest steps on the watch</small></button></div>
+        ${tiles('pl-new-run', `data-date="${today()}"`)}
+        <div class="choice-list"><button type="button" class="choice" data-action="pl-new-run" data-kind="garmin-test" data-date="${today()}">Garmin integration test <small>10 min · checks pace and rest steps on the watch</small></button></div>
         <h2 class="section-title">Favourites</h2>
         ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
           <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}
@@ -669,6 +723,14 @@ export function createPlanner(ctx) {
       ui.weekStart = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
       ui.notice = null; ctx.render();
     },
+    'pl-select-day': (b) => { ui.selectedDate = b.dataset.date; ui.notice = null; ctx.render(); },
+    'pl-check': (b) => {
+      const s = planner.sessions[b.dataset.id];
+      if (!s) return;
+      if (s.status === 'completed') { ui.confirmRemove = null; ui.sheet = { kind: 'session', id: s.id }; ctx.render(); return; }
+      if (s.type === 'run') { ui.sheet = { kind: 'feedback', id: s.id }; ctx.render(); return; }
+      setStatus(planner, s.id, 'completed'); commit();
+    },
     'pl-add': (b) => { ui.sheet = { kind: 'add', date: b.dataset.date }; ctx.render(); },
     'pl-open': (b) => { ui.confirmRemove = null; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
     'pl-sheet': (b) => { ui.sheet = { kind: b.dataset.kind, id: b.dataset.id }; ctx.render(); },
@@ -691,6 +753,7 @@ export function createPlanner(ctx) {
     'pl-edit-run': (b) => { const s = planner.sessions[b.dataset.id]; openBuilder({ workout: s.run, date: s.date, time: s.time, sessionId: s.id }); },
     'pl-move-to': (b) => {
       const s = moveSession(planner, b.dataset.id, b.dataset.date);
+      ui.selectedDate = s.date; if (!weekDates(ui.weekStart).includes(s.date)) ui.weekStart = weekStartOf(s.date);
       ui.sheet = null; notify(`Moved to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Send again to update Intervals.' : ''}`);
       commit();
     },
@@ -849,7 +912,7 @@ export function createPlanner(ctx) {
         addSession(planner, { date: b.date, time: b.time, type: 'run', run: b.workout });
         notify(`${b.workout.name} added to ${formatDay(b.date, { weekday: 'long', day: 'numeric', month: 'short' })}.`);
       }
-      ui.weekStart = weekStartOf(b.date);
+      ui.weekStart = weekStartOf(b.date); ui.selectedDate = b.date;
       ui.view = 'week'; ui.builder = null; commit();
     },
     'pl-builder-fav': () => {

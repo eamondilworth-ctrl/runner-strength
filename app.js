@@ -626,6 +626,7 @@ function render() {
   const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
   app.innerHTML = html;
   document.title = state.view === 'home' ? 'Strength · Runner Strength' : state.view === 'planner' ? `${planner.title()} · Runner Strength` : `Session ${state.activeSession} · Runner Strength`;
+  document.body.classList.toggle('planner-bg', state.view === 'planner');
   if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());
 }

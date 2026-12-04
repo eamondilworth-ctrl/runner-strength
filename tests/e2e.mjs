@@ -42,20 +42,23 @@ const sheet = (sel) => page.locator(`.sheet ${sel}`);
 await page.goto(BASE);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
-await page.waitForSelector('.day-card');
+await page.waitForSelector('.strip-day');
 
 // 1. Single-date availability override
 const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date()));
-const day = page.locator(`.day-card[data-drop-date="${today}"]`);
+const day = page.locator('.week-page');
+const pick = async (d) => { if (!(await page.locator(`.strip-day[data-date="${d}"]`).count())) await page.click('[data-action="pl-week"][data-delta="7"]'); await page.click(`.strip-day[data-date="${d}"]`); };
+await pick(today);
 await day.locator('.avail-chip').click();
 await sheet('[data-avail-available]').setChecked(true, { force: true });
 await sheet('[data-avail-minutes]').fill('20');
 await sheet('[data-action="pl-avail-save"]').click();
 assert.match(await day.locator('.avail-chip').innerText(), /20 min · this week/);
 await page.click('[data-action="pl-week"][data-delta="7"]');
-const nextWeekSame = page.locator('.day-card').nth((await page.evaluate((d) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7, today)));
-assert.doesNotMatch(await nextWeekSame.locator('.avail-chip').innerText(), /this week/);
+await page.locator('.strip-day').nth((await page.evaluate((d) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7, today))).click();
+assert.doesNotMatch(await day.locator('.avail-chip').innerText(), /this week/);
 await page.click('[data-action="pl-week"][data-delta="0"]');
+await pick(today);
 
 // 2. Add the Garmin test run and a strength session; refresh persists both
 await day.locator('.add-button').click();
@@ -65,8 +68,9 @@ assert.match(await page.locator('.preview-totals').innerText(), /10 min/);
 await page.click('[data-action="pl-builder-save"]');
 await day.locator('.add-button').click();
 await sheet('[data-letter="A"]').click();
-await page.reload(); await page.waitForSelector('.plan-card');
-assert.equal(await day.locator('.plan-card').count(), 2);
+await page.reload(); await page.waitForSelector('.strip-day');
+await pick(today);
+assert.equal(await day.locator('.workout-card').count(), 2);
 
 // 3. Connect the proxy and send one workout
 await page.click('[data-view="intervals"]');
@@ -77,9 +81,10 @@ await page.waitForSelector('.conn.ok >> text=Connected');
 const stored = await page.evaluate(() => JSON.stringify(localStorage));
 assert.ok(!stored.includes(env.INTERVALS_API_KEY), 'API key is never in browser storage');
 await page.click('[data-view="week"]');
-await day.locator('.plan-card.run').click();
+await pick(today);
+await day.locator('.workout-card.kind-custom .wc-main').click();
 await sheet('[data-action="pl-send-one"]').click();
-await page.waitForSelector('.plan-card.run .sync-sent');
+await page.waitForSelector('.workout-card.kind-custom .sync-sent');
 assert.match(await page.locator('.sheet').innerText(), /Sent to Intervals[\s\S]*confirm before the run/);
 await sheet('.sheet-close').click();
 assert.equal(events.size, 1);
@@ -88,22 +93,20 @@ assert.equal(ev.target, 'PACE'); assert.match(ev.description, /- Rest 1m intensi
 assert.equal(ev.start_date_local, `${today}T00:00:00`);
 
 // 4. Move to tomorrow → "Update needed" → send week → still one event, new date
-await day.locator('.plan-card.run').click();
+await day.locator('.workout-card.kind-custom .wc-main').click();
 await sheet('[data-kind="move"]').click();
 const tomorrow = await page.evaluate((d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }, today);
 await page.locator(`.sheet [data-action="pl-move-to"][data-date="${tomorrow}"]`).first().click();
-await page.goto(BASE); await page.waitForSelector('.plan-card');
-const weekStartNow = await page.evaluate(() => 0);
-void weekStartNow;
-if (!(await page.locator(`.day-card[data-drop-date="${tomorrow}"]`).count())) await page.click('[data-action="pl-week"][data-delta="7"]');
-const tmr = page.locator(`.day-card[data-drop-date="${tomorrow}"]`);
+await page.goto(BASE); await page.waitForSelector('.strip-day');
+await pick(tomorrow);
+const tmr = day;
 await tmr.locator('.sync-update').waitFor();
 // failed upload keeps the plan
 failNext = true;
 await page.click('[data-action="pl-send-week"]');
 await sheet('[data-action="pl-send-week-confirm"]').click();
 await tmr.locator('.sync-failed').waitFor();
-assert.equal(await tmr.locator('.plan-card.run').count(), 1);
+assert.equal(await tmr.locator('.workout-card.kind-custom').count(), 1);
 await page.click('[data-action="pl-send-week"]');
 await sheet('[data-action="pl-send-week-confirm"]').click();
 await tmr.locator('.sync-sent').waitFor();
@@ -112,15 +115,15 @@ assert.equal(events.size, 1);
 assert.equal([...events.values()][0].start_date_local, `${tomorrow}T00:00:00`);
 
 // 5. Duplicate → separate event; remove → only that one deleted
-await tmr.locator('.plan-card.run').click();
+await tmr.locator('.workout-card.kind-custom .wc-main').click();
 await sheet('[data-kind="duplicate"]').click();
 await page.locator(`.sheet [data-action="pl-duplicate-to"][data-date="${tomorrow}"]`).first().click();
-const copy = tmr.locator('.plan-card.run').nth(1);
-await copy.click(); await sheet('[data-action="pl-send-one"]').click();
-await tmr.locator('.plan-card.run .sync-sent').nth(1).waitFor();
+const copy = tmr.locator('.workout-card.kind-custom').nth(1);
+await copy.locator('.wc-main').click(); await sheet('[data-action="pl-send-one"]').click();
+await tmr.locator('.workout-card.kind-custom .sync-sent').nth(1).waitFor();
 await sheet('.sheet-close').click();
 assert.equal(events.size, 2);
-await tmr.locator('.plan-card.run').nth(1).click();
+await tmr.locator('.workout-card.kind-custom .wc-main').nth(1).click();
 await sheet('[data-action="pl-remove"]').click();
 await sheet('[data-action="pl-remove"]').click();
 await page.waitForSelector('.notice >> text=Removed from your plan and from Intervals');
@@ -135,14 +138,16 @@ await page.evaluate(() => {
   s.week = 1; s.completed = Object.fromEntries(ids.map((id) => [`1-A-${id}`, id === 'front-plank' ? [true, false] : [true, true]]));
   localStorage.setItem(key, JSON.stringify(s));
 });
-await page.reload(); await page.waitForSelector('.plan-card');
-await day.locator('.plan-card.strength').click();
+await page.reload(); await page.waitForSelector('.strip-day');
+await pick(today);
+await day.locator('.workout-card.kind-strength .wc-main').click();
 await sheet('[data-action="pl-start-strength"]').click();
 await page.waitForSelector('.exercise-title >> text=Front plank');
 await page.click('[data-action="toggle-set"][data-set="1"]');
 await page.waitForSelector('.completion-panel');
 await page.click('.completion-panel [data-action="exit-session"]');
-await day.locator('.plan-card.strength.completed').waitFor();
+await pick(today);
+await day.locator('.workout-card.kind-strength.completed').waitFor();
 const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
 assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
 // Strength tab still works
