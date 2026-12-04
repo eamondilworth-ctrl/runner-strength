@@ -17,7 +17,8 @@ import {
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
 import { traceHtml, pointAt, readout } from './trace.js';
-import { matchActivities, slimLaps, LOOKBACK_DAYS } from './activities.js';
+import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
+import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -579,8 +580,13 @@ export function createPlanner(ctx) {
     ui.pulling = true;
     let changed = force;
     try {
-      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -LOOKBACK_DAYS), today());
-      const r = matchActivities(planner, res?.activities || [], { today: today() });
+      // Four weeks for the load numbers; only the last two weeks tick off the plan.
+      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -LOAD_DAYS), today());
+      const all = res?.activities || [];
+      const recentFrom = addDays(today(), -LOOKBACK_DAYS);
+      const r = matchActivities(planner, all.filter((a) => String(a.start_date_local || '').slice(0, 10) >= recentFrom), { today: today() });
+      const load = loadSummary(all.map(slimActivity), today());
+      if (JSON.stringify(load) !== JSON.stringify(planner.load)) { planner.load = load; changed = true; }
       ui.lastPull = Date.now();
       planner.intervals.lastPull = new Date().toISOString();
       save();
@@ -934,6 +940,27 @@ export function createPlanner(ctx) {
     </section>`;
   }
 
+  // Training load card on Overview: last 7 days against the 4-week average, plus Intervals' fitness numbers.
+  function loadCard() {
+    const l = planner.load;
+    if (!l) return '';
+    const max = Math.max(l.week, l.avg, 1) * 1.15;
+    const note = loadNote(l);
+    const bar = (label, v, cls) => `<div class="load-row"><span>${label}</span><div class="load-bar"><i class="${cls}" style="width:${Math.round((v / max) * 100)}%"></i></div><strong>${v}</strong></div>`;
+    const fresh = l.form == null ? '' : l.form > 5 ? 'Fresh' : l.form >= -10 ? 'Neutral' : l.form >= -30 ? 'Building fitness' : 'Very tired';
+    return `<section class="load-card">
+      <div class="load-head"><h2>Running load</h2><span>Intervals.icu training load</span></div>
+      ${bar('Last 7 days', l.week, 'week')}
+      ${bar('4-week avg', l.avg, 'avg')}
+      ${note ? `<p class="load-note ${l.ratio >= 1.3 ? 'warn' : ''}">${l.ratio >= 1.3 ? '⚠️ ' : ''}${esc(note)}</p>` : ''}
+      ${l.fitness != null ? `<div class="load-fit">
+        <div><span>Fitness</span><strong>${l.fitness}</strong></div>
+        <div><span>Fatigue</span><strong>${l.fatigue}</strong></div>
+        <div><span>Form</span><strong>${l.form > 0 ? '+' : l.form < 0 ? '−' : ''}${Math.abs(l.form)}</strong><small>${fresh}</small></div>
+      </div><p class="hint">As of your run on ${esc(formatDay(l.asOf, { weekday: 'short', day: 'numeric', month: 'short' }))}.</p>` : ''}
+    </section>`;
+  }
+
   function renderOverview() {
     const mode = ui.ovMode || 'weeks';
     const toggle = `<div class="segmented ov-mode" role="tablist"><button type="button" class="${mode === 'weeks' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="weeks" aria-selected="${mode === 'weeks'}">Weeks</button><button type="button" class="${mode === 'month' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="month" aria-selected="${mode === 'month'}">Month</button></div>`;
@@ -953,6 +980,7 @@ export function createPlanner(ctx) {
       <section class="page overview-page">
         ${noticeHtml()}
         <h1 class="small-h1">Overview</h1>
+        ${loadCard()}
         ${toggle}
         ${mode === 'month' ? `${monthCalendar()}<p class="hint cal-hint">Tap a day to open it.</p>` : `<p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
         ${weeks}

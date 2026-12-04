@@ -431,7 +431,9 @@ assert.match(await page.locator('.ov-col').nth(1).innerText(), /(January|Februar
 
 // 16. Completed runs come in from Intervals, tick off the plan and show the watch numbers
 const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }));
-activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84, device_name: 'Garmin Forerunner 265' });
+activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84, device_name: 'Garmin Forerunner 265', icu_training_load: 52, icu_ctl: 38.2, icu_atl: 47.9 });
+const oldDay = new Date(Date.parse(`${todayStr}T00:00:00Z`) - 20 * 86400000).toISOString().slice(0, 10);
+activities.push({ id: 'i700', type: 'Run', name: 'Older Run', start_date_local: `${oldDay}T06:00:00`, distance: 8000, moving_time: 2600, icu_training_load: 60 });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
 await page.click('.cog-button[data-view="intervals"]');
 await page.click('[data-action="pl-pull-runs"]');
@@ -508,6 +510,9 @@ await page.click('[data-action="exit-session"]');
 
 // 19. Overview month calendar: dots per session, month arrows, tap a day opens it
 await page.click('nav.tabs [data-view="overview"]');
+// 20. Running load card: 7 days vs 4-week average, fitness / fatigue / form
+assert.match(await page.locator('.load-card').innerText(), /Last 7 days\s+52[\s\S]*4-week avg\s+28[\s\S]*Fitness\s+38[\s\S]*Fatigue\s+48[\s\S]*Form\s+−10/);
+assert.equal(await page.locator(`.glance-chip:has-text("Older Run")`).count(), 0, 'runs older than two weeks only count for load');
 await page.click('[data-action="pl-ov-mode"][data-mode="month"]');
 await page.waitForSelector('.month-cal');
 assert.ok(await page.locator('.cal-day .dot').count() > 0, 'calendar shows session dots');

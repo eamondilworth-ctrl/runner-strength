@@ -59,6 +59,7 @@ export function loadPlanner(raw) {
   if (!Array.isArray(p.favourites)) p.favourites = [];
   if (!Array.isArray(p.pendingDeletes)) p.pendingDeletes = [];
   if (!Array.isArray(p.ignoredActivities)) p.ignoredActivities = [];
+  if (!p.load || typeof p.load !== 'object') p.load = null; // running load summary from the last pull
   return p;
 }
 
