@@ -14,6 +14,7 @@ import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
+import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode } from './intervals.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -210,6 +211,7 @@ export function createPlanner(ctx) {
           <div class="overview-head"><h3>Week overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
           ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
             <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
             <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
           </div>` : ''}
           <div class="segments" aria-hidden="true">${segments}</div>
@@ -266,6 +268,7 @@ export function createPlanner(ctx) {
     switch (sh.kind) {
       case 'add': return sheetAdd(sh.date);
       case 'quick': return sheetQuick();
+      case 'import': return ui.imp ? sheetImport() : '';
       case 'session': return sheetSession(s);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
       case 'duplicate': return sheetWrap(`Duplicate ${sessionTitle(s)}`, `<p class="sheet-note">Pick the day for the copy. The copy is a new workout on Intervals.</p>${dayPicker('pl-duplicate-to', s.id, null)}`);
@@ -319,7 +322,58 @@ export function createPlanner(ctx) {
       ${tiles('pl-new-run', `data-date="${date}"`)}
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
       <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
-      <div class="tiles">${['A', 'B'].map((l) => `<button type="button" class="tile stile-${l}" data-action="pl-new-strength" data-date="${date}" data-letter="${l}"><span>Strength ${l}</span><small>${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' · planned' : ''}</small></button>`).join('')}</div>`);
+      <div class="tiles">${['A', 'B'].map((l) => `<button type="button" class="tile stile-${l}" data-action="pl-new-strength" data-date="${date}" data-letter="${l}"><span>Strength ${l}</span><small>${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' · planned' : ''}</small></button>`).join('')}</div>
+      <h3 class="sheet-sub">Plan a whole week</h3>
+      <button type="button" class="import-entry" data-action="pl-import-open"><strong>Paste a plan from ChatGPT</strong><small>Copy a prompt, paste the reply, and add the week in one go</small></button>`);
+  }
+
+  // Batch import: copy a prompt for ChatGPT, paste its reply, check, add.
+  const importWeeks = () => { const base = weekStartOf(today()); return [base, addDays(base, 7)]; };
+  function importPrompt() {
+    const ws = ui.imp.weekStart;
+    const planned = sessionsInWeek(planner, ws).filter((x) => x.status !== 'skipped').map((x) => ({ date: x.date, label: x.type === 'run' ? `${x.run.name} (${runSummary(x.run)})` : `Strength ${x.strength.session}` }));
+    return buildPrompt({ weekStart: ws, today: today(), availability: (d) => availabilityFor(planner, d), paces: planner.paces, focus: planner.prefs.focus && planner.prefs.focus !== 'general' ? `${FOCUS_NAMES[planner.prefs.focus]} training` : '', planned });
+  }
+  function importCheck() {
+    const im = ui.imp;
+    im.error = null; im.result = null; im.skip = [];
+    if (!im.text.trim()) { im.error = 'Paste ChatGPT\'s reply first.'; return; }
+    try { im.result = parsePlan(im.text, { weekStart: im.weekStart, today: today() }); } catch (err) { im.error = err.message; }
+  }
+  const importReady = () => (ui.imp.result?.items || []).filter((i) => !i.problems.length && !ui.imp.skip.includes(i.key));
+  function sheetImport() {
+    const im = ui.imp;
+    const rows = (im.result?.items || []).map((i) => {
+      const bad = i.problems.length > 0; const on = !bad && !im.skip.includes(i.key);
+      const cls = i.type === 'run' ? `kind-${KIND_LABEL[i.run.kind] ? i.run.kind : 'custom'}` : `kind-strength stile-${i.letter}`;
+      const title = i.type === 'run' ? i.run.name : `Strength ${i.letter}`;
+      const sub = i.type === 'run' ? (i.run.steps.length ? runSummary(i.run) : '') : ctx.sessionName(i.letter);
+      const already = i.date ? sessionsOn(planner, i.date).filter((x) => x.status !== 'skipped') : [];
+      return `<li class="imp-row ${bad ? 'bad' : ''} ${on ? '' : 'off'}">
+        <button type="button" class="imp-check" data-action="pl-import-toggle" data-key="${i.key}" role="checkbox" aria-checked="${on}" ${bad ? 'disabled' : ''} aria-label="Include ${esc(title)}">${on ? '✓' : ''}</button>
+        <span class="imp-day">${i.date ? `<small>${DAY_SHORT[dayIndex(i.date)]}</small><strong>${Number(i.date.slice(8))}</strong>` : '<strong>?</strong>'}</span>
+        <span class="imp-main"><span class="imp-title"><i class="dot ${cls}"></i>${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
+          ${bad ? `<span class="imp-problem">${esc(i.problems.join(' '))}</span>` : ''}
+          ${!bad && already.length ? `<span class="imp-note">Also that day: ${esc(already.map(sessionTitle).join(', '))}</span>` : ''}</span>
+      </li>`;
+    }).join('');
+    const ready = importReady();
+    const runs = ready.filter((i) => i.type === 'run').length;
+    return sheetWrap('Paste a plan', `
+      <div class="segmented" role="group" aria-label="Week">${importWeeks().map((w, n) => `<button type="button" class="${w === im.weekStart ? 'on' : ''}" data-action="pl-import-week" data-week="${w}">${n === 0 ? 'This week' : 'Next week'}</button>`).join('')}</div>
+      <p class="sheet-note">${esc(formatWeekRange(im.weekStart))}</p>
+      <h3 class="sheet-sub">1. Copy the prompt into ChatGPT</h3>
+      <p class="sheet-note">It includes your free time each day, what's already planned and your training paces. Add anything else you want, like "build towards a half marathon".</p>
+      <button type="button" class="primary-button full" data-action="pl-import-copy">${im.copied ? 'Copied ✓ Now paste it into ChatGPT' : 'Copy prompt for ChatGPT'}</button>
+      <details class="imp-prompt"><summary>Show the prompt</summary><pre class="workout-text">${esc(importPrompt())}</pre></details>
+      <h3 class="sheet-sub">2. Paste ChatGPT's reply</h3>
+      <textarea class="imp-text" data-import-text rows="6" placeholder="Paste the whole reply here" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">${esc(im.text)}</textarea>
+      <button type="button" class="quiet-button full" data-action="pl-import-check">Check plan</button>
+      ${im.error ? `<p class="imp-error" role="alert">${esc(im.error)}</p>` : ''}
+      ${im.result ? `<h3 class="sheet-sub">3. Check and add</h3><ul class="imp-list">${rows}</ul>
+        ${im.result.items.some((i) => i.problems.length) ? '<p class="sheet-note">Rows in red can\'t be added. Ask ChatGPT to fix them and paste again, or add the rest now.</p>' : ''}
+        <button type="button" class="primary-button full" data-action="pl-import-add" ${ready.length ? '' : 'disabled'}>Add ${ready.length} to calendar</button>
+        <p class="sheet-note">${runs ? (configured() ? `The ${runs === 1 ? 'run goes' : `${runs} runs go`} to Intervals straight away.` : 'Sign in on Settings to send runs to Intervals.') : ''}</p>` : ''}`, true, '', 'import-sheet');
   }
 
   // Quick create: pick a time or distance, see the suggested workout, add it.
@@ -907,6 +961,40 @@ export function createPlanner(ctx) {
       const r = await sendSessions([planner.sessions[s.id]]);
       notify(sendMessage(r, w.name), r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
     },
+    'pl-import-open': () => {
+      ui.weekMenu = false;
+      const weeks = importWeeks();
+      ui.imp = ui.imp || { text: '', result: null, error: null, skip: [] };
+      // Late in the week, planning next week is the likely ask.
+      ui.imp.weekStart = ui.weekStart === weeks[1] || (ui.weekStart === weeks[0] && dayIndex(today()) >= 4) ? weeks[1] : weeks[0];
+      ui.sheet = { kind: 'import' }; ctx.render();
+    },
+    'pl-import-week': (b) => { ui.imp.weekStart = b.dataset.week; ui.imp.copied = false; if (ui.imp.result) importCheck(); ctx.render(); },
+    'pl-import-copy': async () => {
+      try { await navigator.clipboard.writeText(importPrompt()); ui.imp.copied = true; } catch { notify('Copy failed. Open "Show the prompt" and copy it by hand.', 'warn'); }
+      ctx.render();
+    },
+    'pl-import-check': () => { importCheck(); ctx.render(); },
+    'pl-import-toggle': (b) => {
+      const k = Number(b.dataset.key); const sk = ui.imp.skip;
+      ui.imp.skip = sk.includes(k) ? sk.filter((x) => x !== k) : [...sk, k]; ctx.render();
+    },
+    'pl-import-add': async () => {
+      const ready = importReady();
+      if (!ready.length) return;
+      const added = ready.map((i) => (i.type === 'run'
+        ? addSession(planner, { date: i.date, type: 'run', run: i.run })
+        : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek() } })));
+      const runs = added.filter((x) => x.type === 'run' && x.date >= today());
+      ui.selectedDate = ready.map((i) => i.date).sort()[0]; ui.weekStart = weekStartOf(ui.selectedDate);
+      ui.imp = null; ui.sheet = null; ui.view = 'week'; ctx.setView('planner');
+      const what = `${added.length} session${added.length === 1 ? '' : 's'} added`;
+      if (!runs.length) { notify(`${what}.`); commit(); return; }
+      if (!configured()) { notify(`${what}. Sign in on Settings to send the runs to Intervals.`, 'warn'); commit(); return; }
+      save(); notify(`${what}. Sending to Intervals…`); ctx.render();
+      const r = await sendSessions(runs.map((x) => planner.sessions[x.id]));
+      notify(`${what}. ${sendMessage(r)}`, r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
+    },
     'pl-new-strength': (b) => {
       const s = addSession(planner, { date: b.dataset.date, type: 'strength', strength: { session: b.dataset.letter, programWeek: ctx.strengthWeek() } });
       ui.sheet = null; notify(`Strength ${s.strength.session} added to ${formatDay(s.date)}.`); commit();
@@ -1135,6 +1223,7 @@ export function createPlanner(ctx) {
   // Inputs that should not re-render on every keystroke.
   function onInput(e) {
     const t = e.target;
+    if (t.dataset.importText !== undefined && ui.imp) { ui.imp.text = t.value; return true; }
     if (ui.view === 'builder' && ui.builder) {
       if (t.dataset.builder === 'name') { ui.builder.workout.name = t.value; refreshPreview(); return true; }
       if (t.dataset.builder === 'notes') { ui.builder.workout.notes = t.value; refreshPreview(); return true; }

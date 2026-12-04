@@ -188,6 +188,39 @@ const longEvent = [...events.values()].at(-1);
 assert.doesNotMatch(longEvent.description, /Pace/);
 assert.notEqual(longEvent.target, 'PACE');
 
+// 9. Paste a plan from ChatGPT: check, preview with a flagged row, add and send
+await page.click('[data-view="week"]');
+await page.click('[data-action="pl-week-menu"]');
+await page.click('[data-action="pl-import-open"]');
+await sheet('[data-action="pl-import-week"]').nth(1).click();
+assert.match(await sheet('.imp-prompt pre').textContent(), /Reply with ONLY a JSON code block/);
+await sheet('[data-import-text]').fill(`Sure, here's your week:
+\`\`\`json
+{ "runs": [
+  { "day": "Tue", "name": "Easy run", "kind": "easy", "steps": [{ "type": "run", "duration": "40m" }] },
+  { "day": "Thu", "name": "Intervals 5 x 3 min", "kind": "intervals", "steps": [
+    { "type": "warmup", "duration": "12m" },
+    { "type": "repeat", "reps": 5, "steps": [{ "type": "run", "duration": "3m", "pace": "5:15-5:00" }, { "type": "rest", "duration": "2m" }] },
+    { "type": "cooldown", "duration": "10m" } ] },
+  { "day": "Sat", "strength": "B" },
+  { "day": "Sun", "name": "Broken", "steps": [{ "type": "sprint" }] },
+] }
+\`\`\`
+Good luck!`);
+await sheet('[data-action="pl-import-check"]').click();
+assert.equal(await sheet('.imp-row').count(), 4);
+assert.equal(await sheet('.imp-row.bad').count(), 1);
+assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Add 3 to calendar');
+await sheet('[data-action="pl-import-toggle"]').first().click();
+assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Add 2 to calendar');
+await sheet('[data-action="pl-import-toggle"]').first().click();
+const before3 = events.size;
+await sheet('[data-action="pl-import-add"]').click();
+await page.waitForFunction((n) => document.querySelectorAll('.workout-card .sync-sent').length >= 1 && !document.querySelector('.sheet'), before3);
+await page.waitForFunction(() => /2 runs sent to Intervals/.test(document.body.innerText));
+assert.equal(events.size, before3 + 2);
+assert.ok([...events.values()].some((e) => /5x/.test(e.description) && /5:15-5:00\/km Pace/.test(e.description)));
+
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);

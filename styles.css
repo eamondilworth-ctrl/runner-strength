@@ -637,3 +637,31 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .planner-bg .session-card.selected.stile-A, .planner-bg .session-card.selected.stile-B, .session-card.selected.stile-A, .session-card.selected.stile-B { box-shadow: 0 0 0 3px var(--canvas, #fff), 0 0 0 6px var(--k); }
 .session-card.selected .selection-dot:not(.done) { background: rgba(255,255,255,.25); }
 .session-card:not(.selected).stile-A, .session-card:not(.selected).stile-B { opacity: .8; }
+
+/* Paste a plan from ChatGPT */
+.import-entry { width: 100%; display: grid; gap: 2px; padding: 14px 16px; border: 1.5px dashed var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.import-entry strong { font-size: 15px; }
+.import-entry small { color: var(--muted); font-size: 13px; }
+.import-sheet .segmented { margin-bottom: 4px; }
+.imp-prompt { margin-top: 8px; }
+.imp-prompt summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+.imp-prompt pre { max-height: 220px; overflow-y: auto; }
+.imp-text { width: 100%; box-sizing: border-box; min-height: 120px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.imp-error { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: #fdecea; color: var(--danger); font-size: 14px; }
+.imp-list { margin: 0 0 10px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.imp-row { display: grid; grid-template-columns: 32px 40px 1fr; gap: 10px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
+.imp-row:first-child { border-top: 0; }
+.imp-row.off .imp-main, .imp-row.off .imp-day { opacity: .45; }
+.imp-row.bad { background: #fdf3f2; }
+.imp-check { width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--on-green); font-weight: 800; cursor: pointer; }
+.imp-check[aria-checked="true"] { border-color: var(--green); background: var(--green); }
+.imp-check:disabled { cursor: default; opacity: .5; }
+.imp-day { display: grid; justify-items: center; line-height: 1.1; }
+.imp-day small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.imp-day strong { font-size: 18px; }
+.imp-main { display: grid; gap: 2px; min-width: 0; }
+.imp-title { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14.5px; }
+.imp-title .dot { flex: none; background: linear-gradient(135deg, var(--k-a, var(--ka, var(--k))), var(--k-b, var(--kb, var(--k)))); }
+.imp-main small { color: var(--muted); font-size: 12.5px; }
+.imp-problem { color: var(--danger); font-size: 12.5px; }
+.imp-note { color: var(--orange-ink); font-size: 12.5px; }
