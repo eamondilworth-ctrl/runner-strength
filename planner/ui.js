@@ -54,7 +54,7 @@ export function createPlanner(ctx) {
     return pill(SYNC_LABELS[st], `sync-${st}`);
   }
   const tabs = (active) => `<nav class="tabs" aria-label="Sections">
-    ${[['week', 'This week'], ['strength', 'Strength'], ['runs', 'Runs'], ['intervals', 'Intervals']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}>${l}</button>`).join('')}
+    ${[['week', 'This week'], ['strength', 'Strength'], ['runs', 'Runs'], ['intervals', 'Settings']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}>${l}</button>`).join('')}
   </nav>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
@@ -70,13 +70,22 @@ export function createPlanner(ctx) {
   const kindOf = (s) => (s.type === 'strength' ? 'strength' : (KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'));
 
   function cardMeta(s) {
-    const when = `${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}${s.time ? ` · ${s.time}` : ''}`;
+    const time = s.time ? `${s.time} · ` : '';
     if (s.type === 'run') {
       const t = workoutTotals(s.run, easyPace());
-      return { when: `${when} · ${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)}`, what: `${KIND_LABEL[kindOf(s)]} · ~${kmText(t.km)} km` };
+      return `${time}${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${kmText(t.km)} km`;
     }
     const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
-    return { when: `${when} · ${STRENGTH_MINUTES} min`, what: `Strength ${s.strength.session} · program week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}` };
+    return `${time}${STRENGTH_MINUTES} min · week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}`;
+  }
+
+  // One-tap action on a card: send an unsent run, or start a strength session.
+  function quickAction(s) {
+    if (s.status !== 'planned') return '';
+    if (s.type === 'strength') return `<button type="button" class="wc-go" data-action="pl-start-strength" data-id="${s.id}">Start</button>`;
+    const st = syncStatus(planner, s);
+    if (ui.sending.has(s.id) || st === 'sent' || st === 'conflict') return '';
+    return `<button type="button" class="wc-go" data-action="pl-send-one" data-id="${s.id}">${st === 'update' ? 'Update' : 'Send'}</button>`;
   }
 
   function sessionCard(s) {
@@ -88,12 +97,14 @@ export function createPlanner(ctx) {
     return `<article class="workout-card kind-${kindOf(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
         <span class="wc-title">${esc(sessionTitle(s))}</span>
-        <span class="wc-when">${esc(m.when)}</span>
-        <span class="wc-what">${esc(m.what)}</span>
+        <span class="wc-when">${esc(m)}</span>
         ${result}
         ${pills.trim() ? `<span class="plan-card-pills">${pills}</span>` : ''}
       </button>
-      <button type="button" class="wc-check ${done ? 'on' : ''}" data-action="pl-check" data-id="${s.id}" aria-pressed="${done}" aria-label="${done ? 'Completed' : 'Mark completed'}: ${esc(sessionTitle(s))}">${done ? '✓' : ''}</button>
+      <div class="wc-side">
+        <button type="button" class="wc-check ${done ? 'on' : ''}" data-action="pl-check" data-id="${s.id}" aria-pressed="${done}" aria-label="${done ? 'Completed' : 'Mark completed'}: ${esc(sessionTitle(s))}">${done ? '✓' : ''}</button>
+        ${quickAction(s)}
+      </div>
     </article>`;
   }
 
@@ -175,22 +186,23 @@ export function createPlanner(ctx) {
         <button type="button" class="add-button" data-action="pl-add" data-date="${sel}">+ Add session</button>
 
         <div class="overview">
-          <div class="overview-head"><h3>Week overview</h3><span>${formatWeekRange(start)}</span></div>
+          <div class="overview-head"><h3>Week overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
+          ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
+            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
+          </div>` : ''}
           <div class="segments" aria-hidden="true">${segments}</div>
           <div class="overview-row"><span>Workouts: <strong>${done.length}/${counted.length}</strong></span><span>Distance: <strong>${kmDone}/${t.run.planned.km} km</strong></span></div>
           <div class="overview-row sub"><span>Runs ${t.run.completed.count}/${t.run.planned.count} · ${minutesText(t.run.completed.minutes)} of ${t.run.planned.estimate ? '~' : ''}${minutesText(t.run.planned.minutes)}</span><span>Strength ${t.strength.completed.count}/${t.strength.planned.count}</span></div>
         </div>
 
         <div class="week-actions">
-          <button type="button" class="quiet-button" data-action="pl-suggest-open">Suggest this week</button>
-          <button type="button" class="quiet-button" data-action="pl-availability">Availability</button>
           <button type="button" class="primary-button dark" data-action="pl-send-week" ${toSend.length || planner.pendingDeletes.length ? '' : 'disabled'}>${toSend.length ? `Send this week's runs (${toSend.length})` : 'Runs up to date'}</button>
         </div>
         ${pending}
 
         <h3 class="section-title">Week at a glance</h3>
         <ul class="glance">${glance}</ul>
-        <p class="footer-note">Dates follow Sydney time. “Sent to Intervals” means Intervals.icu has the workout; Garmin Connect then delivers it to your watch, so check the watch before you head out.</p>
       </section>
       ${renderSheet()}
     </div>`;
@@ -293,7 +305,7 @@ export function createPlanner(ctx) {
     if (isRun) {
       const t = workoutTotals(s.run, easyPace());
       const sync = syncStatus(planner, s);
-      details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${t.km} km</p>
+      details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${kmText(t.km)} km</p>
         ${stepsPreview(s.run)}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
         ${sync === 'sent' || sync === 'update' ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
@@ -375,13 +387,18 @@ export function createPlanner(ctx) {
       <button type="button" class="link-button" data-action="pl-avail-default" data-date="${date}">Make this my usual ${DAY_NAMES[dayIndex(date)]} instead</button>`);
   }
 
+  const CHIP = { warmup: 'Warm up', run: 'Run', rest: 'Rest', recovery: 'Recover', cooldown: 'Cool down' };
   function stepsPreview(run) {
-    const line = (st) => {
-      const m = st.measure.by === 'time' ? formatDuration(st.measure.seconds).replace(/(\d)([hms])/g, '$1$2 ').trim() : `${st.measure.km} km`;
-      const pace = st.pace && st.type !== 'rest' ? ` @ ${formatPace(st.pace.slow)}–${formatPace(st.pace.fast)}/km` : '';
-      return `<li class="step-${st.type}"><span class="step-type">${esc(STEP_TYPE_NAMES[st.type])}</span> ${esc(st.label || '')} · ${m}${pace}</li>`;
+    const secText = (sec) => (sec % 60 === 0 ? minutesText(sec / 60) : sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`);
+    const amount = (st) => (st.measure.by === 'time' ? secText(st.measure.seconds) : `${st.measure.km} km`);
+    const pace = (st) => (st.pace && st.type !== 'rest' ? ` @ ${formatPace(st.pace.slow)}–${formatPace(st.pace.fast)}` : '');
+    const label = (st) => (st.label && !/^(run|rest|recovery|warm ?up|cool ?down|easy jog)$/i.test(st.label.trim()) ? ` <span class="step-label">${esc(st.label)}</span>` : st.label && /easy jog/i.test(st.label) ? ' <span class="step-label">easy</span>' : '');
+    const line = (st) => `<li><span class="chip step-${st.type}">${CHIP[st.type]}</span><span>${esc(amount(st))}${esc(pace(st))}${label(st)}</span></li>`;
+    const repeatLine = (st) => {
+      const parts = st.steps.map((c) => `${esc(amount(c))}${esc(pace(c))}${c.type === 'rest' || c.type === 'recovery' ? ` ${c.type === 'rest' ? 'rest' : 'easy'}` : ''}`);
+      return `<li><span class="chip step-run">${st.reps} ×</span><span>${parts.join(' <span class="step-label">then</span> ')}</span></li>`;
     };
-    return `<ol class="steps-preview">${run.steps.map((st) => (st.type === 'repeat' ? `<li class="step-repeat"><strong>${st.reps} ×</strong> ${esc(st.label || '')}<ol>${st.steps.map(line).join('')}</ol></li>` : line(st))).join('')}</ol>`;
+    return `<ul class="steps-preview">${run.steps.map((st) => (st.type === 'repeat' ? repeatLine(st) : line(st))).join('')}</ul>`;
   }
 
   // -------------------------------------------------------------------------
@@ -579,25 +596,30 @@ export function createPlanner(ctx) {
   }
 
   function renderRuns() {
+    return `<div class="app-shell planner">
+      ${topbarHome()}
+      ${tabs('runs')}
+      <section class="page">
+        ${noticeHtml()}
+        <h1 class="small-h1">Runs</h1>
+        <p class="lede">Tap a run to plan it.</p>
+        ${tiles('pl-new-run', `data-date="${today()}"`)}
+        <h2 class="section-title">Favourites</h2>
+        ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
+          <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}
+      </section>
+    </div>`;
+  }
+
+  function pacesAndGoal() {
     const paceRows = Object.keys(PACE_NAMES).map((k) => {
       const p = planner.paces[k];
       return `<div class="pace-row"><span>${PACE_NAMES[k]}</span><input type="text" inputmode="decimal" data-pace="${k}" data-end="slow" value="${p ? formatPace(p.slow) : ''}" placeholder="—" aria-label="${PACE_NAMES[k]} slowest"/><span class="unit">to</span><input type="text" inputmode="decimal" data-pace="${k}" data-end="fast" value="${p ? formatPace(p.fast) : ''}" placeholder="—" aria-label="${PACE_NAMES[k]} fastest"/><span class="unit">/km</span></div>`;
     }).join('');
     const g = planner.goal || {};
     const goalPace = goalPaceText(g);
-    return `<div class="app-shell planner">
-      ${topbarHome()}
-      ${tabs('runs')}
-      <section class="page">
-        ${noticeHtml()}
-        <h2 class="section-title">Run templates</h2>
-        ${tiles('pl-new-run', `data-date="${today()}"`)}
-        <div class="choice-list"><button type="button" class="choice" data-action="pl-new-run" data-kind="garmin-test" data-date="${today()}">Garmin integration test <small>10 min · checks pace and rest steps on the watch</small></button></div>
-        <h2 class="section-title">Favourites</h2>
-        ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
-          <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}
-        <h2 class="section-title">Current training paces</h2>
-        <p class="sheet-note">Used to fill templates and estimate distance. Leave a row blank for no pace target. These are separate from any race goal.</p>
+    return `<h2 class="section-title">Training paces</h2>
+        <p class="hint">Used for run targets and distance estimates. Leave blank for no target.</p>
         <div class="settings paces">${paceRows}</div>
         <h2 class="section-title">Race goal (optional)</h2>
         <div class="form-grid">
@@ -605,9 +627,7 @@ export function createPlanner(ctx) {
           <label class="field"><span>Date</span><input type="date" data-goal="date" value="${esc(g.date || '')}"/></label>
           <label class="field"><span>Target time</span><input type="text" data-goal="targetTime" value="${esc(g.targetTime || '')}" placeholder="h:mm:ss"/></label>
         </div>
-        ${goalPace ? `<p class="sheet-note">Goal pace: <strong>${goalPace}/km</strong>. It does not change your training paces.</p>` : ''}
-      </section>
-    </div>`;
+        ${goalPace ? `<p class="hint">Goal pace: <strong>${goalPace}/km</strong>. It doesn't change your training paces.</p>` : ''}`;
   }
 
   function goalPaceText(g) {
@@ -635,22 +655,38 @@ export function createPlanner(ctx) {
       ${tabs('intervals')}
       <section class="page">
         ${noticeHtml()}
-        <h1 class="small-h1">Account and Intervals</h1>
-        <p class="lede">Your passcode is your login. It backs up your plan, run results and strength progress to your private Worker and keeps them in sync on every device. It also lets the app send runs to Intervals.icu, and from there to your Forerunner. Your Intervals API key stays on the Worker, never in this app.</p>
+        <h1 class="small-h1">Settings</h1>
+
+        <h2 class="section-title">Account</h2>
         ${syncBox()}
         <div class="settings form-pad">
-          <label class="field"><span>Proxy URL</span><input type="url" inputmode="url" autocomplete="off" data-int="endpoint" value="${esc(planner.intervals.endpoint)}" placeholder="https://runner-strength-intervals.<you>.workers.dev"/></label>
-          <label class="field"><span>Passcode</span><input type="password" autocomplete="off" data-int="passcode" value="${getPasscode() ? '••••••••' : ''}" placeholder="The APP_PASSCODE you set on the proxy"/></label>
-          <label class="toggle"><span>Send start times (otherwise the workout is placed on the day only)</span><input type="checkbox" data-int="sendStartTime" ${planner.prefs.sendStartTime ? 'checked' : ''}/><i aria-hidden="true"></i></label>
-          <div class="button-row"><button type="button" class="primary-button" data-action="pl-test-conn">Test connection</button>${getPasscode() ? '<button type="button" class="quiet-button" data-action="pl-forget-pass">Forget passcode</button>' : ''}</div>
+          <label class="field"><span>Passcode</span><input type="password" autocomplete="off" data-int="passcode" value="${getPasscode() ? '••••••••' : ''}" placeholder="Your app passcode"/></label>
+          <div class="button-row"><button type="button" class="primary-button" data-action="pl-test-conn">${getPasscode() ? 'Test connection' : 'Sign in'}</button>${getPasscode() ? '<button type="button" class="quiet-button" data-action="pl-forget-pass">Sign out</button>' : ''}</div>
           ${c ? `<p class="conn ${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</p>` : ''}
+          <p class="hint">Your passcode backs up your plan and strength progress and keeps them the same on every device. It also lets the app send runs to Intervals.icu.</p>
         </div>
-        ${planner.pendingDeletes.length ? `<h2 class="section-title">Waiting to remove from Intervals</h2><ul class="history">${planner.pendingDeletes.map((d) => `<li><span>${esc(d.name)}</span><span>${formatDay(d.date)}</span></li>`).join('')}</ul><button type="button" class="quiet-button" data-action="pl-retry-deletes">Remove now</button>` : ''}
-        <div class="plan-note"><strong>What “Sent to Intervals” means</strong><br/>Intervals.icu has the workout. Garmin Connect usually picks it up within a few minutes, but check your watch's calendar before you rely on it. Only workouts created by this app are updated or removed; nothing else on your calendar is touched.</div>
-        <p class="footer-note">Set-up steps are in <code>worker/README.md</code> in the app's GitHub repository.</p>
-        <h2 class="section-title">App updates</h2>
-        <p class="sheet-note">The app updates itself when you reopen it from your home screen. Your plan and connection are kept. Don't delete the app to update it, because that erases them.</p>
-        <button type="button" class="quiet-button" data-action="pl-check-update">Check for updates now</button>
+
+        <h2 class="section-title">Intervals.icu and watch</h2>
+        <div class="settings">
+          <label class="toggle"><span>Send start times<small>Otherwise the workout is placed on the day only</small></span><input type="checkbox" data-int="sendStartTime" ${planner.prefs.sendStartTime ? 'checked' : ''}/><i aria-hidden="true"></i></label>
+          <button type="button" class="settings-link" data-action="pl-new-run" data-kind="garmin-test" data-date="${today()}">Garmin test workout <small>10 min · checks pace and rest steps on the watch</small></button>
+        </div>
+        ${planner.pendingDeletes.length ? `<div class="notice warn"><span>${planner.pendingDeletes.length} removed run${planner.pendingDeletes.length === 1 ? ' is' : 's are'} still on Intervals: ${planner.pendingDeletes.map((d) => esc(d.name)).join(', ')}.</span><button type="button" class="quiet-button small" data-action="pl-retry-deletes">Remove now</button></div>` : ''}
+        <p class="hint">“Sent to Intervals” means Intervals.icu has the workout. Garmin Connect then passes it to your watch, so check the watch before you head out. Only workouts made by this app are ever changed.</p>
+
+        ${pacesAndGoal()}
+
+        <h2 class="section-title">Strength workouts</h2>
+        ${ctx.strengthSettings ? ctx.strengthSettings() : ''}
+
+        <h2 class="section-title">App</h2>
+        <div class="settings">
+          <button type="button" class="settings-link" data-action="pl-check-update">Check for updates <small>The app updates itself when you reopen it. Don't delete it to update.</small></button>
+        </div>
+        <details class="advanced"><summary>Advanced</summary>
+          <label class="field"><span>Proxy URL</span><input type="url" inputmode="url" autocomplete="off" data-int="endpoint" value="${esc(planner.intervals.endpoint)}" placeholder="https://runner-strength-intervals.<you>.workers.dev"/></label>
+          <p class="hint">Dates follow Sydney time. Set-up steps are in <code>worker/README.md</code>.</p>
+        </details>
       </section>
     </div>`;
   }
@@ -736,6 +772,7 @@ export function createPlanner(ctx) {
       ui.view = b.dataset.view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
     },
     'pl-dismiss': () => { ui.notice = null; ctx.render(); },
+    'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
     'pl-week': (b) => {
       const d = Number(b.dataset.delta);
       ui.weekStart = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
@@ -891,7 +928,7 @@ export function createPlanner(ctx) {
     },
     'pl-sync-now': async () => { await ctx.syncNow?.(); ctx.render(); },
     'pl-forget-pass': () => { setPasscode(''); ui.conn = null; ctx.render(); },
-    'pl-availability': () => { ui.returnView = ui.view === 'suggest' ? 'suggest' : 'week'; ui.view = 'availability'; ctx.render(); },
+    'pl-availability': () => { ui.weekMenu = false; ui.returnView = ui.view === 'suggest' ? 'suggest' : 'week'; ui.view = 'availability'; ctx.render(); },
     'pl-avail-save': (b) => {
       const available = document.querySelector('[data-avail-available]')?.checked;
       const minutes = Number(document.querySelector('[data-avail-minutes]')?.value) || 0;
@@ -963,7 +1000,7 @@ export function createPlanner(ctx) {
       planner.favourites = planner.favourites.filter((f) => f.id !== b.dataset.fav); ui.confirmFav = null; commit();
     },
     // Suggest
-    'pl-suggest-open': () => {
+    'pl-suggest-open': () => { ui.weekMenu = false;
       const start = ui.weekStart;
       ui.suggestOpts = { runs: planner.prefs.runs, strength: planner.prefs.strength, longRunDay: planner.prefs.longRunDay, focus: planner.prefs.focus || (planner.goal?.distance ? { 5: '5k', 10: '10k', 21.1: 'half', 42.2: 'marathon' }[planner.goal.distance] || 'general' : 'general'), include: [], replaceIds: [] };
       void start;

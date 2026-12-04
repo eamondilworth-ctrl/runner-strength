@@ -452,15 +452,13 @@ function renderHome() {
   const advance = weekDone() ? `<div class="advance-panel"><div><strong>Week ${state.week} complete.</strong><br/>Both sessions are done. Ready for week ${state.week + 1}?</div><button class="primary-button" type="button" data-action="next-week">Start week ${state.week + 1} <span aria-hidden="true">→</span></button></div>` : '';
 
   const history = state.log.slice(-8).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>Week ${e.week} · Session ${e.session}</span></li>`).join('');
-  const settings = state.settings;
-  const toggle = (key, label) => `<label class="toggle"><span>${label}</span><input type="checkbox" data-setting="${key}" ${settings[key] ? 'checked' : ''}/><i aria-hidden="true"></i></label>`;
 
   return `<div class="app-shell">
     ${topbar(false)}
     ${planner.tabs('strength')}
     <section class="page">
-      <h1>Build strength for your next run.</h1>
-      <p class="lede">Two short bodyweight sessions a week, about 25 minutes each. The plan keeps progressing as long as you keep going.</p>
+      <h1 class="small-h1">Strength</h1>
+      <p class="lede">Two 25-minute bodyweight sessions a week.</p>
 
       <div class="week-panel" aria-label="Choose training week">
         <button class="week-step" type="button" data-action="change-week" data-delta="-1" aria-label="Previous week" ${state.week === 1 ? 'disabled' : ''}>‹</button>
@@ -477,21 +475,11 @@ function renderHome() {
       <h2 class="section-title">Choose a session</h2>
       <div class="session-grid">${cards}</div>
       <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
-      <div class="plan-note"><strong>How to schedule it</strong><br/>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week to let your legs absorb the work. Put them on your calendar from the This week tab.</div>
+      <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the This week tab.</p></details>
 
       <h2 class="section-title">Recent sessions</h2>
       ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
 
-      <h2 class="section-title">Settings</h2>
-      <div class="settings">
-        ${toggle('sound', 'Beeps at the end of rest and holds')}
-        ${toggle('vibrate', 'Vibrate (Android)')}
-        ${toggle('voice', 'Spoken cues')}
-        <div class="reset-row">${state.confirmReset
-          ? '<span>Erase all progress and history?</span><button class="danger-button" type="button" data-action="reset-confirm">Erase</button><button class="quiet-button" type="button" data-action="reset-cancel">Cancel</button>'
-          : '<span>Start over from week 1</span><button class="quiet-button" type="button" data-action="reset">Reset progress</button>'}</div>
-      </div>
-      <p class="footer-note">Progress stays on this phone. To install, open the share menu and choose “Add to Home Screen”.</p>
     </section>
   </div>`;
 }
@@ -623,12 +611,26 @@ function renderWorkout() {
   </div>`;
 }
 
+// Beeps, vibration, voice and reset: shown on the Settings tab.
+function strengthSettings() {
+  const settings = state.settings;
+  const toggle = (key, label) => `<label class="toggle"><span>${label}</span><input type="checkbox" data-setting="${key}" ${settings[key] ? 'checked' : ''}/><i aria-hidden="true"></i></label>`;
+  return `<div class="settings">
+        ${toggle('sound', 'Beeps at the end of rest and holds')}
+        ${toggle('vibrate', 'Vibrate (Android)')}
+        ${toggle('voice', 'Spoken cues')}
+        <div class="reset-row">${state.confirmReset
+    ? '<span>Erase all strength progress and history?</span><button class="danger-button" type="button" data-action="reset-confirm">Erase</button><button class="quiet-button" type="button" data-action="reset-cancel">Cancel</button>'
+    : '<span>Start strength over from week 1</span><button class="quiet-button" type="button" data-action="reset">Reset</button>'}</div>
+      </div>`;
+}
+
 function render() {
   const app = document.getElementById('app');
   const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
   app.innerHTML = html;
   document.title = state.view === 'home' ? 'Strength · Runner Strength' : state.view === 'planner' ? `${planner.title()} · Runner Strength` : `Session ${state.activeSession} · Runner Strength`;
-  document.body.classList.toggle('planner-bg', state.view === 'planner');
+  document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home');
   if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());
 }
@@ -760,6 +762,7 @@ document.getElementById('app').addEventListener('change', (event) => {
 var sync = null; // eslint-disable-line no-var
 const planner = createPlanner({
   brandMark,
+  strengthSettings,
   onSaved: () => sync?.markDirty(),
   syncNow: () => sync.syncNow(),
   syncStatus: () => sync.status(),
