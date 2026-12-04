@@ -424,7 +424,7 @@ await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box');
 assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
-assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1 km\s+4:55\s+4:55\s+141/);
+assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);
 if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
