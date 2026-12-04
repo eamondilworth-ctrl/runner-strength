@@ -716,9 +716,19 @@ export function createPlanner(ctx) {
       const av = availabilityFor(planner, date);
       return `<li class="${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-drop-date="${date}">
         <button type="button" class="glance-day" data-action="pl-goto-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}">${esc(sessionTitle(s))}</button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+        <span class="glance-items">${list.length ? list.map((s) => `<button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
       </li>`;
     }).join('');
+  }
+  // Time and distance on an Overview pill: actuals once done, else the plan.
+  function chipMeta(s) {
+    if (s.type === 'strength') return `${STRENGTH_MINUTES} min`;
+    const t = workoutTotals(s.run, easyPace());
+    const done = s.status === 'completed' && s.result;
+    const min = done && s.result.minutes ? Number(s.result.minutes) : t.minutes;
+    const km = done && s.result.km ? Number(s.result.km) : t.km;
+    const approx = !done && t.timeEstimate;
+    return `${approx ? '~' : ''}${minutesText(min)} · ${done && s.result.km ? '' : '~'}${kmText(km)} km`;
   }
   function renderOverview() {
     const first = weekStartOf(today());
