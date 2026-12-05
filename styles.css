@@ -971,6 +971,12 @@ html, body { overscroll-behavior: none; }
 .themed .trace-chart .line.second, .trace-chart.pace .line.second { stroke: var(--ink); }
 /* A completed run's pop-up always fills the screen, so switching tabs never changes its height. */
 .sheet.full { top: calc(env(safe-area-inset-top) + 10px); max-height: none; }
+/* Desktop: the sheet is a centred dialog. A full-height one fills the window between margins
+   (no vertical translate, which pushed its header off the top), and scrolls inside. */
+@media (min-width: 761px) {
+  .sheet.full { top: 4vh; bottom: 4vh; transform: translateX(-50%); width: min(640px, 92vw); }
+  .sheet { max-height: 92vh; }
+}
 /* Calmer street map: mute the standard OSM colours; dark mode inverts them into a dark map. */
 .run-map .leaflet-tile-pane { filter: saturate(.45) brightness(1.05) contrast(.92); }
 @media (prefers-color-scheme: dark) {

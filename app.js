@@ -852,6 +852,13 @@ const actions = {
   },
 };
 
+// Escape closes the top pop-up (desktop keyboards), the same as tapping its × button.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const close = [...document.querySelectorAll('.sheet .sheet-close')].pop();
+  if (close) { event.preventDefault(); close.click(); }
+});
+
 document.getElementById('app').addEventListener('click', (event) => {
   unlockAudio();
   const button = event.target.closest('[data-action]');
