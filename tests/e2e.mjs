@@ -444,6 +444,8 @@ const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA'
 activities.push({ id: 'i777', type: 'Run', name: 'Morning Run', start_date_local: `${todayStr}T06:05:00`, distance: 6420, moving_time: 1980, elapsed_time: 2010, average_heartrate: 148.6, max_heartrate: 171, total_elevation_gain: 38, average_cadence: 84, device_name: 'Garmin Forerunner 265', icu_training_load: 52, icu_ctl: 38.2, icu_atl: 47.9 });
 const oldDay = new Date(Date.parse(`${todayStr}T00:00:00Z`) - 20 * 86400000).toISOString().slice(0, 10);
 activities.push({ id: 'i700', type: 'Run', name: 'Older Run', start_date_local: `${oldDay}T06:00:00`, distance: 8000, moving_time: 2600, icu_training_load: 60 });
+// Over 6 weeks back, so Intervals has enough history for fitness and form to show.
+activities.push({ id: 'i600', type: 'Run', name: 'Old Run', start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - 50 * 86400000).toISOString().slice(0, 10)}T06:00:00`, distance: 5000, moving_time: 1600, icu_training_load: 40 });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
 await page.click('.cog-button[data-view="intervals"]');
 await page.click('[data-action="pl-pull-runs"]');
@@ -482,7 +484,9 @@ await paceSvg.dispatchEvent('pointerdown', { clientX: pb.x + pb.width * 0.6, cli
 assert.match(await sheet('.trace-readout').innerText(), /\d\.\d\d km · \d:\d\d \/km · (GAP \d:\d\d · )?\d+ bpm · \d+ m · \d+ spm · \d+ W/);
 assert.match(await sheet('.trace-chart.hr').innerText(), /avg \d+/);
 if (process.env.ACT_LONG) { await page.setViewportSize({ width: 390, height: 2300 }); await page.evaluate(() => document.querySelectorAll('.sheet, .sheet *').forEach((el) => { el.scrollTop = 0; })); await page.waitForTimeout(200); await page.screenshot({ path: process.env.ACT_LONG }); await page.setViewportSize({ width: 390, height: 664 }); }
-for (const cls of ['alt', 'cad', 'stride', 'power', 'zones', 'drift']) assert.equal(await page.locator(`.sheet .trace-chart.${cls}`).count(), 1, cls);
+const linkedKind = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /planner/i.test(k)) || '{}') || '{}'); const s = Object.values(p.sessions || {}).find((x) => x?.result?.activity?.id === 'i777'); return s?.unplanned ? 'unplanned' : s?.run?.kind; });
+assert.equal(await page.locator('.sheet .trace-chart.drift').count(), ['easy', 'long', 'recovery', 'unplanned'].includes(linkedKind) ? 1 : 0, `HR drift only on steady runs (${linkedKind})`);
+for (const cls of ['alt', 'cad', 'stride', 'power', 'zones']) assert.equal(await page.locator(`.sheet .trace-chart.${cls}`).count(), 1, cls);
 assert.match(await sheet('.trace-chart.zones').innerText(), /Z3[\s\S]*14 min/);
 if (process.env.ACT_SHOT2) {
   await page.setViewportSize({ width: 390, height: 800 });
@@ -494,7 +498,8 @@ await page.evaluate(() => { window.__shared = null; navigator.share = async (d) 
 await sheet('[data-action="pl-export-run"]').click();
 await page.waitForFunction(() => window.__shared);
 const exported = await page.evaluate(() => window.__shared.text);
-for (const want of ['ACTUAL', '- Distance: 6.4 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'HR DRIFT', 'Please analyse']) assert.ok(exported.includes(want), `export has ${want}`);
+for (const want of ['ACTUAL', '- Distance: 6.4 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
+assert.equal(exported.includes('HR DRIFT'), ['easy', 'long', 'recovery', 'unplanned'].includes(linkedKind), 'export drift matches the charts');
 if (process.env.EXPORT_TEXT) (await import('node:fs')).writeFileSync(process.env.EXPORT_TEXT, exported);
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
