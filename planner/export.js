@@ -5,7 +5,8 @@
 
 import { addDays, formatDay } from './dates.js';
 import { formatPace, normalisePace, workoutTotals, STEP_TYPE_NAMES } from './runs.js';
-import { enrich } from './trace.js';
+import { enrich, stretchGap, steadyRun } from './trace.js';
+import { intervalRows } from './laps.js';
 
 const pace = (sec) => (sec ? `${formatPace(sec)}/km` : '–');
 const clock = (sec) => {
@@ -49,7 +50,7 @@ export function kmSplits(points) {
     const dk = b.km - a.km;
     if (dk < 0.2) continue;
     const avg = (key) => { const v = seg.map((p) => p[key]).filter((x) => x != null && x > 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
-    const gap = avg('gap'); const pc = (b.t - a.t) / dk;
+    const pc = (b.t - a.t) / dk; const gap = stretchGap(seg, pc);
     out.push({
       km: k + 1, dist: Math.round(dk * 100) / 100, pace: Math.round(pc),
       gap: gap && Math.abs(gap - pc) > 3 ? Math.round(gap) : null,
@@ -72,6 +73,7 @@ function table(head, rows) {
 // input: { session, act, points?, extra?: { zones, drift }, planner, today }
 export function runReport({ session: s, act, points = null, extra = {}, planner = {}, today = null }) {
   const L = [];
+  L.push('As my running coach, give me a short analysis of the run below: two short paragraphs in plain words, no tables or bullet lists. First how it went against the plan (pacing, heart rate, anything notable), then what it means for my next few runs. I\'ll ask if I want more detail.', '');
   const fb = s.result || {};
   const when = act.start ? new Date(act.start).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
   L.push(`RUN: ${act.name || s.run?.name || 'Run'}`);
@@ -105,8 +107,18 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
 
   const laps = act.laps || [];
   if (laps.length) {
+    // Each lap is labelled with the workout step it belongs to (warm up, run N,
+    // recovery, cool down), matched to the plan or to Intervals' lap types.
+    const { structured, rows, total } = intervalRows(laps, s.unplanned ? null : s.run);
+    const name = (r) => (r.n ? `${r.label} ${r.n}` : r.label);
+    const fmt = (x) => [x.km != null ? x.km.toFixed(2) : '–', clock(x.seconds), x.pace ? formatPace(x.pace) : '–', x.avgHr || '–'];
+    if (structured) {
+      L.push('', 'INTERVALS (watch laps grouped by workout step)');
+      L.push(table(['Step', 'Km', 'Time', 'Pace/km', 'HR'], [...rows.map((r) => [name(r), ...fmt(r)]), ['Total', ...fmt(total)]]));
+    }
+    const step = new Map(); rows.forEach((r) => r.laps.forEach((l) => step.set(l, structured ? name(r) : 'lap')));
     L.push('', 'WATCH LAPS');
-    L.push(table(['Lap', 'Km', 'Time', 'Pace/km', 'HR', 'Type'], laps.map((l, i) => [i + 1, l.km != null ? l.km.toFixed(2) : '–', clock(l.seconds), l.pace ? formatPace(l.pace) : '–', l.avgHr || '–', (l.type || '').toLowerCase() || '–'])));
+    L.push(table(['Lap', 'Km', 'Time', 'Pace/km', 'HR', ...(structured ? ['Step'] : [])], laps.map((l, i) => [i + 1, ...fmt(l), ...(structured ? [step.get(l) || '–'] : [])])));
   }
 
   const km = Array.isArray(points) ? kmSplits(points) : [];
@@ -127,7 +139,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
       L.push(`- Z${i + 1}${range ? ` (${range} bpm)` : ''}: ${mins(v)} (${Math.round((v / total) * 100)}%)`);
     });
   }
-  const d = extra?.drift;
+  const d = steadyRun({ kind: s.unplanned ? null : s.run?.kind, laps: act.laps, points }) ? extra?.drift : null;
   if (d) L.push('', 'HR DRIFT (first half vs second half)', `- First half: ${d.first.hr} bpm at ${pace(d.first.pace)}`, `- Second half: ${d.second.hr} bpm at ${pace(d.second.pace)}`, `- Drift: ${d.pct > 0 ? '+' : ''}${d.pct}% heart rate per pace`);
 
   // Context: recent runs and load, so the analysis isn't of one run in a vacuum.
@@ -151,6 +163,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
     L.push('', `LOAD (Intervals.icu${ld.at ? `, as of ${formatDay(ld.at)}` : ''})`);
     L.push(`- Last 7 days: ${ld.week}; 4-week weekly average: ${ld.avg}`);
     if (ld.fitness != null) L.push(`- Fitness (CTL) ${ld.fitness}, Fatigue (ATL) ${ld.fatigue}, Form ${ld.form > 0 ? '+' : ''}${ld.form}`);
+    else if (ld.settled === false && ld.since) L.push(`- Intervals.icu only has runs from ${formatDay(ld.since)}, so fitness/fatigue/form (CTL/ATL) are left out: they need about 6 weeks of history. Treat the 4-week average with care too.`);
   }
   const upcoming = Object.values(planner.sessions || {})
     .filter((x) => x && x.type === 'run' && x.status === 'planned' && x.date > (today || day))
@@ -162,6 +175,5 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
   const g = planner.goal;
   if (g && (g.distance || g.date)) L.push('', `GOAL RACE: ${[g.distance, g.date ? formatDay(g.date, { day: 'numeric', month: 'short', year: 'numeric' }) : '', g.targetTime ? `target ${g.targetTime}` : ''].filter(Boolean).join(', ')}`);
 
-  L.push('', 'Please analyse this run as my running coach: how it went against the plan, pacing and heart rate (including drift and zones), anything notable in the splits, and what it suggests for my next few runs.');
   return L.join('\n');
 }

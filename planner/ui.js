@@ -16,10 +16,11 @@ import {
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
-import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich } from './trace.js';
-import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
+import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
+import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
+import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -38,6 +39,8 @@ export function createPlanner(ctx) {
     view: 'week',         // week | builder | suggest | runs | intervals
     selectedDate: todayInSydney(),
     lapsLoading: new Set(),
+    lapFilter: 'all',
+    lapOpen: new Set(),
     streamExtra: new Map(), // activity id → { zones, drift, version } from the same request
     streams: new Map(),    // activity id → points | 'loading' | 'none' (kept in memory only, not synced)
     pulling: false, lastPull: 0,
@@ -495,7 +498,6 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const fb = s.result;
     const laps = act.laps || [];
-    const lapRows = laps.map((l, i) => `<tr class="${l.type === 'RECOVERY' ? 'rec' : ''}"><td>${i + 1}</td><td>${l.km != null ? l.km.toFixed(2) : '–'}</td><td>${l.seconds ? clock(l.seconds) : '–'}</td><td>${l.pace ? formatPace(l.pace) : '–'}</td><td>${l.avgHr || '–'}</td></tr>`).join('');
     const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
     const tab = ui.actTab || 'overview';
     const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
@@ -512,12 +514,12 @@ export function createPlanner(ctx) {
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       <div class="act-map">${traceBlock(act, 'map')}</div>`;
-    const splits = `${laps.length ? `<table class="act-laps"><thead><tr><th>#</th><th>Km</th><th>Time</th><th>Pace</th><th>HR</th></tr></thead><tbody>${lapRows}</tbody></table>`
-        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>'}`;
+    const splits = laps.length ? splitsTable(laps, s.unplanned ? null : s.run, clock)
+        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>';
     return `<div class="act-box" data-act="${esc(act.id)}">
       <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
-      ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts')}
+      ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts', s)}
       <div class="act-actions">
         <button type="button" class="quiet-button small" data-action="pl-export-run" data-id="${s.id}">Export run</button>
         <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
@@ -525,15 +527,44 @@ export function createPlanner(ctx) {
     </div>`;
   }
 
+  // Garmin-style intervals: Warm Up, Run 1..N, Recovery, Cool Down and a
+  // Total, with filter chips. Warm up / cool down (and any step the watch
+  // split into several laps) fold open to show their laps.
+  function splitsTable(laps, run, clock) {
+    const { structured, rows, total } = intervalRows(laps, run);
+    const filter = structured && LAP_FILTERS[ui.lapFilter] !== undefined ? ui.lapFilter : 'all';
+    const keep = LAP_FILTERS[filter];
+    const cells = (x) => `<td>${x.seconds ? clock(x.seconds) : '–'}</td><td>${x.km != null ? x.km.toFixed(2) : '–'}</td><td>${x.pace ? formatPace(x.pace) : '–'}</td><td>${x.avgHr || '–'}</td>`;
+    const body = rows.map((r, i) => ({ r, i })).filter(({ r }) => !keep || keep.includes(r.kind)).map(({ r, i }) => {
+      const multi = r.laps.length > 1; const open = multi && ui.lapOpen.has(i);
+      const name = structured ? `<span class="ivl-n">${r.n ?? ''}</span>${esc(r.label)}` : String(i + 1);
+      const head = multi
+        ? `<td class="ivl-name"><button type="button" class="ivl-fold" data-action="pl-lap-fold" data-i="${i}" aria-expanded="${open}"><span class="ivl-chev ${open ? 'open' : ''}" aria-hidden="true"></span>${name}</button></td>`
+        : `<td class="ivl-name">${name}</td>`;
+      const sub = open ? r.laps.map((l, j) => `<tr class="ivl-sub"><td class="ivl-name"><span class="ivl-n"></span>Lap ${j + 1}</td>${cells(sumLaps([l]))}</tr>`).join('') : '';
+      return `<tr class="ivl-${r.kind}">${head}${cells(r)}</tr>${sub}`;
+    }).join('');
+    const shown = keep ? rows.filter((r) => keep.includes(r.kind)).flatMap((r) => r.laps) : null;
+    const tot = shown ? sumLaps(shown) : total;
+    const kinds = new Set(rows.map((r) => r.kind));
+    const chips = structured ? `<div class="lap-filter" role="group" aria-label="Show">${[['all', 'All'], ['run', 'Run'], ['recovery', 'Recovery'], ['warmcool', 'Warm/Cool']]
+      .filter(([id]) => !LAP_FILTERS[id] || LAP_FILTERS[id].some((k) => kinds.has(k)))
+      .map(([id, label]) => `<button type="button" class="${filter === id ? 'on' : ''}" data-action="pl-lap-filter" data-f="${id}" aria-pressed="${filter === id}">${label}</button>`).join('')}</div>` : '';
+    return `${chips}<table class="act-laps ivl ${structured ? 'structured' : ''}"><thead><tr><th>${structured ? '' : '#'}</th><th>Time</th><th>Km</th><th>Pace</th><th>HR</th></tr></thead><tbody>${body}</tbody>
+      <tfoot><tr class="ivl-total"><td class="ivl-name">${structured ? '<span class="ivl-n"></span>' : ''}Total</td>${cells(tot)}</tr></tfoot></table>`;
+  }
+
   const WORKER_NEEDED = 4; // matches WORKER_VERSION in worker/src/index.js
   const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
-  function traceBlock(act, tab) {
+  function traceBlock(act, tab, s = null) {
     const st = ui.streams.get(act.id);
     if (st === 'loading') return `<p class="sheet-note">Loading ${tab === 'map' ? 'map' : 'charts'}…</p>`;
     if (st?.error) return `<p class="sheet-note trace-error">${tab === 'map' ? 'Map' : 'Charts'} not available: ${esc(st.error)} <button type="button" class="quiet-button small" data-action="pl-retry-trace" data-act="${esc(act.id)}">Try again</button></p>`;
     if (!Array.isArray(st)) return '';
     if (tab === 'charts') {
-      const extra = ui.streamExtra.get(act.id) || {};
+      const raw = ui.streamExtra.get(act.id) || {};
+      // HR drift only for steady aerobic runs; on intervals it just reflects the reps.
+      const extra = steadyRun({ kind: s && !s.unplanned ? s.run?.kind : null, laps: act.laps, points: st }) ? raw : { ...raw, drift: null };
       const old = !(Number(extra.version) >= WORKER_NEEDED) ? '<p class="sheet-note">Elevation, cadence, power and heart-rate zones need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>' : '';
       return `${old}${chartsHtml(st, extra) || '<p class="sheet-note">No chart data for this run.</p>'}`;
     }
@@ -638,8 +669,9 @@ export function createPlanner(ctx) {
     ui.pulling = true;
     let changed = force;
     try {
-      // Four weeks for the load numbers; only the last two weeks tick off the plan.
-      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -LOAD_DAYS), today());
+      // Eight weeks: four for the load numbers, all eight to tell if fitness has enough history.
+      // Only the last two weeks tick off the plan.
+      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -HISTORY_DAYS), today());
       const all = res?.activities || [];
       const recentFrom = addDays(today(), -LOOKBACK_DAYS);
       const r = matchActivities(planner, all.filter((a) => String(a.start_date_local || '').slice(0, 10) >= recentFrom), { today: today() });
@@ -1003,7 +1035,7 @@ export function createPlanner(ctx) {
         <div><span>Fitness</span><strong>${l.fitness}</strong></div>
         <div><span>Fatigue</span><strong>${l.fatigue}</strong></div>
         <div><span>Form</span><strong>${l.form > 0 ? '+' : l.form < 0 ? '−' : ''}${Math.abs(l.form)}</strong><small>${fresh}</small></div>
-      </div><p class="hint">As of your run on ${esc(formatDay(l.asOf, { weekday: 'short', day: 'numeric', month: 'short' }))}.</p>` : ''}
+      </div><p class="hint">As of your run on ${esc(formatDay(l.asOf, { weekday: 'short', day: 'numeric', month: 'short' }))}.</p>` : l.settled === false && l.since ? `<p class="hint">Fitness and form show once Intervals has about 6 weeks of runs (it has them from ${esc(formatDay(l.since, { day: 'numeric', month: 'short' }))}). Until then they read misleadingly low.</p>` : ''}
     </section>`;
   }
 
@@ -1257,6 +1289,8 @@ export function createPlanner(ctx) {
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
+    'pl-lap-filter': (b) => { ui.lapFilter = b.dataset.f; ctx.render(); },
+    'pl-lap-fold': (b) => { const i = Number(b.dataset.i); if (ui.lapOpen.has(i)) ui.lapOpen.delete(i); else ui.lapOpen.add(i); ctx.render(); },
     'pl-retry-trace': (b) => { loadStreams(b.dataset.act); },
     'pl-ov-mode': (b) => { ui.ovMode = b.dataset.mode; ctx.render(); },
     'pl-cal-month': (b) => { ui.calMonth = shiftMonth(ui.calMonth || today().slice(0, 7), Number(b.dataset.step)); ctx.render(); },
@@ -1298,7 +1332,7 @@ export function createPlanner(ctx) {
     },
     'pl-open': (b) => {
       if (ui.swipeOpen) { const same = ui.swipeOpen === b.dataset.id; ui.swipeOpen = null; if (same) { ctx.render(); return; } }
-      ui.menu = false; ui.confirmRemove = null; ui.actTab = 'overview'; ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
+      ui.menu = false; ui.confirmRemove = null; ui.actTab = 'overview'; ui.lapFilter = 'all'; ui.lapOpen = new Set(); ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
     'pl-sheet': (b) => {
       ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render();
       if (b.dataset.kind === 'rename') { const el = document.querySelector('[data-rename-input]'); el?.focus(); el?.select(); }

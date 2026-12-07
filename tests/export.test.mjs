@@ -44,7 +44,9 @@ test('per-km splits from streams', () => {
 
 test('report has plan, actual, laps, per km, zones, context and a prompt', () => {
   const text = runReport(sample());
-  for (const want of ['PLANNED', 'ACTUAL', '- Distance: 5.3 km', 'Avg pace: 5:03/km', 'WATCH LAPS', 'PER KM', 'GAP', 'TIME IN HR ZONES', 'Z2 (131-145 bpm)', 'HR DRIFT', 'PREVIOUS 14 DAYS', 'Strength sessions', 'Fitness (CTL) 38', 'NEXT PLANNED RUNS', 'effort 7/10', 'Windy', 'Please analyse']) assert.ok(text.includes(want), want);
+  for (const want of ['PLANNED', 'ACTUAL', '- Distance: 5.3 km', 'Avg pace: 5:03/km', 'WATCH LAPS', 'PER KM', 'GAP', 'TIME IN HR ZONES', 'Z2 (131-145 bpm)', 'PREVIOUS 14 DAYS', 'Strength sessions', 'Fitness (CTL) 38', 'NEXT PLANNED RUNS', 'effort 7/10', 'Windy', 'two short paragraphs']) assert.ok(text.includes(want), want);
+  assert.ok(text.startsWith('As my running coach'), 'the short-analysis request comes first');
+  assert.ok(!text.includes('HR DRIFT'), 'no drift for an interval session');
   assert.ok(plannedLines(makeTemplate('intervals')).some((l) => /x \[/.test(l)), 'repeat shown as Nx [ ... ]');
 });
 
@@ -53,4 +55,20 @@ test('works with only the summary (no laps, streams or context)', () => {
   const text = runReport({ session: { ...session, unplanned: true }, act: { ...act, laps: [] } });
   assert.match(text, /unplanned run/);
   assert.ok(!text.includes('PER KM'));
+});
+
+test('HR drift only for steady runs; GAP equals pace on the flat', () => {
+  const x = sample();
+  const easy = { ...x.session, run: makeTemplate('easy') };
+  assert.ok(runReport({ ...x, session: easy }).includes('HR DRIFT'));
+  const flat = kmSplits(pts.map((p) => ({ ...p, alt: 20 })));
+  assert.ok(flat.every((r) => r.gap == null), 'flat km: GAP is not shown as different');
+});
+
+test('fitness left out with short Intervals history', () => {
+  const x = sample();
+  x.planner.load = { at: '2026-12-06', week: 240, avg: 60, ratio: null, since: '2026-12-01', settled: false, fitness: null, fatigue: null, form: null };
+  const text = runReport(x);
+  assert.ok(!text.includes('Fitness (CTL)'));
+  assert.match(text, /only has runs from .*need about 6 weeks/);
 });
