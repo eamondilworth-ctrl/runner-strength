@@ -26,13 +26,8 @@ const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID(
 export function emptyPlanner() {
   return {
     version: 1,
-    // Usual week, Monday first. Changing this affects every week that has no
-    // override for that date.
-    defaultAvailability: [
-      { available: true, minutes: 45 }, { available: true, minutes: 45 }, { available: true, minutes: 45 },
-      { available: true, minutes: 45 }, { available: false, minutes: 0 }, { available: true, minutes: 90 },
-      { available: true, minutes: 60 },
-    ],
+    // Time per date, set when suggesting a week. There is no usual week:
+    // dates without an entry have no time limit.
     overrides: {},        // 'YYYY-MM-DD' -> { available, minutes } for that one date
     sessions: {},
     favourites: [],
@@ -53,7 +48,7 @@ export function loadPlanner(raw) {
   p.paces = { ...base.paces, ...(raw.paces || {}) };
   p.intervals = { ...base.intervals, ...(raw.intervals || {}) };
   if (!p.intervals.endpoint) p.intervals.endpoint = DEFAULT_PROXY;
-  if (!Array.isArray(p.defaultAvailability) || p.defaultAvailability.length !== 7) p.defaultAvailability = base.defaultAvailability;
+  delete p.defaultAvailability; // the old usual week is no longer used
   if (!p.sessions || typeof p.sessions !== 'object') p.sessions = {};
   if (!p.overrides || typeof p.overrides !== 'object') p.overrides = {};
   if (!Array.isArray(p.favourites)) p.favourites = [];
@@ -66,14 +61,14 @@ export function loadPlanner(raw) {
 // ---------------------------------------------------------------------------
 // Availability
 // ---------------------------------------------------------------------------
+// Minutes a suggestion assumes for a day nobody gave a time for.
+export const UNSET_MINUTES = 60;
+
+// Time for a date, or minutes: null when none was given for that week.
 export function availabilityFor(planner, date) {
   const o = planner.overrides[date];
   if (o) return { ...o, override: true };
-  return { ...planner.defaultAvailability[dayIndex(date)], override: false };
-}
-
-export function setDefaultAvailability(planner, dow, value) {
-  planner.defaultAvailability[dow] = { available: Boolean(value.available), minutes: Math.max(0, Math.round(value.minutes || 0)) };
+  return { available: true, minutes: null, override: false };
 }
 
 export function setDayOverride(planner, date, value) {
@@ -341,7 +336,7 @@ export function suggestRules(planner, focus = 'general') {
   const f = FOCUS[focus] || FOCUS.general;
   return [
     'Pinned, completed and skipped sessions always stay. Other existing sessions stay too unless you tick "Let the suggestion replace".',
-    'Nothing is placed on unavailable days or past days, or beyond the minutes you have. One run per day.',
+    'Nothing is placed on rest days or past days, or beyond the time you gave for each day. One run per day.',
     'With 3 or more runs, one is a long run on your long-run day if it fits, otherwise the day with the most time.',
     `With 4 or more runs, one is a ${TEMPLATE_NAMES[f.quality].toLowerCase()} session (from your focus: ${FOCUS_NAMES[focus] || 'General fitness'}) unless you already chose one.`,
     'Workout paces come from your current training paces, never from a race goal.',
@@ -372,7 +367,7 @@ export function suggestWeek(planner, start, opts) {
 
   const cap = dates.map((d) => {
     const a = availabilityFor(planner, d);
-    return d < today || !a.available ? 0 : a.minutes;
+    return d < today || !a.available ? 0 : (a.minutes ?? UNSET_MINUTES);
   });
   const used = dates.map(() => 0);
   const day = dates.map(() => ({ runs: 0, strength: 0, hard: false, long: false }));
@@ -413,7 +408,7 @@ export function suggestWeek(planner, start, opts) {
         reason: `No free day with ${min}+ minutes for a ${TEMPLATE_NAMES[kind].toLowerCase()}.`,
         fixes: [
           `Plan ${runsPlaced} run${runsPlaced === 1 ? '' : 's'} instead of ${runsWanted}.`,
-          free.length ? `Add time on ${free.map((i) => DAY_LABELS[i]).join(', ')} (currently under ${min} min free).` : 'Mark another day as available.',
+          free.length ? `Add time on ${free.map((i) => DAY_LABELS[i]).join(', ')} (currently under ${min} min free).` : 'Give another day some time instead of rest.',
         ],
         adjust: { runs: runsPlaced },
       });

@@ -5,7 +5,7 @@ import {
   todayInSydney, weekStartOf, weekDates, addDays, formatDay, formatWeekRange, DAY_NAMES, DAY_SHORT, dayIndex, isDate, daysBetween,
 } from './dates.js';
 import {
-  PLANNER_KEY, loadPlanner, availabilityFor, setDefaultAvailability, setDayOverride, sessionsOn, sessionsInWeek,
+  PLANNER_KEY, loadPlanner, availabilityFor, setDayOverride, UNSET_MINUTES, sessionsOn, sessionsInWeek,
   addSession, updateSession, moveSession, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
@@ -34,7 +34,7 @@ export function createPlanner(ctx) {
     sending: new Set(),
     notice: null,         // { text, tone }
     conn: null,           // connection test result
-    view: 'week',         // week | builder | suggest | availability | runs | intervals
+    view: 'week',         // week | builder | suggest | runs | intervals
     selectedDate: todayInSydney(),
     lapsLoading: new Set(),
     streamExtra: new Map(), // activity id → { zones, drift, version } from the same request
@@ -201,10 +201,7 @@ export function createPlanner(ctx) {
       </button>`;
     }).join('');
 
-    const a = availabilityFor(planner, sel);
     const dayList = sessionsOn(planner, sel);
-    const used = dayList.filter((s) => s.status !== 'skipped').reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
-    const chip = a.available ? `${minutesText(a.minutes)}${a.override ? ' · this week' : ''}` : `Rest day${a.override ? ' · this week' : ''}`;
     const heading = sel === today() ? "Today's workouts" : `${DAY_NAMES[dayIndex(sel)]}'s workouts`;
 
 
@@ -226,13 +223,10 @@ export function createPlanner(ctx) {
         ${noticeHtml()}
         <div class="day-heading">
           <h2>${heading}</h2>
-          <button type="button" class="avail-chip ${a.override ? 'override' : ''} ${a.available ? '' : 'rest'}" data-action="pl-day-avail" data-date="${sel}">${esc(chip)}</button>
         </div>
         <div class="workout-list" data-drop-date="${sel}">
-          ${dayList.length ? dayList.map(sessionCard).join('') : `<p class="empty-day">${a.available ? `Nothing planned. You have ${minutesText(a.minutes)} available.` : 'Rest day. Nothing planned.'}</p>`}
+          ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
-        ${a.available && used > a.minutes ? `<p class="day-warn">Planned ${minutesText(used)}, but only ${minutesText(a.minutes)} available.</p>` : ''}
-        ${!a.available && dayList.some((s) => s.status === 'planned') ? '<p class="day-warn">This is marked as a rest day.</p>' : ''}
 
         <div class="week-status">${toSend.length || planner.pendingDeletes.length
           ? `<button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button>`
@@ -244,7 +238,6 @@ export function createPlanner(ctx) {
           ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
             <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
             <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
-            <button type="button" class="menu-item" role="menuitem" data-action="pl-availability">Availability</button>
           </div>` : ''}
           <div class="ov-cols">
             ${ovColumn(isThisWeek ? 'This week' : 'Week', t, kmDone)}
@@ -284,7 +277,7 @@ export function createPlanner(ctx) {
       ${weekDates(ws).map((d) => {
     const a = availabilityFor(planner, d);
     return `<button type="button" class="day-pick ${d === exclude ? 'current' : ''} ${a.available ? '' : 'rest'}" data-action="${action}" data-id="${id}" data-date="${d}" ${d === exclude ? 'disabled' : ''}>
-        <strong>${DAY_SHORT[dayIndex(d)]}</strong><span>${formatDay(d, { day: 'numeric', month: 'short' })}</span><small>${a.available ? `${a.minutes}m` : 'Rest'}</small></button>`;
+        <strong>${DAY_SHORT[dayIndex(d)]}</strong><span>${formatDay(d, { day: 'numeric', month: 'short' })}</span>${a.override ? `<small>${a.available ? `${a.minutes}m` : 'Rest'}</small>` : ''}</button>`;
   }).join('')}</div></div>`).join('')
       + `<label class="field inline"><span>Another date</span><input type="date" data-pick-date="${action}" data-id="${id}"/></label>`;
   }
@@ -320,7 +313,7 @@ export function createPlanner(ctx) {
       case 'time': return sheetWrap('Start time', `<p class="sheet-note">Optional. Leave it empty for any time that day.</p>
         <label class="field inline"><span>Start time</span><input type="time" value="${esc(s.time)}" data-session-time="${s.id}"/></label>
         <button type="button" class="primary-button full" data-action="pl-open" data-id="${s.id}">Done</button>`);
-      case 'avail': return sheetAvail(sh.date);
+      case 'times': return sheetTimes();
       case 'send-week': return sheetSendWeek();
       case 'text': return sheetWrap('Intervals workout text', `<p class="sheet-note">Fallback only: direct send is the normal way. Paste this into a new Intervals workout if you need to.</p><pre class="workout-text" data-copy-source>${esc(intervalsText(s.run))}</pre><button type="button" class="primary-button full" data-action="pl-copy" data-id="${s.id}">Copy text</button>`);
       default: return '';
@@ -341,13 +334,9 @@ export function createPlanner(ctx) {
   }
 
   function sheetAdd(date) {
-    const a = availabilityFor(planner, date);
-    const used = sessionsOn(planner, date).reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
-    const free = Math.max(0, a.minutes - used);
     const week = ctx.strengthWeek();
     const plannedLetters = sessionsInWeek(planner, ui.weekStart).filter((s) => s.type === 'strength').map((s) => s.strength.session);
     return sheetWrap(`Add to ${formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' })}`, `
-      <p class="sheet-note">${a.available ? `${minutesText(free)} free of ${minutesText(a.minutes)}.` : 'Marked as a rest day. You can still add a session.'}</p>
       <h3 class="sheet-sub">Run</h3>
       ${tiles('pl-new-run', `data-date="${date}"`)}
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
@@ -696,17 +685,27 @@ export function createPlanner(ctx) {
       <button type="button" class="primary-button full" data-action="pl-feedback-save" data-id="${s.id}">Save as completed</button>`);
   }
 
-  function sheetAvail(date) {
-    const a = availabilityFor(planner, date);
-    const usual = planner.defaultAvailability[dayIndex(date)];
-    return sheetWrap(`${formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' })}`, `
-      <p class="sheet-note">Change this date only. Your usual ${DAY_NAMES[dayIndex(date)]} is ${usual.available ? minutesText(usual.minutes) : 'a rest day'}.</p>
-      <label class="toggle"><span>Available to train</span><input type="checkbox" data-avail-available ${a.available ? 'checked' : ''}/><i aria-hidden="true"></i></label>
-      <label class="field inline"><span>Minutes available</span>${picker('data-avail-minutes', range(0, 300, 5), a.minutes, (v) => minutesText(v))}</label>
-      <button type="button" class="primary-button full" data-action="pl-avail-save" data-date="${date}">Save for this date only</button>
-      ${a.override ? `<button type="button" class="quiet-button full-width" data-action="pl-avail-reset" data-date="${date}">Back to my usual ${DAY_NAMES[dayIndex(date)]}</button>` : ''}
-      <button type="button" class="link-button" data-action="pl-avail-default" data-date="${date}">Make this my usual ${DAY_NAMES[dayIndex(date)]} instead</button>`);
+  // Asked each time a week is suggested: how much time each day has, for
+  // that week only. There is no usual week.
+  const TIME_VALUES = [0, ...range(15, 240, 15)];
+  const timeLabel = (v) => (v === 0 ? 'Rest' : minutesText(v));
+  function sheetTimes() {
+    const o = ui.suggestOpts;
+    const rows = weekDates(ui.weekStart).map((d) => {
+      const name = `<span><strong>${DAY_SHORT[dayIndex(d)]}</strong> ${Number(d.slice(8))}</span>`;
+      if (d < today()) return `<div class="time-row past">${name}<span class="time-past">Passed</span></div>`;
+      return `<label class="time-row">${name}${picker(`data-wt-date="${d}" aria-label="${DAY_NAMES[dayIndex(d)]} time"`, TIME_VALUES, ui.wt[d], timeLabel)}</label>`;
+    }).join('');
+    return sheetWrap(`Time for ${formatWeekRange(ui.weekStart)}`, `
+      <p class="sheet-note">How long do you have each day? Only used for this week.</p>
+      <div class="time-grid">${rows}</div>
+      <div class="time-grid time-counts">
+        <label class="time-row"><strong>Runs</strong>${picker('data-sg="runs"', [0, 1, 2, 3, 4, 5, 6], o.runs)}</label>
+        <label class="time-row"><strong>Strength</strong>${picker('data-sg="strength"', [0, 1, 2, 3], o.strength)}</label>
+      </div>
+      <button type="button" class="primary-button full" data-action="pl-times-go">Suggest</button>`);
   }
+
 
   const CHIP = { warmup: 'Warm up', run: 'Run', rest: 'Rest', recovery: 'Recover', cooldown: 'Cool down' };
   // With sid, each line is a button that opens the small step editor.
@@ -880,12 +879,12 @@ export function createPlanner(ctx) {
     const existing = sessionsInWeek(planner, start);
     const sg = ui.suggestion;
     const sp = { ...DEFAULT_SPACING, ...(planner.prefs.spacing || {}) };
-    const avail = weekDates(start).map((d) => { const a = availabilityFor(planner, d); return `<li><strong>${DAY_SHORT[dayIndex(d)]}</strong> ${a.available ? minutesText(a.minutes) : 'rest'}${d < today() ? ' (past)' : ''}</li>`; }).join('');
+    const avail = weekDates(start).filter((d) => d >= today()).map((d) => { const a = availabilityFor(planner, d); return `<li class="${a.available ? '' : 'rest'}"><strong>${DAY_SHORT[dayIndex(d)]}</strong> ${!a.available ? 'Rest' : a.minutes == null ? 'any' : minutesText(a.minutes)}</li>`; }).join('');
     const replacing = sg ? sg.replace.map((id) => planner.sessions[id]).filter(Boolean) : [];
     const proposal = sg ? `
-      <h2 class="section-title" id="proposal">Proposed changes</h2>
+      <h2 class="section-title" id="proposal">Suggested</h2>
       ${sg.conflicts.length ? `<div class="notice warn"><span><strong>Not everything fits.</strong>${sg.conflicts.map((c) => `<br/>${esc(c.reason)}<br/><small>Options: ${c.fixes.map(esc).join(' Or: ')}</small>`).join('')}</span>
-        <span class="button-row">${sg.conflicts.filter((c) => c.adjust).map((c) => `<button type="button" class="quiet-button small" data-action="pl-suggest-adjust" data-key="${Object.keys(c.adjust)[0]}" data-value="${Object.values(c.adjust)[0]}">Use ${Object.values(c.adjust)[0]} ${Object.keys(c.adjust)[0] === 'runs' ? 'runs' : 'strength'}</button>`).join('')}<button type="button" class="quiet-button small" data-action="pl-availability">Change availability</button></span></div>` : ''}
+        <span class="button-row">${sg.conflicts.filter((c) => c.adjust).map((c) => `<button type="button" class="quiet-button small" data-action="pl-suggest-adjust" data-key="${Object.keys(c.adjust)[0]}" data-value="${Object.values(c.adjust)[0]}">Use ${Object.values(c.adjust)[0]} ${Object.keys(c.adjust)[0] === 'runs' ? 'runs' : 'strength'}</button>`).join('')}<button type="button" class="quiet-button small" data-action="pl-times-edit">Change times</button></span></div>` : ''}
       ${sg.proposals.length ? `<p class="sheet-note">Untick anything you don't want, or change its day.</p><div class="proposal-list">${sg.proposals.map((p, i) => `<div class="proposal ${p.excluded ? 'excluded' : ''}">
           <label class="proposal-check"><input type="checkbox" data-prop-include="${i}" ${p.excluded ? '' : 'checked'}/><span>Add <strong>${esc(p.type === 'run' ? p.run.name : `Strength ${p.strength.session}`)}</strong> · ${minutesText(p.minutes)}</span></label>
           <select data-prop-date="${i}" aria-label="Day">${weekDates(start).map((d) => `<option value="${d}" ${d === p.date ? 'selected' : ''}>${formatDay(d, { weekday: 'short', day: 'numeric' })}</option>`).join('')}</select>
@@ -897,9 +896,9 @@ export function createPlanner(ctx) {
       <header class="topbar"><button class="back-link" type="button" data-action="pl-tab" data-view="week"><span aria-hidden="true">←</span> Home</button><span class="topbar-meta">${formatWeekRange(start)}</span></header>
       <section class="page">
         <h1 class="small-h1">Suggest this week</h1>
-        <p class="lede">Builds a draft from your availability, templates and a few simple rules. You choose what to accept.</p>
-        <ul class="avail-summary">${avail}</ul>
-        <button type="button" class="link-button" data-action="pl-availability">Change availability</button>
+        <div class="time-summary"><ul class="avail-summary">${avail}</ul><button type="button" class="link-button" data-action="pl-times-edit">Change times</button></div>
+        ${proposal}
+        <details class="field-set more-options" ${sg ? '' : 'open'}><summary>Options · ${o.runs} run${o.runs === 1 ? '' : 's'}, ${o.strength} strength</summary>
         <div class="form-grid">
           <label class="field"><span>Runs</span><select data-sg="runs">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option ${o.runs === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="field"><span>Strength sessions</span><select data-sg="strength">${[0, 1, 2, 3].map((n) => `<option ${o.strength === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -916,40 +915,18 @@ export function createPlanner(ctx) {
         <fieldset class="field-set"><legend>Spacing preferences</legend>
           ${Object.entries(SPACING_NAMES).map(([k, l]) => `<label class="check"><input type="checkbox" data-spacing="${k}" ${sp[k] ? 'checked' : ''}/> ${esc(l)}</label>`).join('')}
         </fieldset>
-        <button type="button" class="primary-button full" data-action="pl-suggest-run">${sg ? 'Suggest again' : 'Suggest'}</button>
-        ${proposal}
+        <button type="button" class="quiet-button full-width" data-action="pl-suggest-run">${sg ? 'Suggest again' : 'Suggest'}</button>
+        </details>
         <details class="rules"><summary>How suggestions work</summary><ul>${suggestRules(planner, o.focus).map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>
       </section>
+      ${renderSheet()}
     </div>`;
   }
 
   // -------------------------------------------------------------------------
-  // Availability, Runs and Intervals settings
+  // Runs and Intervals settings
   // -------------------------------------------------------------------------
-  function renderAvailability() {
-    const rows = DAY_NAMES.map((name, i) => {
-      const a = planner.defaultAvailability[i];
-      return `<div class="avail-row"><label class="toggle compact"><span>${name}</span><input type="checkbox" data-default-available="${i}" ${a.available ? 'checked' : ''}/><i aria-hidden="true"></i></label>
-        <label class="avail-min">${picker(`data-default-minutes="${i}" ${a.available ? '' : 'disabled'} aria-label="${name} minutes"`, range(0, 300, 5), a.minutes, (v) => minutesText(v))}</label></div>`;
-    }).join('');
-    const overrides = weekDates(ui.weekStart).filter((d) => planner.overrides[d]);
-    return `<div class="app-shell planner">
-      <header class="topbar"><button class="back-link" type="button" data-action="pl-tab" data-view="${ui.returnView || 'week'}"><span aria-hidden="true">←</span> Back</button><span class="topbar-meta">Availability</span></header>
-      <section class="page">
-        <h1 class="small-h1">My usual week</h1>
-        <p class="lede">Applies to every week. To change a single day, tap its time on the This Week screen; that only changes that date.</p>
-        <div class="settings avail-list">${rows}</div>
-        <h2 class="section-title">Changes for ${formatWeekRange(ui.weekStart)}</h2>
-        ${overrides.length ? `<ul class="history">${overrides.map((d) => `<li><span>${formatDay(d)}</span><span>${planner.overrides[d].available ? minutesText(planner.overrides[d].minutes) : 'Rest day'} <button type="button" class="link-button" data-action="pl-avail-reset" data-date="${d}">Reset</button></span></li>`).join('')}</ul>` : '<p class="empty-hint">No one-off changes this week.</p>'}
-        <h2 class="section-title">Suggestion defaults</h2>
-        <div class="form-grid">
-          <label class="field"><span>Runs per week</span><select data-pref="runs">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option ${planner.prefs.runs === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="field"><span>Strength per week</span><select data-pref="strength">${[0, 1, 2, 3].map((n) => `<option ${planner.prefs.strength === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="field"><span>Long-run day</span><select data-pref="longRunDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${planner.prefs.longRunDay === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
-        </div>
-      </section>
-    </div>`;
-  }
+
 
   // Overview: week at a glance for this week and the weeks ahead.
   function glanceList(start) {
@@ -958,7 +935,7 @@ export function createPlanner(ctx) {
       const av = availabilityFor(planner, date);
       return `<li class="${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-drop-date="${date}">
         <button type="button" class="glance-day" data-action="pl-goto-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<span class="chip-wrap ${ui.swipeOpen === s.id ? 'open' : ''}"><button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>${ui.swipeOpen === s.id ? `<button type="button" class="chip-del" data-action="pl-swipe-del" data-id="${s.id}">Delete</button>` : ''}</span>`).join('') : `<span class="glance-empty">${av.available ? `${minutesText(av.minutes)} free` : 'Rest'}</span>`}</span>
+        <span class="glance-items">${list.length ? list.map((s) => `<span class="chip-wrap ${ui.swipeOpen === s.id ? 'open' : ''}"><button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>${ui.swipeOpen === s.id ? `<button type="button" class="chip-del" data-action="pl-swipe-del" data-id="${s.id}">Delete</button>` : ''}</span>`).join('') : `<span class="glance-empty">${!av.available ? 'Rest' : av.minutes != null ? `${minutesText(av.minutes)} free` : ''}</span>`}</span>
       </li>`;
     }).join('');
   }
@@ -1321,21 +1298,20 @@ export function createPlanner(ctx) {
       ctx.render();
     },
     'pl-menu': () => { ui.menu = !ui.menu; ui.confirmRemove = null; ctx.render(); },
-    'pl-day-avail': (b) => { ui.sheet = { kind: 'avail', date: b.dataset.date }; ctx.render(); },
     'pl-new-run': (b) => {
       const date = b.dataset.date;
       const a = availabilityFor(planner, date);
       const used = sessionsOn(planner, date).reduce((sum, s) => sum + sessionMinutes(planner, s), 0);
       if (!b.dataset.fav && TEMPLATE_IDS.includes(b.dataset.kind) && b.dataset.kind !== 'custom') {
         const t = workoutTotals(makeTemplate(b.dataset.kind, planner.paces), easyPace());
-        const free = a.available ? a.minutes - used : 0;
+        const free = a.available && a.minutes != null ? a.minutes - used : 0;
         const minutes = free >= 15 && t.minutes > free ? Math.floor(free / 5) * 5 : t.minutes;
         ui.quick = { kind: b.dataset.kind, date: date < today() ? today() : date, by: 'time', minutes, km: Math.max(1, Math.round(t.km * 2) / 2), noPace: Boolean(planner.prefs.noPace?.[b.dataset.kind]) };
         openOver({ kind: 'quick' }); ctx.render(); return;
       }
       let run = runFor(b);
       if (!run) return;
-      const free = a.available ? a.minutes - used : 0;
+      const free = a.available && a.minutes != null ? a.minutes - used : 0;
       if (!b.dataset.fav && b.dataset.kind !== 'garmin-test' && free >= 15 && workoutTotals(run, easyPace()).minutes > free) run = fitToMinutes(run, free, easyPace());
       openBuilder({ workout: run, date });
     },
@@ -1556,22 +1532,6 @@ export function createPlanner(ctx) {
     },
     'pl-sync-now': async () => { await ctx.syncNow?.(); ctx.render(); },
     'pl-forget-pass': () => { setPasscode(''); ui.conn = null; ctx.render(); },
-    'pl-availability': () => { ui.weekMenu = false; ui.returnView = ui.view === 'suggest' ? 'suggest' : 'week'; ui.view = 'availability'; ctx.render(); },
-    'pl-avail-save': (b) => {
-      const available = document.querySelector('[data-avail-available]')?.checked;
-      const minutes = Number(document.querySelector('[data-avail-minutes]')?.value) || 0;
-      setDayOverride(planner, b.dataset.date, { available, minutes: available ? minutes : 0 });
-      ui.sheet = null; notify(`${formatDay(b.dataset.date)} changed for this date only.`); commit();
-    },
-    'pl-avail-reset': (b) => { setDayOverride(planner, b.dataset.date, null); if (ui.sheet?.kind === 'avail') ui.sheet = null; commit(); },
-    'pl-avail-default': (b) => {
-      const available = document.querySelector('[data-avail-available]')?.checked;
-      const minutes = Number(document.querySelector('[data-avail-minutes]')?.value) || 0;
-      setDefaultAvailability(planner, dayIndex(b.dataset.date), { available, minutes: available ? minutes : 0 });
-      setDayOverride(planner, b.dataset.date, null);
-      ui.sheet = null; notify(`Your usual ${DAY_NAMES[dayIndex(b.dataset.date)]} is updated for every week.`); commit();
-    },
-    // Builder
     'pl-builder-cancel': () => { ui.view = ui.builder?.returnView || 'week'; ui.sheet = ui.builder?.returnSheet || null; ui.builder = null; ctx.render(); },
     'pl-builder-fit': () => {
       const v = Number(document.querySelector('[data-builder="fit"]')?.value);
@@ -1636,15 +1596,28 @@ export function createPlanner(ctx) {
     },
     // Suggest
     'pl-suggest-open': () => { ui.weekMenu = false;
-      const start = ui.weekStart;
       ui.suggestOpts = { runs: planner.prefs.runs, strength: planner.prefs.strength, longRunDay: planner.prefs.longRunDay, focus: planner.prefs.focus || (planner.goal?.distance ? { 5: '5k', 10: '10k', 21.1: 'half', 42.2: 'marathon' }[planner.goal.distance] || 'general' : 'general'), include: [], replaceIds: [] };
-      void start;
-      ui.suggestion = null; ui.view = 'suggest'; window.scrollTo?.(0, 0); ctx.render();
+      ui.suggestion = null;
+      actions['pl-times-edit']();
+    },
+    // Time per day for this week: starts from what was given for this week, else 1 h.
+    'pl-times-edit': () => {
+      ui.wt = {};
+      for (const d of weekDates(ui.weekStart)) { const a = availabilityFor(planner, d); ui.wt[d] = !a.available ? 0 : (a.minutes ?? UNSET_MINUTES); }
+      ui.sheet = { kind: 'times' }; ctx.render();
+    },
+    'pl-times-go': () => {
+      for (const d of weekDates(ui.weekStart)) {
+        if (d < today() || ui.wt[d] == null) continue;
+        setDayOverride(planner, d, { available: ui.wt[d] > 0, minutes: ui.wt[d] });
+      }
+      save();
+      ui.sheet = null; ui.view = 'suggest'; window.scrollTo?.(0, 0);
+      actions['pl-suggest-run']();
     },
     'pl-suggest-run': () => {
       ui.suggestion = suggestWeek(planner, ui.weekStart, { ...ui.suggestOpts, today: today(), programWeek: ctx.strengthWeek() });
-      ctx.render();
-      document.getElementById('proposal')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      ctx.render(); window.scrollTo?.(0, 0);
     },
     'pl-suggest-adjust': (b) => {
       ui.suggestOpts[b.dataset.key] = Number(b.dataset.value);
@@ -1767,16 +1740,9 @@ export function createPlanner(ctx) {
       const b = { dataset: { id: t.dataset.id, date: t.value } };
       actions[t.dataset.pickDate](b); return true;
     }
-    if (t.dataset.defaultAvailable !== undefined) {
-      const i = Number(t.dataset.defaultAvailable); const a = planner.defaultAvailability[i];
-      setDefaultAvailability(planner, i, { available: t.checked, minutes: t.checked ? (a.minutes || 45) : 0 }); commit(); return true;
-    }
-    if (t.dataset.defaultMinutes !== undefined) {
-      const i = Number(t.dataset.defaultMinutes);
-      setDefaultAvailability(planner, i, { available: true, minutes: Number(t.value) || 0 }); save(); return true;
-    }
     if (t.dataset.pref) { planner.prefs[t.dataset.pref] = Number(t.value); save(); return true; }
-    if (t.dataset.sg) { ui.suggestOpts[t.dataset.sg] = Number(t.value); return true; }
+    if (t.dataset.sg) { ui.suggestOpts[t.dataset.sg] = Number(t.value); planner.prefs[t.dataset.sg] = Number(t.value); save(); return true; }
+    if (t.dataset.wtDate) { ui.wt[t.dataset.wtDate] = Number(t.value); return true; }
     if (t.dataset.sgInclude) {
       const k = t.dataset.sgInclude; const inc = ui.suggestOpts.include;
       ui.suggestOpts.include = t.checked ? [...inc, k] : inc.filter((x) => x !== k); return true;
@@ -1966,7 +1932,6 @@ export function createPlanner(ctx) {
     switch (ui.view) {
       case 'builder': return ui.builder ? renderBuilder() : renderWeek();
       case 'suggest': return ui.suggestOpts ? renderSuggest() : renderWeek();
-      case 'availability': return renderAvailability();
       case 'runs': return renderRuns();
       case 'overview': return renderOverview();
       case 'intervals': return renderIntervals();
