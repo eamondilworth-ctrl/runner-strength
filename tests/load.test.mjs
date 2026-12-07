@@ -15,8 +15,16 @@ test('7-day load against the 4-week weekly average', () => {
 });
 
 test('fitness and fatigue from the latest run; quiet when load is steady', () => {
-  const s = loadSummary([run('2026-12-03', 50, { ctl: 40.4, atl: 52.2 }), run('2026-11-26', 50, { ctl: 39, atl: 45 }), run('2026-11-20', 50), run('2026-11-12', 50)], T);
+  const s = loadSummary([run('2026-12-03', 50, { ctl: 40.4, atl: 52.2 }), run('2026-11-26', 50, { ctl: 39, atl: 45 }), run('2026-11-20', 50), run('2026-11-12', 50), run('2026-10-10', 30)], T);
   assert.deepEqual([s.fitness, s.fatigue, s.form, s.asOf], [40, 52, -12, '2026-12-03']);
   assert.equal(loadNote(s), '');
   assert.equal(loadSummary([], T), null);
+});
+
+test('short history: no fitness/form and no ramp warning yet', () => {
+  const s = loadSummary([run('2026-12-03', 60, { ctl: 4, atl: 18 }), run('2026-12-01', 60, { ctl: 2, atl: 9 })], T);
+  assert.equal(s.settled, false);
+  assert.equal(s.since, '2026-12-01');
+  assert.deepEqual([s.fitness, s.fatigue, s.form, s.ratio], [null, null, null, null]);
+  assert.equal(loadNote(s), '');
 });

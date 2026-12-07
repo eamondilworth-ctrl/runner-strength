@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enrich, gapFactor, zonesHtml, driftHtml, smooth, routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
+import { enrich, gapFactor, steadyRun, stretchGap, zonesHtml, driftHtml, smooth, routeShape, lineChart, pointAt, readout, routeSvg, chartsHtml, routeLatLngs, paceOf } from '../planner/trace.js';
 
 const pts = Array.from({ length: 50 }, (_, i) => ({ km: i * 0.1, t: i * 30, hr: 130 + i, v: 3 + (i % 5) * 0.1, lat: -33.9 + i * 0.0005, lng: 151.2 + Math.sin(i / 5) * 0.001 }));
 
@@ -47,7 +47,9 @@ test('charts are labelled: gridline values, km markers, average', () => {
 
 test('GAP, stride and the extra charts appear only with data', () => {
   assert.equal(gapFactor(0), 1);
-  assert.ok(gapFactor(0.05) > 1.2 && gapFactor(-0.05) < 1);
+  assert.ok(gapFactor(0.05) > 1.1 && gapFactor(0.05) < 1.25, 'gentle uphill costs a bit more');
+  assert.ok(Math.abs(gapFactor(-0.09) - 0.88) < 0.001 && Math.abs(gapFactor(-0.18) - 1) < 0.001, 'easiest at -9%, flat effort again at -18%');
+  assert.ok(gapFactor(-0.05) > 0.9, 'gentle downhill is only a little easier');
   const hill = pts.map((p, i) => ({ ...p, alt: 20 + i * 2, cad: 170, w: 260 }));
   const e = enrich(hill);
   assert.ok(e[10].gap < e[10].pace, 'uphill: grade-adjusted pace is faster');
@@ -58,4 +60,23 @@ test('GAP, stride and the extra charts appear only with data', () => {
   assert.match(zonesHtml({ tops: [130, 145], secs: [60, 1140] }), /Z2[\s\S]*131–145 bpm[\s\S]*19 min[\s\S]*95%/);
   assert.match(driftHtml({ first: { hr: 140, pace: 330 }, second: { hr: 147, pace: 332 }, pct: 4.8 }), /\+4\.8%/);
   assert.equal(zonesHtml(null), '');
+});
+
+test('steady runs get HR drift; interval sessions do not', () => {
+  assert.equal(steadyRun({ kind: 'easy' }), true);
+  assert.equal(steadyRun({ kind: 'intervals' }), false);
+  assert.equal(steadyRun({ kind: 'strides' }), false);
+  const even = Array.from({ length: 60 }, (_, i) => ({ km: i * 0.1, v: 3 + (i % 2) * 0.05 }));
+  const reps = Array.from({ length: 60 }, (_, i) => ({ km: i * 0.1, v: Math.floor(i / 6) % 2 ? 4.5 : 2.6 }));
+  assert.equal(steadyRun({ points: even }), true);
+  assert.equal(steadyRun({ points: reps }), false);
+  assert.equal(steadyRun({ laps: [{ type: 'WORK' }, { type: 'RECOVERY' }], points: even }), false);
+});
+
+test('stretch GAP: flat equals pace, climbing is faster', () => {
+  const flat = enrich(Array.from({ length: 20 }, (_, i) => ({ km: i * 0.05, v: 3.33, alt: 10 })));
+  assert.equal(Math.round(stretchGap(flat, 300)), 300);
+  const up = enrich(Array.from({ length: 20 }, (_, i) => ({ km: i * 0.05, v: 3.33, alt: 10 + i * 2 }))); // 4%
+  const g = stretchGap(up, 300);
+  assert.ok(g < 290 && g > 255, `4% climb GAP ${g}`);
 });

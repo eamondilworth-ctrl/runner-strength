@@ -47,23 +47,37 @@ function ticks(lo, hi, steps, target = 6) {
   return out;
 }
 
-// Grade-adjusted pace: Minetti's energy cost of running on a slope, relative to flat.
+// Grade-adjusted pace: how much harder (>1) or easier (<1) a slope is than flat running.
+// Shaped like Strava's data-driven GAP model (strava-engineering "An improved GAP model"):
+// easiest at about -9% (0.88), back to flat effort at -18%, steeper both ways costs more.
+// Minetti's lab curve, used before, made gentle downhills look about twice as easy as they
+// run, which threw GAP well away from the actual pace.
 export function gapFactor(grade) {
-  const i = Math.max(-0.3, Math.min(0.3, grade));
-  return (155.4 * i ** 5 - 30.4 * i ** 4 - 43.3 * i ** 3 + 46.3 * i ** 2 + 19.5 * i + 3.6) / 3.6;
+  const g = Math.max(-0.3, Math.min(0.3, grade));
+  return 0.88 + (0.12 / 0.0081) * (g + 0.09) ** 2; // 1 on the flat, 0.88 at -9%, 1 again at -18%
 }
 
-// Per-point values for every chart. Grade comes from Intervals' grade stream, or from
-// the elevation change over neighbouring points when that's missing.
+// Grade at each point from the (lightly smoothed) elevation over neighbouring points, so it
+// agrees with the elevation the run reports. Intervals' grade stream is the fallback.
+export function grades(points) {
+  const pts = points || [];
+  const alt = smooth(pts.map((p) => (p.alt != null ? p.alt : null)), 2);
+  return pts.map((p, i) => {
+    for (let w = 2; w <= 6; w += 2) {
+      const ia = Math.max(0, i - w); const ib = Math.min(pts.length - 1, i + w);
+      const dk = (pts[ib].km ?? 0) - (pts[ia].km ?? 0);
+      if (alt[ia] != null && alt[ib] != null && dk >= 0.03) return Math.max(-0.3, Math.min(0.3, (alt[ib] - alt[ia]) / (dk * 1000)));
+    }
+    return p.g != null ? p.g / 100 : null;
+  });
+}
+
+// Per-point values for every chart.
 export function enrich(points) {
   const pts = points || [];
+  const gs = grades(pts);
   return pts.map((p, i) => {
-    let g = p.g != null ? p.g / 100 : null;
-    if (g == null && p.alt != null) {
-      const a = pts[Math.max(0, i - 2)]; const b = pts[Math.min(pts.length - 1, i + 2)];
-      const dk = (b.km ?? 0) - (a.km ?? 0);
-      if (a.alt != null && b.alt != null && dk > 0.01) g = (b.alt - a.alt) / (dk * 1000);
-    }
+    const g = gs[i];
     const pace = paceOf(p.v);
     return {
       ...p,
@@ -73,6 +87,32 @@ export function enrich(points) {
       grade: g,
     };
   });
+}
+
+// GAP over a stretch: its time over the flat-equivalent distance (each bit of distance
+// weighted by how hard its slope is). Flat ground gives exactly the actual pace.
+export function stretchGap(pts, pace) {
+  let d = 0; let eq = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dk = (pts[i].km ?? 0) - (pts[i - 1].km ?? 0);
+    const g = pts[i].grade ?? pts[i - 1].grade;
+    if (!(dk > 0) || g == null) continue;
+    d += dk; eq += dk * gapFactor(g);
+  }
+  return d > 0 && pace ? pace / (eq / d) : null;
+}
+
+// HR drift only means something on a steady aerobic run: easy, recovery and long runs, or an
+// unplanned run with no recovery laps and an even pace. Intervals, tempo and strides skew it.
+export const STEADY_KINDS = ['easy', 'recovery', 'long'];
+export function steadyRun({ kind = null, laps = [], points = null } = {}) {
+  if (kind && kind !== 'custom') return STEADY_KINDS.includes(kind);
+  if ((laps || []).some((l) => /^(recovery|rest)$/i.test(l?.type || ''))) return false;
+  const v = smooth((points || []).map((p) => (p.v != null && p.v >= 1 ? p.v : null)), 2).filter((x) => x != null);
+  if (v.length < 20) return !kind; // unplanned with no streams: trust the laps
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
+  return sd / mean < 0.12;
 }
 
 // Chart definitions: what to draw, how to label it, and tick steps.

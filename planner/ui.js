@@ -16,8 +16,8 @@ import {
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
-import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich } from './trace.js';
-import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
+import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
+import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
@@ -514,7 +514,7 @@ export function createPlanner(ctx) {
     return `<div class="act-box" data-act="${esc(act.id)}">
       <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
-      ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts')}
+      ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts', s)}
       <div class="act-actions">
         <button type="button" class="quiet-button small" data-action="pl-export-run" data-id="${s.id}">Export run</button>
         <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
@@ -551,13 +551,15 @@ export function createPlanner(ctx) {
 
   const WORKER_NEEDED = 4; // matches WORKER_VERSION in worker/src/index.js
   const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
-  function traceBlock(act, tab) {
+  function traceBlock(act, tab, s = null) {
     const st = ui.streams.get(act.id);
     if (st === 'loading') return `<p class="sheet-note">Loading ${tab === 'map' ? 'map' : 'charts'}…</p>`;
     if (st?.error) return `<p class="sheet-note trace-error">${tab === 'map' ? 'Map' : 'Charts'} not available: ${esc(st.error)} <button type="button" class="quiet-button small" data-action="pl-retry-trace" data-act="${esc(act.id)}">Try again</button></p>`;
     if (!Array.isArray(st)) return '';
     if (tab === 'charts') {
-      const extra = ui.streamExtra.get(act.id) || {};
+      const raw = ui.streamExtra.get(act.id) || {};
+      // HR drift only for steady aerobic runs; on intervals it just reflects the reps.
+      const extra = steadyRun({ kind: s && !s.unplanned ? s.run?.kind : null, laps: act.laps, points: st }) ? raw : { ...raw, drift: null };
       const old = !(Number(extra.version) >= WORKER_NEEDED) ? '<p class="sheet-note">Elevation, cadence, power and heart-rate zones need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>' : '';
       return `${old}${chartsHtml(st, extra) || '<p class="sheet-note">No chart data for this run.</p>'}`;
     }
@@ -662,8 +664,9 @@ export function createPlanner(ctx) {
     ui.pulling = true;
     let changed = force;
     try {
-      // Four weeks for the load numbers; only the last two weeks tick off the plan.
-      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -LOAD_DAYS), today());
+      // Eight weeks: four for the load numbers, all eight to tell if fitness has enough history.
+      // Only the last two weeks tick off the plan.
+      const res = await fetchActivities(planner.intervals.endpoint, addDays(today(), -HISTORY_DAYS), today());
       const all = res?.activities || [];
       const recentFrom = addDays(today(), -LOOKBACK_DAYS);
       const r = matchActivities(planner, all.filter((a) => String(a.start_date_local || '').slice(0, 10) >= recentFrom), { today: today() });
@@ -1027,7 +1030,7 @@ export function createPlanner(ctx) {
         <div><span>Fitness</span><strong>${l.fitness}</strong></div>
         <div><span>Fatigue</span><strong>${l.fatigue}</strong></div>
         <div><span>Form</span><strong>${l.form > 0 ? '+' : l.form < 0 ? '−' : ''}${Math.abs(l.form)}</strong><small>${fresh}</small></div>
-      </div><p class="hint">As of your run on ${esc(formatDay(l.asOf, { weekday: 'short', day: 'numeric', month: 'short' }))}.</p>` : ''}
+      </div><p class="hint">As of your run on ${esc(formatDay(l.asOf, { weekday: 'short', day: 'numeric', month: 'short' }))}.</p>` : l.settled === false && l.since ? `<p class="hint">Fitness and form show once Intervals has about 6 weeks of runs (it has them from ${esc(formatDay(l.since, { day: 'numeric', month: 'short' }))}). Until then they read misleadingly low.</p>` : ''}
     </section>`;
   }
 
