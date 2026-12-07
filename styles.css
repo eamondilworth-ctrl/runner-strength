@@ -1021,3 +1021,4 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .ivl-chev::before { content: ''; display: inline-block; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
 .ivl-chev.open::before { transform: rotate(45deg) translate(-2px, -2px); }
 .ivl-fold .ivl-n { display: none; }
+.rename-form .primary-button { margin-top: 12px; }

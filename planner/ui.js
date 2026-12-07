@@ -317,6 +317,10 @@ export function createPlanner(ctx) {
       case 'time': return sheetWrap('Start time', `<p class="sheet-note">Optional. Leave it empty for any time that day.</p>
         <label class="field inline"><span>Start time</span><input type="time" value="${esc(s.time)}" data-session-time="${s.id}"/></label>
         <button type="button" class="primary-button full" data-action="pl-open" data-id="${s.id}">Done</button>`);
+      case 'rename': return s.type === 'run' ? sheetWrap('Rename', `<form class="rename-form">
+        <label class="field"><span>Name</span><input type="text" maxlength="80" required value="${esc(s.run.name)}" data-rename-input enterkeyhint="done" autocomplete="off"/></label>
+        ${s.sync?.sentHash ? '<p class="sheet-note">The same workout updates on Intervals and your watch.</p>' : ''}
+        <button type="submit" class="primary-button full" data-action="pl-rename-save" data-id="${s.id}">Save</button></form>`) : '';
       case 'times': return sheetTimes();
       case 'send-week': return sheetSendWeek();
       case 'text': return sheetWrap('Intervals workout text', `<p class="sheet-note">Fallback only: direct send is the normal way. Paste this into a new Intervals workout if you need to.</p><pre class="workout-text" data-copy-source>${esc(intervalsText(s.run))}</pre><button type="button" class="primary-button full" data-action="pl-copy" data-id="${s.id}">Copy text</button>`);
@@ -464,6 +468,7 @@ export function createPlanner(ctx) {
     const item = (action, label, extra = '', cls = '') => `<button type="button" class="menu-item ${cls}" role="menuitem" data-action="${action}" data-id="${s.id}" ${extra}>${label}</button>`;
     const menu = [
       isRun ? item('pl-edit-run', 'Edit run') : item('pl-swap-strength', `Swap to Strength ${s.strength.session === 'A' ? 'B' : 'A'}`),
+      isRun ? item('pl-sheet', 'Rename', 'data-kind="rename"') : '',
       item('pl-sheet', 'Move to another day', 'data-kind="move"'),
       item('pl-sheet', 'Duplicate', 'data-kind="duplicate"'),
       isRun ? item('pl-sheet', 'Shorten', 'data-kind="shorten"') : '',
@@ -1328,7 +1333,10 @@ export function createPlanner(ctx) {
     'pl-open': (b) => {
       if (ui.swipeOpen) { const same = ui.swipeOpen === b.dataset.id; ui.swipeOpen = null; if (same) { ctx.render(); return; } }
       ui.menu = false; ui.confirmRemove = null; ui.actTab = 'overview'; ui.lapFilter = 'all'; ui.lapOpen = new Set(); ui.sheet = { kind: 'session', id: b.dataset.id }; ctx.render(); },
-    'pl-sheet': (b) => { ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render(); },
+    'pl-sheet': (b) => {
+      ui.menu = false; openOver({ kind: b.dataset.kind, id: b.dataset.id }); ctx.render();
+      if (b.dataset.kind === 'rename') { const el = document.querySelector('[data-rename-input]'); el?.focus(); el?.select(); }
+    },
     'pl-close-sheet': () => {
       if (ui.menu) { ui.menu = false; ui.confirmRemove = null; ctx.render(); return; } // close the ⋯ menu first
       ui.sheet = ui.sheet?.back || null; ui.confirmRemove = null;
@@ -1456,6 +1464,14 @@ export function createPlanner(ctx) {
     'pl-duplicate-to': (b) => {
       const s = duplicateSession(planner, b.dataset.id, b.dataset.date);
       ui.sheet = null; notify(`Copied to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.`); commit();
+    },
+    'pl-rename-save': (b) => {
+      const s = planner.sessions[b.dataset.id];
+      const name = (document.querySelector('[data-rename-input]')?.value || '').trim().slice(0, 80);
+      if (!s || s.type !== 'run' || !name) { notify('Give the run a name.', 'warn'); return; }
+      if (name !== s.run.name) updateSession(planner, s.id, { run: { ...s.run, name } });
+      backToSession(s.id); commit();
+      autoSend(s.id);
     },
     'pl-shorten-to': (b) => { shortenRun(planner, b.dataset.id, Number(b.dataset.min)); backToSession(b.dataset.id); commit(); },
     'pl-shorten-custom': (b) => {

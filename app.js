@@ -866,6 +866,9 @@ document.getElementById('app').addEventListener('click', (event) => {
   (actions[button.dataset.action] || planner.actions[button.dataset.action])?.(button);
 });
 
+// Forms never reload the page; their submit button's data-action does the work (Enter taps it too).
+document.getElementById('app').addEventListener('submit', (event) => event.preventDefault());
+
 document.getElementById('app').addEventListener('input', (event) => {
   if (state.view === 'planner') planner.onInput(event);
 });

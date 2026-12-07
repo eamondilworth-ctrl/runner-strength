@@ -155,6 +155,18 @@ await sheet('[data-action="pl-remove"]').click();
 await page.waitForSelector('.notice >> text=Removed from your plan and from Intervals');
 assert.equal(events.size, 1);
 
+// 5b. Rename from the ⋯ menu (Enter saves) → the same Intervals event is renamed
+await tmr.locator('.workout-card.kind-custom .wc-main').first().click();
+await sheet('[data-action="pl-menu"]').click();
+await sheet('[data-kind="rename"]').click();
+await page.fill('[data-rename-input]', 'Harbour loop');
+await page.press('[data-rename-input]', 'Enter');
+await page.waitForFunction(() => /Harbour loop sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+assert.match(await page.locator('.sheet h2, .sheet .sheet-title').first().innerText(), /Harbour loop/);
+assert.equal(events.size, 1);
+assert.equal([...events.values()][0].name, 'Harbour loop');
+await sheet('.sheet-close').click();
+
 // 6. Strength from the calendar uses the existing flow and logs completion
 if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
 await page.evaluate(() => {
