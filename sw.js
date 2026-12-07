@@ -16,6 +16,7 @@ const FILES = [
   "./planner/trace.js",
   "./planner/load.js",
   "./planner/export.js",
+  "./planner/laps.js",
   "./vendor/leaflet/leaflet.js",
   "./vendor/leaflet/leaflet.css",
   "./planner/sync.js",

@@ -471,7 +471,7 @@ if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 80
 await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
 assert.equal(await sheetH(), fullH, 'same height on Splits');
-assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+1\.00\s+4:55\s+4:55\s+141/);
+assert.match(await sheet('.act-laps tbody tr').first().innerText(), /1\s+4:55\s+1\.00\s+4:55\s+141/);
 assert.equal(await page.locator('.sheet .run-map').count(), 0);
 if (process.env.ACT_SHOT) await page.screenshot({ path: process.env.ACT_SHOT });
 await sheet('[data-action="pl-act-tab"][data-tab="charts"]').click();

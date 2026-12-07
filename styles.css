@@ -999,3 +999,25 @@ html, body { overscroll-behavior: none; }
 .avail-summary li.rest { background: var(--track); color: var(--muted); }
 details.more-options summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 700; }
 details.more-options[open] summary { margin-bottom: 6px; }
+
+/* Splits as Garmin-style intervals: Warm Up / Run N / Recovery / Cool Down + Total */
+.lap-filter { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
+.lap-filter button { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.lap-filter button.on { border-color: transparent; background: var(--ink); color: var(--card); }
+.themed .lap-filter button { border-color: color-mix(in srgb, var(--k) 30%, var(--line)); }
+.themed .lap-filter button.on { background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.act-laps.ivl th:not(:first-child), .act-laps.ivl td:not(:first-child) { text-align: right; }
+.act-laps.ivl th:last-child, .act-laps.ivl td:last-child { padding-right: 2px; }
+.act-laps.ivl td { padding-top: 5px; padding-bottom: 5px; }
+.act-laps.structured .ivl-name { white-space: nowrap; }
+.ivl-n { display: inline-block; width: 1.6em; color: var(--muted); font-size: 13px; }
+.act-laps .ivl-warmup td, .act-laps .ivl-cooldown td, .act-laps .ivl-total td { font-weight: 700; }
+.act-laps .ivl-recovery td, .act-laps .ivl-rest td { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--muted); }
+.act-laps .ivl-sub td { font-size: 13px; color: var(--muted); padding-top: 4px; padding-bottom: 4px; border-top-style: dashed; }
+.act-laps .ivl-total td { border-top: 2px solid var(--line); }
+.themed .act-laps .ivl-total td { border-top-color: color-mix(in srgb, var(--k) 40%, var(--line)); }
+.ivl-fold { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; }
+.ivl-chev { display: inline-block; width: 1.6em; }
+.ivl-chev::before { content: ''; display: inline-block; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.ivl-chev.open::before { transform: rotate(45deg) translate(-2px, -2px); }
+.ivl-fold .ivl-n { display: none; }
