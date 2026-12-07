@@ -64,20 +64,22 @@ await page.evaluate(() => localStorage.clear());
 await page.reload();
 await page.waitForSelector('.strip-day');
 
-// 1. Single-date availability override
+// 1. No usual week: Suggest asks for this week's time per day
 const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date()));
 const day = page.locator('.week-page');
 const pick = async (d) => { if (!(await page.locator(`.strip-day[data-date="${d}"]`).count())) await page.click('[data-action="pl-week"][data-delta="7"]'); await page.click(`.strip-day[data-date="${d}"]`); };
 await pick(today);
-await day.locator('.avail-chip').click();
-await sheet('[data-avail-available]').setChecked(true, { force: true });
-await sheet('[data-avail-minutes]').selectOption('20');
-await sheet('[data-action="pl-avail-save"]').click();
-assert.match(await day.locator('.avail-chip').innerText(), /20 min · this week/);
-await page.click('[data-action="pl-week"][data-delta="7"]');
-await page.locator('.strip-day').nth((await page.evaluate((d) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7, today))).click();
-assert.doesNotMatch(await day.locator('.avail-chip').innerText(), /this week/);
-await page.click('[data-action="pl-week"][data-delta="0"]');
+assert.equal(await day.locator('.avail-chip').count(), 0, 'no per-day time chip');
+await page.click('[data-action="pl-week-menu"]');
+assert.equal(await page.locator('.menu-item', { hasText: 'Availability' }).count(), 0);
+await page.click('[data-action="pl-suggest-open"]');
+await sheet(`[data-wt-date="${today}"]`).selectOption('30');
+await sheet('[data-sg="runs"]').selectOption('1');
+await sheet('[data-sg="strength"]').selectOption('0');
+await sheet('[data-action="pl-times-go"]').click();
+assert.match(await page.locator('.time-summary').innerText(), /30 min/);
+assert.ok(await page.locator('.proposal').count() >= 1, 'suggestion shown straight away');
+await page.click('[data-action="pl-tab"][data-view="week"]');
 await pick(today);
 
 // 2. Add the Garmin test run and a strength session; refresh persists both
