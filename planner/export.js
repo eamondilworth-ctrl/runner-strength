@@ -6,6 +6,7 @@
 import { addDays, formatDay } from './dates.js';
 import { formatPace, normalisePace, workoutTotals, STEP_TYPE_NAMES } from './runs.js';
 import { enrich } from './trace.js';
+import { intervalRows } from './laps.js';
 
 const pace = (sec) => (sec ? `${formatPace(sec)}/km` : '–');
 const clock = (sec) => {
@@ -105,8 +106,18 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
 
   const laps = act.laps || [];
   if (laps.length) {
+    // Each lap is labelled with the workout step it belongs to (warm up, run N,
+    // recovery, cool down), matched to the plan or to Intervals' lap types.
+    const { structured, rows, total } = intervalRows(laps, s.unplanned ? null : s.run);
+    const name = (r) => (r.n ? `${r.label} ${r.n}` : r.label);
+    const fmt = (x) => [x.km != null ? x.km.toFixed(2) : '–', clock(x.seconds), x.pace ? formatPace(x.pace) : '–', x.avgHr || '–'];
+    if (structured) {
+      L.push('', 'INTERVALS (watch laps grouped by workout step)');
+      L.push(table(['Step', 'Km', 'Time', 'Pace/km', 'HR'], [...rows.map((r) => [name(r), ...fmt(r)]), ['Total', ...fmt(total)]]));
+    }
+    const step = new Map(); rows.forEach((r) => r.laps.forEach((l) => step.set(l, structured ? name(r) : 'lap')));
     L.push('', 'WATCH LAPS');
-    L.push(table(['Lap', 'Km', 'Time', 'Pace/km', 'HR', 'Type'], laps.map((l, i) => [i + 1, l.km != null ? l.km.toFixed(2) : '–', clock(l.seconds), l.pace ? formatPace(l.pace) : '–', l.avgHr || '–', (l.type || '').toLowerCase() || '–'])));
+    L.push(table(['Lap', 'Km', 'Time', 'Pace/km', 'HR', ...(structured ? ['Step'] : [])], laps.map((l, i) => [i + 1, ...fmt(l), ...(structured ? [step.get(l) || '–'] : [])])));
   }
 
   const km = Array.isArray(points) ? kmSplits(points) : [];
