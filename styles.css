@@ -999,3 +999,4 @@ html, body { overscroll-behavior: none; }
 .avail-summary li.rest { background: var(--track); color: var(--muted); }
 details.more-options summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 700; }
 details.more-options[open] summary { margin-bottom: 6px; }
+.rename-form .primary-button { margin-top: 12px; }
