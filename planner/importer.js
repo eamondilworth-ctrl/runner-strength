@@ -15,7 +15,7 @@ export function buildPrompt({ weekStart, availability, paces, focus, planned = [
   const days = weekDates(weekStart).map((d) => {
     const a = availability(d);
     const already = planned.filter((p) => p.date === d).map((p) => p.label);
-    const free = today && d < today ? 'already passed, plan nothing' : a.available ? `up to ${a.minutes} min` : 'rest day';
+    const free = today && d < today ? 'already passed, plan nothing' : !a.available ? 'rest day' : a.minutes == null ? 'flexible' : `up to ${a.minutes} min`;
     return `- ${formatDay(d, { weekday: 'long', day: 'numeric', month: 'short' })} (${d}): ${free}${already.length ? `; already planned: ${already.join(', ')}` : ''}`;
   }).join('\n');
   const paceLines = Object.keys(PACE_NAMES).filter((k) => paces[k]).map((k) => `- ${PACE_NAMES[k]}: ${formatPace(paces[k].slow)}-${formatPace(paces[k].fast)} /km`).join('\n');

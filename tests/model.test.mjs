@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyPlanner, loadPlanner, availabilityFor, setDayOverride, setDefaultAvailability, addSession, moveSession, duplicateSession,
+  emptyPlanner, loadPlanner, availabilityFor, setDayOverride, addSession, moveSession, duplicateSession,
   removeSession, setStatus, weekTotals, eventPayload, syncStatus, sendItem, applyResults, recordFailed, markAttempt, runsToSend,
   suggestWeek, acceptSuggestion, externalId, sessionsInWeek,
 } from '../planner/model.js';
 import { garminTestWorkout, makeTemplate } from '../planner/runs.js';
-import { todayInSydney, weekStartOf, dayIndex } from '../planner/dates.js';
+import { todayInSydney, weekStartOf, dayIndex, weekDates } from '../planner/dates.js';
 
 const MON = '2026-12-07';
 const THU = '2026-12-10';
@@ -33,10 +33,23 @@ test('single-date override does not change other weeks', () => {
   setDayOverride(p, THU, { available: false, minutes: 0 });
   assert.equal(availabilityFor(p, THU).available, false);
   assert.equal(availabilityFor(p, '2026-12-17').available, true);
-  assert.equal(availabilityFor(p, '2026-12-17').minutes, 45);
-  setDefaultAvailability(p, 3, { available: true, minutes: 30 });
-  assert.equal(availabilityFor(p, '2026-12-17').minutes, 30);
-  assert.equal(availabilityFor(p, THU).available, false, 'override still wins');
+  assert.equal(availabilityFor(p, '2026-12-17').minutes, null, 'no usual week: other dates have no time set');
+});
+
+test('old saved usual week is dropped on load', () => {
+  const p = loadPlanner({ defaultAvailability: Array.from({ length: 7 }, () => ({ available: true, minutes: 45 })) });
+  assert.equal(p.defaultAvailability, undefined);
+  assert.equal(availabilityFor(p, MON).minutes, null);
+});
+
+test('suggestions use the time given for that week, unset days count as 1 h', () => {
+  const p = emptyPlanner();
+  weekDates(MON).forEach((d, i) => setDayOverride(p, d, i === 6 ? { available: true, minutes: 120 } : i === 2 ? { available: true, minutes: 30 } : { available: false, minutes: 0 }));
+  const sg = suggestWeek(p, MON, { today: '2026-12-01', runs: 2, strength: 0, programWeek: 1 });
+  assert.deepEqual(sg.proposals.map((x) => x.date).sort(), ['2026-12-09', '2026-12-13']);
+  assert.ok(sg.proposals.find((x) => x.date === '2026-12-09').minutes <= 30);
+  const free = suggestWeek(emptyPlanner(), MON, { today: '2026-12-01', runs: 3, strength: 0, programWeek: 1 });
+  assert.ok(free.proposals.every((x) => x.minutes <= 60));
 });
 
 test('planner survives JSON round trip (refresh)', () => {
@@ -159,7 +172,7 @@ test('suggestions respect availability, keep pinned and existing sessions, and e
 
 test('suggestions never exceed availability and report conflicts with fixes', () => {
   const p = emptyPlanner();
-  p.defaultAvailability = Array.from({ length: 7 }, (_, i) => (i < 2 ? { available: true, minutes: 30 } : { available: false, minutes: 0 }));
+  weekDates(MON).forEach((d, i) => setDayOverride(p, d, i < 2 ? { available: true, minutes: 30 } : { available: false, minutes: 0 }));
   const sg = suggestWeek(p, MON, { today: '2026-12-01', runs: 4, strength: 1, programWeek: 1 });
   for (const pr of sg.proposals) assert.ok(pr.minutes <= 30);
   assert.ok(sg.conflicts.length > 0);
