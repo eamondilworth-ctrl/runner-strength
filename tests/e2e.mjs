@@ -487,6 +487,13 @@ if (process.env.ACT_SHOT2) {
   await page.evaluate(() => { document.querySelector('.sheet .sheet-body, .sheet')?.scrollTo?.(0, 0); document.querySelectorAll('.sheet *').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }); });
   await page.screenshot({ path: process.env.ACT_SHOT2 });
 }
+// Export run: opens the share sheet with a plain-text summary (stubbed here)
+await page.evaluate(() => { window.__shared = null; navigator.share = async (d) => { window.__shared = d; }; });
+await sheet('[data-action="pl-export-run"]').click();
+await page.waitForFunction(() => window.__shared);
+const exported = await page.evaluate(() => window.__shared.text);
+for (const want of ['ACTUAL', '- Distance: 6.4 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'HR DRIFT', 'Please analyse']) assert.ok(exported.includes(want), `export has ${want}`);
+if (process.env.EXPORT_TEXT) (await import('node:fs')).writeFileSync(process.env.EXPORT_TEXT, exported);
 // unlinking puts it back to planned for good
 await sheet('.sheet-more').click();
 await sheet('[data-action="pl-status"][data-status="planned"]').click();

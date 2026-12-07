@@ -983,3 +983,5 @@ html, body { overscroll-behavior: none; }
   .run-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.9) contrast(.9); }
   .run-map { background: #1b1f1d; }
 }
+.act-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.act-actions .act-link { margin: 0 0 0 auto; }

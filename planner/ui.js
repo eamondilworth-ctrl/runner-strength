@@ -19,6 +19,7 @@ import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fet
 import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich } from './trace.js';
 import { loadSummary, loadNote, LOAD_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
+import { runReport } from './export.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -523,7 +524,10 @@ export function createPlanner(ctx) {
       <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
       <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
       ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts')}
-      <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Open in Intervals.icu ↗</a>
+      <div class="act-actions">
+        <button type="button" class="quiet-button small" data-action="pl-export-run" data-id="${s.id}">Export run</button>
+        <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
+      </div>
     </div>`;
   }
 
@@ -1491,6 +1495,19 @@ export function createPlanner(ctx) {
       const s = planner.sessions[b.dataset.id];
       ui.sheet = null;
       ctx.startStrength(s.strength.session, s.strength.programWeek, s.id);
+    },
+    'pl-export-run': async (b) => {
+      const s = planner.sessions[b.dataset.id];
+      const act = s?.result?.activity;
+      if (!act) return;
+      const pts = ui.streams.get(act.id);
+      const text = runReport({ session: s, act, points: Array.isArray(pts) ? pts : null, extra: ui.streamExtra.get(act.id) || {}, planner, today: today() });
+      // iPhone share sheet (Claude, ChatGPT, Mail, Notes, Copy…); copy to clipboard where there's none.
+      if (navigator.share) {
+        try { await navigator.share({ title: `Run ${act.date}`, text }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+      }
+      try { await navigator.clipboard.writeText(text); notify('Run summary copied. Paste it into any chat or email.'); } catch { notify('Export failed. Try again.', 'warn'); }
+      ctx.render();
     },
     'pl-copy': async (b) => {
       const s = planner.sessions[b.dataset.id];
