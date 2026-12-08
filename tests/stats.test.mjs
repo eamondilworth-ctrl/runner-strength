@@ -58,3 +58,19 @@ test('charts draw one bar or point per column with tap targets', () => {
   assert.match(line, /class="pt"/); // lone night still shows
   assert.equal(lineChart({ id: 'x', points: [{ v: null }], sel: 0 }), '');
 });
+
+test('recovery trend: 7-day average, usual range from the 28 nights before, status', async () => {
+  const { recoveryTrend, rangeStatus, usualRange } = await import('../planner/stats.js');
+  const w = {};
+  for (let i = 0; i < 40; i++) { const d = new Date(Date.parse('2026-11-01T00:00:00Z') + i * 864e5).toISOString().slice(0, 10); w[d] = { hrv: i % 2 ? 50 : 60 }; }
+  const r = usualRange(w, 'hrv', '2026-12-10');
+  assert.equal(r.mean, 55); assert.equal(r.lo, 50); assert.equal(r.hi, 60);
+  // Last three nights drop: the 7-day average falls below the range.
+  w['2026-12-08'] = { hrv: 30 }; w['2026-12-09'] = { hrv: 30 }; w['2026-12-10'] = { hrv: 30 };
+  const pts = recoveryTrend(w, 'hrv', '2026-12-10', 28);
+  assert.equal(pts.length, 28);
+  assert.equal(pts[27].v, 30);
+  assert.equal(rangeStatus(pts[27]), 'below');
+  assert.equal(rangeStatus(pts[0]), 'usual');
+  assert.equal(usualRange({}, 'hrv', '2026-12-10'), null);
+});

@@ -97,3 +97,41 @@ export function seriesSummary(series) {
     count: have.length,
   };
 }
+
+// Recovery trend: each day's value, its 7-day average, and the usual range
+// (mean ± 1 SD of the 28 nights before it, like Garmin's HRV baseline).
+export const BASE_DAYS = 28;
+const sd = (xs, m) => Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / xs.length);
+const valsBetween = (wellness, key, from, to) => {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) { const v = wellness?.[d]?.[key]; if (typeof v === 'number' && v > 0) out.push(v); }
+  return out;
+};
+
+export function avg7(wellness, key, date) {
+  const v = valsBetween(wellness, key, addDays(date, -6), date);
+  return v.length >= 3 ? mean(v) : null;
+}
+
+export function usualRange(wellness, key, date) {
+  const v = valsBetween(wellness, key, addDays(date, -BASE_DAYS), addDays(date, -1));
+  if (v.length < 10) return null;
+  const m = mean(v);
+  const half = Math.max(sd(v, m), m * 0.03); // never a band so thin every night falls outside it
+  return { mean: m, lo: m - half, hi: m + half };
+}
+
+export function recoveryTrend(wellness, key, today, days = 28) {
+  return Array.from({ length: days }, (_, i) => {
+    const date = addDays(today, i - days + 1);
+    const raw = wellness?.[date]?.[key];
+    const r = usualRange(wellness, key, date);
+    return { date, v: typeof raw === 'number' && raw > 0 ? raw : null, avg: avg7(wellness, key, date), lo: r ? r.lo : null, hi: r ? r.hi : null };
+  });
+}
+
+// Where the latest 7-day average sits against the usual range: 'below' | 'usual' | 'above' | null.
+export function rangeStatus(point) {
+  if (!point || point.avg == null || point.lo == null) return null;
+  return point.avg < point.lo ? 'below' : point.avg > point.hi ? 'above' : 'usual';
+}
