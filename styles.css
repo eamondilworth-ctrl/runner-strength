@@ -1180,3 +1180,73 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .night-tiles.four .nt-label svg { width: 12px; height: 12px; }
 .night-tiles.four .night-tile small { font-size: 10px; }
 .rec-metric.four button { font-size: 12.5px; }
+
+/* ---------------------------------------------------------------------------
+   Vibrant look (v4): crisp whites and near-blacks, neutral greys (no warm or
+   green tint), more saturated session colours. Same colour meanings as before.
+   --------------------------------------------------------------------------- */
+:root {
+  --ink: #0b0d10; --strip-ink: #0b0d10; --muted: #5a6370;
+  --paper: #ffffff; --card: #ffffff; --canvas: #f1f3f6;
+  --line: #e3e6eb; --soft: #e9ecf0; --track: #eceff3;
+  --green: #0b9b63; --green-dark: #087a4e; --sage: #e5f7ee; --sage-strong: #c9eedb;
+  --orange: #f76b15; --orange-ink: #b9470b; --orange-pale: #fff1e7; --orange-line: #ffd2b3;
+  --blue: #1a6fe8; --blue-pale: #e8f1ff; --bb: #7b3ff2; --danger: #e5242b;
+  --k-easy-a: #12a84a; --k-easy-b: #7fd11f; --k-easy: #2fb93c;
+  --k-recovery-a: #0c7a50; --k-recovery-b: #3cbf7a; --k-recovery: #16975f;
+  --k-tempo-a: #f2a200; --k-tempo-b: #ff7a00; --k-tempo: #f79200;
+  --k-intervals-a: #ff6a13; --k-intervals-b: #e5192f; --k-intervals: #f24420;
+  --k-long-a: #5420d8; --k-long-b: #a06bff; --k-long: #7438f0;
+  --k-strides-a: #0a5fa8; --k-strides-b: #12c7b0; --k-strides: #0f9fa8;
+  --k-custom-a: #34435f; --k-custom-b: #7f93ba; --k-custom: #56698f;
+  --k-strength-a: #14181e; --k-strength-b: #56616f; --k-strength: #3b4450;
+  --sa-a: #0057c8; --sa-b: #1fc3e6; --sb-a: #b3125f; --sb-b: #ff5f8f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f7f8fa; --strip-ink: #f7f8fa; --muted: #a8b0ba;
+    --paper: #0b0c0e; --canvas: #000000; --card: #16181c;
+    --line: #2b2f35; --soft: #262a30; --track: #23272d;
+    --green: #2ee39a; --green-dark: #5cebb2; --on-green: #04140d; --sage: #0d2a1e; --sage-strong: #134030;
+    --orange: #ff8a3d; --orange-ink: #ffab70; --orange-pale: #2a1608; --orange-line: #5a2f12;
+    --blue: #5aa8ff; --blue-pale: #0f1e33; --bb: #b294ff; --danger: #ff5a5f;
+    --k-strength-a: #4a5361; --k-strength-b: #8d99a8; --k-strength: #8d99a8;
+  }
+  .overview, .week-head, .workout-card, .glance, .empty-day, .settings,
+  .planner .add-button, .ov-week .glance, .favourites, .status-card, .night-card { border-color: #262a30; }
+  .sheet { background: #16181c; border-top-color: #2b2f35; }
+  .tabs { background: rgba(14, 15, 18, .94); border-top-color: #22262b; }
+  .tab, .strip-name { color: #a8b0ba; }
+}
+.brand-mark { background: linear-gradient(135deg, #0b9b63, #12c7b0); }
+.strip-day.missed .strip-num { color: var(--danger); }
+
+/* Week progress ring next to "This week" */
+.week-ring { position: relative; flex: none; width: 46px; height: 46px; display: grid; place-items: center; }
+.week-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.week-ring .wr-track { fill: none; stroke: var(--soft); stroke-width: 5; }
+.week-ring .wr-fill { fill: none; stroke: url(#wr-grad); stroke-width: 5; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+.week-ring .wr-a { stop-color: var(--green); }
+.week-ring .wr-b { stop-color: #12c7b0; }
+.week-ring b { position: relative; font-size: 15px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.week-ring b small { font-size: 11px; font-weight: 700; color: var(--muted); }
+.week-ring.full b small { color: var(--green); }
+
+/* Home workout cards as bold colour pills, like the Plan tab */
+.workout-card { border: 0; border-radius: 20px; background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; box-shadow: 0 6px 18px color-mix(in srgb, var(--k) 28%, transparent); }
+.workout-card::before { display: none; }
+.workout-card .wc-main { color: #fff; padding: 14px 8px 14px 18px; gap: 4px; }
+.workout-card .wc-title { font-size: 19px; text-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.workout-card .wc-when, .workout-card .wc-result { color: rgba(255,255,255,.92); font-weight: 600; }
+.workout-card .wc-result { font-size: 13px; }
+.workout-card .wc-side { padding: 12px 14px 12px 0; }
+.workout-card .wc-side .wc-check { border-color: rgba(255,255,255,.75); background: rgba(255,255,255,.14); color: var(--k); }
+.workout-card .wc-side .wc-check.on { border-color: #fff; background: #fff; }
+.workout-card .wc-go { background: #fff; color: var(--k); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.workout-card .pill { background: rgba(255,255,255,.22); color: #fff; border: 0; }
+.workout-card .pill.sync-failed { background: #fff; color: var(--danger); }
+.workout-card.completed { box-shadow: 0 3px 10px color-mix(in srgb, var(--k) 18%, transparent); }
+.workout-card.skipped { opacity: .45; }
+@media (prefers-color-scheme: dark) { .workout-card { border: 0; box-shadow: none; } }
+.workout-card.swipe-done-hint { box-shadow: 0 0 0 3px var(--canvas), 0 0 0 6px var(--green); }
+.week-nav-label > .week-ring { display: grid; place-items: center; }

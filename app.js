@@ -484,7 +484,7 @@ function setWarm(id, value) {
 const brandMark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="15.5" cy="4.5" r="2.1" fill="#f0a05a"/><path d="m13.8 7.4-3.1 3.2-3.2.4m3.2-.4 3.8 2.2 2.5-1.5m-9.5-.3 1.8 4.1-3 4.1m8.2-6.4 1 4.2 4.2 2.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const topbar = (back) => `<header class="topbar">
-  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'Home' : 'Strength'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Runner Strength</span></div>${planner.cog()}`}
+  ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'Home' : 'Strength'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Run Studio</span></div>${planner.cog()}`}
   ${back ? `<span class="topbar-meta">Week ${state.week} · Session ${state.activeSession}</span>` : ''}
 </header>`;
 
@@ -744,7 +744,7 @@ function render() {
   const app = document.getElementById('app');
   const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
   app.innerHTML = html;
-  document.title = state.view === 'home' ? 'Strength · Runner Strength' : state.view === 'planner' ? `${planner.title()} · Runner Strength` : `Session ${state.activeSession} · Runner Strength`;
+  document.title = state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `Session ${state.activeSession} · Run Studio`;
   document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home');
   if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());

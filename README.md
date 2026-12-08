@@ -1,4 +1,4 @@
-# Runner Strength
+# Run Studio
 
 A phone-friendly bodyweight strength routine for runners. It is a static web app with no sign-in, no tracking and no build step. Progress is saved in the browser on your phone.
 
