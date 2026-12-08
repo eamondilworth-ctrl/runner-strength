@@ -36,6 +36,7 @@ export function emptyPlanner() {
     prefs: { runs: 3, strength: 2, longRunDay: 6, sendStartTime: false, focus: 'general', spacing: {} },
     pendingDeletes: [],   // Intervals events still to remove after a planned run was deleted
     ignoredActivities: [], // Intervals run ids the person unlinked; never matched again
+    wellness: {},         // 'YYYY-MM-DD' -> { sleep, score, hrv, rhr } from Intervals (Garmin)
     intervals: { endpoint: DEFAULT_PROXY },
   };
 }
@@ -55,6 +56,7 @@ export function loadPlanner(raw) {
   if (!Array.isArray(p.pendingDeletes)) p.pendingDeletes = [];
   if (!Array.isArray(p.ignoredActivities)) p.ignoredActivities = [];
   if (!p.load || typeof p.load !== 'object') p.load = null; // running load summary from the last pull
+  if (!p.wellness || typeof p.wellness !== 'object' || Array.isArray(p.wellness)) p.wellness = {}; // date -> { sleep, score, hrv, rhr }
   return p;
 }
 
