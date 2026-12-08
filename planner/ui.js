@@ -232,6 +232,7 @@ export function createPlanner(ctx) {
         <div class="workout-list" data-drop-date="${sel}">
           ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
+        ${sel === today() ? nightLine() : ''}
 
         <div class="week-status">${toSend.length || planner.pendingDeletes.length
           ? `<button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button>`
@@ -527,6 +528,18 @@ export function createPlanner(ctx) {
         <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
       </div>
     </div>`;
+  }
+
+  // Home, today only: one small line with last night's numbers (plain values, no grading).
+  function nightLine() {
+    const w = wellnessFor(planner.wellness, today());
+    if (!w) return '';
+    const bits = [
+      w.sleep ? `Sleep <strong>${sleepText(w.sleep)}</strong>${w.score ? ` (${Math.round(w.score)})` : ''}` : '',
+      w.hrv ? `HRV <strong>${Math.round(w.hrv)} ms</strong>` : '',
+      w.rhr ? `RHR <strong>${Math.round(w.rhr)}</strong>` : '',
+    ].filter(Boolean);
+    return `<p class="night-line" aria-label="Last night">Last night · ${bits.join(' · ')}</p>`;
   }
 
   // Last night's sleep, HRV and resting HR on the run's day, with the 7-day average before it as plain numbers.

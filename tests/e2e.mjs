@@ -486,6 +486,11 @@ assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStree
 assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 // Last night's sleep, HRV and resting HR, with the 7-day average as plain numbers
 assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
+await page.keyboard.press('Escape');
+assert.match(await page.locator('.night-line').innerText(), /Last night · Sleep 6h 05m \(71\) · HRV 52 ms · RHR 51/);
+if (process.env.HOME_SHOT) await page.screenshot({ path: process.env.HOME_SHOT });
+await doneCard.locator('.wc-main').click();
+await page.waitForSelector('.sheet .act-box .well-strip');
 if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: process.env.ACT_SHOT0 }); await page.setViewportSize({ width: 390, height: 664 }); }
 await sheet('[data-action="pl-act-tab"][data-tab="splits"]').click();
 await page.waitForSelector('.sheet .act-laps tbody tr:nth-child(3)');
