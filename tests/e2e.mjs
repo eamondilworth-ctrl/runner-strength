@@ -494,6 +494,13 @@ assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
 await page.keyboard.press('Escape');
 assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*Resting HR\s+51\s*bpm/);
+// Tapping a tile opens Recovery on that metric
+await page.click('.night-tile.sleep');
+await page.waitForSelector('.stat-card.rc.sleep');
+await page.click('nav.tabs [data-view="week"]');
+await page.click('.night-tile.rhr');
+await page.waitForSelector('.stat-card.rc.rhr');
+await page.click('nav.tabs [data-view="week"]');
 if (process.env.HOME_SHOT) await page.screenshot({ path: process.env.HOME_SHOT });
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box .well-strip');
@@ -601,6 +608,7 @@ await page.click('[data-action="pl-ov-mode"][data-mode="weeks"]');
 
 // 20. Overview tab: summary table, running chart + load card, recovery trends, strength
 await page.click('nav.tabs [data-view="overview"]');
+await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
 await page.waitForSelector('.stats-page .stat-table');
 assert.match(await page.locator('.stat-table').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
 assert.match(await page.locator('.stats-page .well-strip').innerText(), /Sleep[\s\S]*HRV[\s\S]*Resting HR/);
@@ -614,6 +622,7 @@ assert.match(await page.locator('.stat-readout').innerText(), /load/);
 // Running load card: 7 days vs 4-week average, fitness / fatigue / form
 assert.match(await page.locator('.load-card').innerText(), /Last 7 days\s+52[\s\S]*4-week avg\s+28[\s\S]*Fitness\s+38[\s\S]*Fatigue\s+48[\s\S]*Form\s+−10/);
 await page.click('[data-action="pl-stat-tab"][data-tab="recovery"]');
+await page.click('[data-action="pl-rec-key"][data-key="hrv"]');
 assert.equal(await page.locator('.stat-card .mini-chart.trend').count(), 1);
 assert.match(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night\s+52 ms/);
 await page.locator('.stat-card.hrv .hit').nth(20).click();

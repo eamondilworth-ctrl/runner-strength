@@ -1079,7 +1079,7 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .mini-chart .dot { fill: var(--c); stroke: var(--card); stroke-width: 2; }
 .mini-chart.run, .mini-chart.hrv { --c: var(--green); }
 .mini-chart.str { --c: var(--orange); }
-.mini-chart.rhr { --c: var(--danger); }
+.mini-chart.rhr { --c: var(--orange); }
 .mini-chart.sleep { --c: var(--blue); }
 @media (prefers-color-scheme: dark) { .stat-card { border: 1px solid #2f363c; } }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1098,7 +1098,7 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .rc-key .key-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c); opacity: .45; }
 .rc-key .key-band { width: 12px; height: 8px; border-radius: 2px; background: var(--c); opacity: .2; }
 .stat-card.rc { --c: var(--green); }
-.stat-card.rc.rhr { --c: var(--danger); }
+.stat-card.rc.rhr { --c: var(--orange); }
 .stat-card.rc.sleep { --c: var(--blue); }
 .rc-sentence { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--sage); font-size: 13px; color: var(--ink); }
 .rc-sentence.off { background: var(--orange-pale); border: 1px solid var(--orange-line); color: var(--orange-ink); }
@@ -1129,7 +1129,7 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .night-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .night-tile { --c: var(--green); min-width: 0; padding: 9px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--c) 9%, var(--card)); }
 .night-tile.sleep { --c: var(--blue); }
-.night-tile.rhr { --c: var(--danger); }
+.night-tile.rhr { --c: var(--orange); }
 .nt-label { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap; }
 .nt-label svg { width: 14px; height: 14px; fill: none; stroke: var(--c); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .night-tile strong { display: block; margin: 3px 0 6px; font-size: 19px; font-weight: 760; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1140,3 +1140,8 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .meter .usual { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--c); opacity: .35; }
 .meter b { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--card); }
 @media (prefers-color-scheme: dark) { .night-card { border: 1px solid #2f363c; box-shadow: none; } .night-tile { background: color-mix(in srgb, var(--c) 12%, var(--card)); } }
+/* Last night tiles open their own Recovery chart */
+.night-card { cursor: default; }
+.night-tile { display: block; width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.night-tile:active { filter: brightness(.96); }
+.night-more { padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 650; color: var(--muted); cursor: pointer; }
