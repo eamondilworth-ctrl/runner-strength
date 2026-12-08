@@ -555,18 +555,18 @@ export function createPlanner(ctx) {
     const tile = (key, label, value, sub) => {
       const r = usualRange(planner.wellness, key, today());
       const raw = key === 'sleep' ? w.sleep : key === 'hrv' ? w.hrv : w.rhr;
-      return `<div class="night-tile ${key}"><span class="nt-label"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>${label}</span><strong>${value || '–'}</strong>${rangeMeter(raw, r)}<small>${sub}</small></div>`;
+      return `<button type="button" class="night-tile ${key}" data-action="pl-open-recovery" data-key="${key}" aria-label="${label} trend"><span class="nt-label"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>${label}</span><strong>${value || '–'}</strong>${rangeMeter(raw, r)}<small>${sub}</small></button>`;
     };
     const usual = (key, f) => { const r = usualRange(planner.wellness, key, today()); return r ? `Usual ${f(r.lo)}–${f(r.hi)}` : '&nbsp;'; };
     const hShort = (v) => `${Math.floor(v / 3600)}h${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
-    return `<button type="button" class="night-card" data-action="pl-open-recovery" aria-label="Last night: sleep, HRV and resting heart rate. Open recovery trends.">
-      <span class="night-head"><span>Last night</span><span class="night-more">Trends ›</span></span>
+    return `<section class="night-card" aria-label="Last night">
+      <span class="night-head"><span>Last night</span><button type="button" class="night-more" data-action="pl-open-recovery">Trends ›</button></span>
       <span class="night-tiles">
         ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep) : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
         ${tile('hrv', 'HRV', w.hrv ? `${Math.round(w.hrv)}<em>ms</em>` : '', usual('hrv', Math.round))}
         ${tile('rhr', 'Resting HR', w.rhr ? `${Math.round(w.rhr)}<em>bpm</em>` : '', usual('rhr', Math.round))}
       </span>
-    </button>`;
+    </section>`;
   }
 
   // Last night's sleep, HRV and resting HR on the run's day, with the 7-day average before it as plain numbers.
@@ -1544,7 +1544,7 @@ export function createPlanner(ctx) {
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
     'pl-stat-tab': (b) => { ui.statTab = b.dataset.tab; ui.statPick = {}; ctx.render(); },
     'pl-stat-metric': (b) => { ui.statMetric = { ...(ui.statMetric || {}), [b.dataset.chart]: b.dataset.metric }; ctx.render(); },
-    'pl-open-recovery': () => { ui.view = 'overview'; ui.statTab = 'recovery'; ui.statPick = {}; ui.sheet = null; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-open-recovery': (b) => { if (b.dataset.key) ui.recKey = b.dataset.key; ui.view = 'overview'; ui.statTab = 'recovery'; ui.statPick = {}; ui.sheet = null; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render(); },
     'pl-rec-key': (b) => { ui.recKey = b.dataset.key; ui.statPick = {}; ctx.render(); },
     'pl-rec-days': (b) => { ui.recDays = Number(b.dataset.days); ui.statPick = {}; ctx.render(); },
     'pl-stat-pick': (b) => { ui.statPick = { ...(ui.statPick || {}), [b.dataset.chart]: Number(b.dataset.i) }; ctx.render(); },
