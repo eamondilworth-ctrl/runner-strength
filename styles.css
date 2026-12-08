@@ -1130,7 +1130,7 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .night-tile { --c: var(--green); min-width: 0; padding: 9px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--c) 9%, var(--card)); }
 .night-tile.sleep { --c: var(--blue); }
 .night-tile.rhr { --c: var(--orange); }
-.nt-label { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.nt-label { overflow: hidden; display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap; }
 .nt-label svg { width: 14px; height: 14px; fill: none; stroke: var(--c); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .night-tile strong { display: block; margin: 3px 0 6px; font-size: 19px; font-weight: 760; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .night-tile strong em { margin-left: 2px; font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -1145,3 +1145,38 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .night-tile { display: block; width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .night-tile:active { filter: brightness(.96); }
 .night-more { padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 650; color: var(--muted); cursor: pointer; }
+
+/* Recovery: last 7 days list (like Garmin Connect's 7-day view) */
+.wk-list { padding-bottom: 6px; }
+.wk-list.hrv { --c: var(--green); } .wk-list.rhr { --c: var(--orange); } .wk-list.sleep { --c: var(--blue); }
+.wk-list .stat-head span { white-space: normal; text-align: right; font-size: 11px; max-width: 55%; }
+.wk-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 92px; align-items: center; gap: 12px; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.wk-row:first-of-type { border-top: 0; }
+.wk-row.sel .wk-day strong { color: var(--c); }
+.wk-day strong { display: block; font-size: 15px; font-weight: 700; }
+.wk-day small, .wk-val small { display: block; font-size: 12px; color: var(--muted); }
+.wk-val { text-align: right; }
+.wk-val strong { display: block; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-meter .meter { height: 5px; }
+.wk-meter .meter b { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
+/* Summary: last 7 nights table */
+.wk-table th.sleep, .wk-table th.hrv, .wk-table th.rhr, .wk-table td { cursor: pointer; }
+.wk-table thead th.sleep { color: var(--blue); } .wk-table thead th.hrv { color: var(--green); } .wk-table thead th.rhr { color: var(--orange-ink); }
+.wk-table tbody td { font-weight: 600; }
+.wk-table tbody td:nth-child(3) { color: inherit; font-weight: 600; }
+.wk-table tr.today th, .wk-table tr.today td { font-weight: 800; color: var(--ink); }
+.wk-units { margin: 4px 0 0; font-size: 11px; color: var(--muted); text-align: right; }
+
+/* Garmin Body Battery (only shown when Intervals has it) */
+:root { --bb: #6a4fc9; }
+@media (prefers-color-scheme: dark) { :root { --bb: #b4a2f5; } }
+.night-tile.bb, .stat-card.rc.bb, .mini-chart.bb, .wk-list.bb { --c: var(--bb); }
+.wk-table thead th.bb { color: var(--bb); }
+.night-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.night-tiles.four .night-tile { padding: 8px 8px 7px; }
+.night-tiles.four .night-tile strong { font-size: 17px; }
+.night-tiles.four .night-tile strong em { font-size: 10px; }
+.night-tiles.four .nt-label { font-size: 10px; gap: 3px; }
+.night-tiles.four .nt-label svg { width: 12px; height: 12px; }
+.night-tiles.four .night-tile small { font-size: 10px; }
+.rec-metric.four button { font-size: 12.5px; }

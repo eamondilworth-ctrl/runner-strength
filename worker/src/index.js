@@ -30,7 +30,7 @@
 // It never lists or clears the calendar and never touches other events or activities.
 
 // Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
-export const WORKER_VERSION = 5; // 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
+export const WORKER_VERSION = 6; // 6: Body Battery in /wellness; 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -257,8 +257,17 @@ async function listActivities(env, url, cors) {
 export function slimWellness(w) {
   return {
     date: str(w?.id, 10), sleepSecs: num(w?.sleepSecs), sleepScore: num(w?.sleepScore),
-    hrv: num(w?.hrv), restingHR: num(w?.restingHR),
+    hrv: num(w?.hrv), restingHR: num(w?.restingHR), bodyBattery: bodyBattery(w),
   };
+}
+
+// Garmin's Body Battery has no built-in Intervals field: the Garmin sync and bridge tools
+// store it as a custom field (e.g. "BodyBatteryMax"). Take the morning high if there is one.
+export function bodyBattery(w) {
+  if (!w || typeof w !== 'object') return null;
+  const keys = Object.keys(w).filter((k) => /body_?battery/i.test(k) && num(w[k]) != null && num(w[k]) <= 100);
+  const pick = keys.find((k) => /max|high|charged|morning/i.test(k)) || keys.find((k) => !/min|low|drain/i.test(k));
+  return pick ? num(w[pick]) : null;
 }
 
 async function listWellness(env, url, cors) {
@@ -269,7 +278,7 @@ async function listWellness(env, url, cors) {
   if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
   const all = await res.json().catch(() => []);
   const days = (Array.isArray(all) ? all : []).filter((w) => isoDate(w?.id)).slice(0, 70).map(slimWellness)
-    .filter((w) => w.sleepSecs != null || w.hrv != null || w.restingHR != null);
+    .filter((w) => w.sleepSecs != null || w.hrv != null || w.restingHR != null || w.bodyBattery != null);
   return json({ ok: true, version: WORKER_VERSION, wellness: days }, 200, cors);
 }
 
