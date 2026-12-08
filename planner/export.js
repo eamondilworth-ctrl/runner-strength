@@ -7,6 +7,7 @@ import { addDays, formatDay } from './dates.js';
 import { formatPace, normalisePace, workoutTotals, STEP_TYPE_NAMES } from './runs.js';
 import { enrich, stretchGap, steadyRun } from './trace.js';
 import { intervalRows } from './laps.js';
+import { wellnessFor, wellnessLines } from './wellness.js';
 
 const pace = (sec) => (sec ? `${formatPace(sec)}/km` : '–');
 const clock = (sec) => {
@@ -73,7 +74,8 @@ function table(head, rows) {
 // input: { session, act, points?, extra?: { zones, drift }, planner, today }
 export function runReport({ session: s, act, points = null, extra = {}, planner = {}, today = null }) {
   const L = [];
-  L.push('As my running coach, give me a short analysis of the run below: two short paragraphs in plain words, no tables or bullet lists. First how it went against the plan (pacing, heart rate, anything notable), then what it means for my next few runs. I\'ll ask if I want more detail.', '');
+  const recovery = wellnessLines(wellnessFor(planner.wellness, act.date || s.date));
+  L.push(`As my running coach, give me a short analysis of the run below: two short paragraphs in plain words, no tables or bullet lists. First how it went against the plan (pacing, heart rate, anything notable${recovery.length ? ', and whether my sleep, HRV and resting HR going in help explain it' : ''}), then what it means for my next few runs${recovery.length ? ', taking my recovery into account' : ''}. I'll ask if I want more detail.`, '');
   const fb = s.result || {};
   const when = act.start ? new Date(act.start).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
   L.push(`RUN: ${act.name || s.run?.name || 'Run'}`);
@@ -104,6 +106,8 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
     const feel = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' }[fb.feel];
     L.push(`- How it felt: ${[fb.effort ? `effort ${fb.effort}/10` : '', feel].filter(Boolean).join(', ') || '–'}${fb.note ? `. Note: ${String(fb.note).replace(/\s+/g, ' ').trim()}` : ''}`);
   }
+
+  if (recovery.length) L.push('', 'RECOVERY GOING IN (Garmin via Intervals.icu)', ...recovery);
 
   const laps = act.laps || [];
   if (laps.length) {

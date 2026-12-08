@@ -15,7 +15,8 @@ import {
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
-import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams } from './intervals.js';
+import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams, fetchWellness } from './intervals.js';
+import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
 import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
 import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
@@ -231,6 +232,7 @@ export function createPlanner(ctx) {
         <div class="workout-list" data-drop-date="${sel}">
           ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
+        ${sel === today() ? nightLine() : ''}
 
         <div class="week-status">${toSend.length || planner.pendingDeletes.length
           ? `<button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button>`
@@ -511,6 +513,7 @@ export function createPlanner(ctx) {
         ${stat('Cadence', act.cadence ? `${act.cadence} spm` : '')}
         ${stat('Load', act.load ? String(act.load) : '')}
       </div>
+      ${wellnessStrip(act.date || s.date)}
       ${planned}
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       <div class="act-map">${traceBlock(act, 'map')}</div>`;
@@ -524,6 +527,34 @@ export function createPlanner(ctx) {
         <button type="button" class="quiet-button small" data-action="pl-export-run" data-id="${s.id}">Export run</button>
         <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
       </div>
+    </div>`;
+  }
+
+  // Home, today only: one small line with last night's numbers (plain values, no grading).
+  function nightLine() {
+    const w = wellnessFor(planner.wellness, today());
+    if (!w) return '';
+    const bits = [
+      w.sleep ? `Sleep <strong>${sleepText(w.sleep)}</strong>${w.score ? ` (${Math.round(w.score)})` : ''}` : '',
+      w.hrv ? `HRV <strong>${Math.round(w.hrv)} ms</strong>` : '',
+      w.rhr ? `RHR <strong>${Math.round(w.rhr)}</strong>` : '',
+    ].filter(Boolean);
+    return `<p class="night-line" aria-label="Last night">Last night · ${bits.join(' · ')}</p>`;
+  }
+
+  // Last night's sleep, HRV and resting HR on the run's day, with the 7-day average before it as plain numbers.
+  function wellnessStrip(date) {
+    const w = wellnessFor(planner.wellness, date);
+    if (!w) {
+      if (ui.wellnessState === 'stale') return '<p class="sheet-note well-note">Sleep, HRV and resting HR need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>';
+      return '';
+    }
+    const b = w.avg;
+    const cell = (label, value, sub) => `<div class="well-cell"><span>${label}</span><strong>${value}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    return `<div class="well-strip" aria-label="Recovery going into this run">
+      ${cell(`Sleep${w.score ? ` · score ${Math.round(w.score)}` : ''}`, w.sleep ? sleepText(w.sleep) : '–', b.sleep ? `7d avg ${sleepText(b.sleep)}` : '')}
+      ${cell('HRV', w.hrv ? `${Math.round(w.hrv)} ms` : '–', b.hrv ? `7d avg ${b.hrv}` : '')}
+      ${cell('Resting HR', w.rhr ? `${Math.round(w.rhr)} bpm` : '–', b.rhr ? `7d avg ${b.rhr}` : '')}
     </div>`;
   }
 
@@ -554,7 +585,8 @@ export function createPlanner(ctx) {
       <tfoot><tr class="ivl-total"><td class="ivl-name">${structured ? '<span class="ivl-n"></span>' : ''}Total</td>${cells(tot)}</tr></tfoot></table>`;
   }
 
-  const WORKER_NEEDED = 4; // matches WORKER_VERSION in worker/src/index.js
+  const WORKER_NEEDED = 5; // matches WORKER_VERSION in worker/src/index.js (5: /wellness)
+  const CHARTS_WORKER = 4; // elevation, cadence, power and HR zones came in version 4
   const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
   function traceBlock(act, tab, s = null) {
     const st = ui.streams.get(act.id);
@@ -565,7 +597,7 @@ export function createPlanner(ctx) {
       const raw = ui.streamExtra.get(act.id) || {};
       // HR drift only for steady aerobic runs; on intervals it just reflects the reps.
       const extra = steadyRun({ kind: s && !s.unplanned ? s.run?.kind : null, laps: act.laps, points: st }) ? raw : { ...raw, drift: null };
-      const old = !(Number(extra.version) >= WORKER_NEEDED) ? '<p class="sheet-note">Elevation, cadence, power and heart-rate zones need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>' : '';
+      const old = !(Number(extra.version) >= CHARTS_WORKER) ? '<p class="sheet-note">Elevation, cadence, power and heart-rate zones need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.</p>' : '';
       return `${old}${chartsHtml(st, extra) || '<p class="sheet-note">No chart data for this run.</p>'}`;
     }
     if (!routeLatLngs(st).length) return '<p class="sheet-note">No GPS in this run, so there\'s no map.</p>';
@@ -677,6 +709,7 @@ export function createPlanner(ctx) {
       const r = matchActivities(planner, all.filter((a) => String(a.start_date_local || '').slice(0, 10) >= recentFrom), { today: today() });
       const load = loadSummary(all.map(slimActivity), today());
       if (JSON.stringify(load) !== JSON.stringify(planner.load)) { planner.load = load; changed = true; }
+      if (await pullWellness()) changed = true;
       ui.lastPull = Date.now();
       planner.intervals.lastPull = new Date().toISOString();
       save();
@@ -692,6 +725,22 @@ export function createPlanner(ctx) {
       if (force) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
       return null;
     } finally { ui.pulling = false; if (changed) ctx.render(); }
+  }
+
+  // Sleep, HRV and resting HR for the last few weeks. Optional: an older proxy
+  // has no /wellness route, so the run pop-up just says to update it.
+  async function pullWellness() {
+    try {
+      const res = await fetchWellness(planner.intervals.endpoint, addDays(today(), -WELLNESS_DAYS), today());
+      ui.wellnessState = 'ok';
+      const next = mergeWellness(planner.wellness, res?.wellness, today());
+      if (JSON.stringify(next) === JSON.stringify(planner.wellness)) return false;
+      planner.wellness = next;
+      return true;
+    } catch (err) {
+      ui.wellnessState = /Body must be JSON|Not found|404/i.test(err?.message || '') ? 'stale' : 'error';
+      return false;
+    }
   }
 
   // Intervals sends planned workouts to Garmin Connect for roughly the coming

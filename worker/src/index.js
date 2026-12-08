@@ -25,10 +25,12 @@
 //   GET  /activities/:id/streams read-only: a thinned GPS trace plus pace, heart rate,
 //                        elevation, cadence and power (at most 200 points), HR drift and
 //                        HR zone times, for the run's map and charts
+//   GET  /wellness       read-only: daily sleep, HRV (rMSSD) and resting HR between two
+//                        dates (max 62 days), e.g. from Garmin via Intervals' wellness sync
 // It never lists or clears the calendar and never touches other events or activities.
 
 // Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
-export const WORKER_VERSION = 4; // 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
+export const WORKER_VERSION = 5; // 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -250,6 +252,27 @@ async function listActivities(env, url, cors) {
   return json({ ok: true, activities: runs }, 200, cors);
 }
 
+// One day's wellness record. Intervals keys it by date (id = YYYY-MM-DD); Garmin's
+// sleep goes on the morning you woke up, so the run's date has the night before.
+export function slimWellness(w) {
+  return {
+    date: str(w?.id, 10), sleepSecs: num(w?.sleepSecs), sleepScore: num(w?.sleepScore),
+    hrv: num(w?.hrv), restingHR: num(w?.restingHR),
+  };
+}
+
+async function listWellness(env, url, cors) {
+  const oldest = url.searchParams.get('oldest'); const newest = url.searchParams.get('newest');
+  if (!isoDate(oldest) || !isoDate(newest) || oldest > newest) return json({ error: 'oldest and newest must be YYYY-MM-DD' }, 400, cors);
+  if ((Date.parse(newest) - Date.parse(oldest)) / 86400000 > MAX_ACTIVITY_DAYS) return json({ error: `At most ${MAX_ACTIVITY_DAYS} days at a time` }, 400, cors);
+  const res = await intervals(env, `/wellness?oldest=${oldest}&newest=${newest}`);
+  if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
+  const all = await res.json().catch(() => []);
+  const days = (Array.isArray(all) ? all : []).filter((w) => isoDate(w?.id)).slice(0, 70).map(slimWellness)
+    .filter((w) => w.sleepSecs != null || w.hrv != null || w.restingHR != null);
+  return json({ ok: true, version: WORKER_VERSION, wellness: days }, 200, cors);
+}
+
 async function activityLaps(env, id, cors) {
   const res = await intervals(env, `/activity/${encodeURIComponent(id)}/intervals`, {}, ROOT);
   if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
@@ -387,6 +410,7 @@ async function handle(request, env) {
   }
 
   if (url.pathname === '/activities' && request.method === 'GET') return listActivities(env, url, cors);
+  if (url.pathname === '/wellness' && request.method === 'GET') return listWellness(env, url, cors);
   const lapPath = url.pathname.match(/^\/activities\/([A-Za-z0-9_-]{1,40})\/laps$/);
   if (lapPath && request.method === 'GET') return activityLaps(env, lapPath[1], cors);
   const streamPath = url.pathname.match(/^\/activities\/([A-Za-z0-9_-]{1,40})\/streams$/);

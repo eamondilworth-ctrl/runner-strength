@@ -232,3 +232,30 @@ test('extra streams: elevation, cadence (per leg doubled), power, grade; drift a
   assert.deepEqual(slimZones({ icu_hr_zones: [130, 145, 155, 165, 175], icu_hr_zone_times: [60, 1200, 600, null, 0] }), { tops: [130, 145, 155, 165, 175], secs: [60, 1200, 600, 0, 0] });
   assert.equal(slimZones({}), null);
 });
+
+test('wellness: read-only, trimmed to sleep, HRV and resting HR', async () => {
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    const u = new URL(url); calls.push({ method: init.method || 'GET', path: u.pathname + u.search });
+    if (u.pathname === '/api/v1/athlete/0/wellness') {
+      return new Response(JSON.stringify([
+        { id: '2026-12-06', sleepSecs: 26400, sleepScore: 81, hrv: 58, hrvSDNN: 70, restingHR: 46, weight: 70, comments: 'private' },
+        { id: '2026-12-07', restingHR: 48 },
+        { id: '2026-12-05', weight: 70 },
+      ]), { status: 200 });
+    }
+    return new Response('?', { status: 400 });
+  };
+  const res = await call('/wellness?oldest=2026-11-20&newest=2026-12-07');
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.version, 5);
+  assert.deepEqual(data.wellness, [
+    { date: '2026-12-06', sleepSecs: 26400, sleepScore: 81, hrv: 58, restingHR: 46 },
+    { date: '2026-12-07', sleepSecs: null, sleepScore: null, hrv: null, restingHR: 48 },
+  ]);
+  assert.deepEqual(calls.map((c) => c.method), ['GET']);
+  assert.equal(calls[0].path, '/api/v1/athlete/0/wellness?oldest=2026-11-20&newest=2026-12-07');
+  assert.equal((await call('/wellness?oldest=2026-01-01&newest=2026-12-07')).status, 400, 'range too long');
+  assert.equal((await call('/wellness?oldest=2026-11-20&newest=2026-12-07', null, { pass: 'nope' })).status, 401);
+});
