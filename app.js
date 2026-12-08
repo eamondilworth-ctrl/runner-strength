@@ -515,7 +515,8 @@ function renderHome() {
     ${topbar(false)}
     ${planner.tabs('strength')}
     <section class="page">
-      <h1 class="small-h1">Strength</h1>
+      <h1 class="small-h1">Workouts</h1>
+      ${planner.workoutsSwitch('strength')}
       <p class="lede">Two 25-minute bodyweight sessions a week.</p>
 
       <div class="week-panel" aria-label="Choose training week">
@@ -901,6 +902,10 @@ const planner = createPlanner({
   setView: (v) => { state.view = v; },
   showStrength: () => { state.view = 'home'; window.scrollTo(0, 0); render(); },
   strengthWeek: () => state.week,
+  strengthData: () => ({
+    log: state.log, setLog: state.setLog, week: state.week,
+    stepUps: [...new Set(['A', 'B'].flatMap((session) => exercises[session].filter((e) => e.kind === 'reps' && readyToProgress(exerciseHistory(state.setLog, e.id))).map((e) => e.name)))],
+  }),
   strengthStageLabel: (week) => { const st = stage(week); return `${st.label} · ${st.weekIn} of ${st.of}`; },
   sessionName: (letter) => sessionNames[letter],
   strengthProgress: (letter, week) => sessionCounts(letter, week),

@@ -1029,3 +1029,59 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .ivl-chev.open::before { transform: rotate(45deg) translate(-2px, -2px); }
 .ivl-fold .ivl-n { display: none; }
 .rename-form .primary-button { margin-top: 12px; }
+
+/* Workouts tab: Runs / Strength switch */
+.workouts-switch { margin: 4px 0 12px; }
+.small-h1 + .workouts-switch + .lede { margin-bottom: 14px; }
+
+/* Overview tab: stats and trends */
+.stats-page .small-h1 { margin-bottom: 10px; }
+.segmented.four { grid-template-columns: repeat(4, 1fr); }
+.segmented.four button { font-size: 13px; padding: 0 2px; }
+.stat-tabs { margin-bottom: 12px; }
+.stat-card { margin: 0 0 10px; padding: 12px 14px; border-radius: 18px; background: var(--card); }
+.stat-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.stat-head h2 { margin: 0; font-size: 16px; }
+.stat-head span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-head span strong { color: var(--ink); font-weight: 650; }
+.stat-readout { margin: 8px 0 2px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat-readout strong { color: var(--ink); font-weight: 700; }
+.stat-card .stat-head + .stat-readout { margin-top: 0; }
+.well-strip.flush { margin-top: 6px; padding-top: 0; border-top: 0; }
+.stat-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.stat-table th, .stat-table td { padding: 5px 0; text-align: right; }
+.stat-table thead th { font-size: 11px; font-weight: 650; color: var(--muted); padding-top: 0; }
+.stat-table tbody th { text-align: left; font-weight: 500; color: var(--muted); }
+.stat-table tbody td { font-weight: 650; }
+.stat-table tbody td:nth-child(3) { color: var(--muted); font-weight: 500; }
+.stat-table tr.grp th { padding: 9px 0 3px; font-size: 12px; font-weight: 750; letter-spacing: .02em; color: var(--ink); text-transform: uppercase; border-bottom: 1px solid var(--line); }
+.stat-table tbody tr:first-child.grp th { padding-top: 2px; }
+.stat-metric { margin-bottom: 2px; }
+.stat-metric.three { grid-template-columns: repeat(3, 1fr); }
+.stat-metric button { min-height: 32px; font-size: 13px; }
+.stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.stat-tile span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-tile strong { display: block; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-ups { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.stat-ups .chip { min-width: 0; background: var(--sage); color: var(--green-dark); }
+.stat-foot { margin: 2px 2px 0; font-size: 11px; }
+.mini-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.mini-chart .hit { fill: transparent; cursor: pointer; }
+.mini-chart .base { stroke: var(--line); stroke-width: 1; }
+.mini-chart .xl { font-size: 10px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-chart .xl.sel { fill: var(--ink); font-weight: 700; }
+.mini-chart .bar { fill: var(--c); opacity: .42; }
+.mini-chart .bar.sel { opacity: 1; }
+.mini-chart .ln { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mini-chart .pt { fill: var(--c); }
+.mini-chart .avg { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
+.mini-chart .cursor { stroke: var(--muted); stroke-width: 1; opacity: .5; }
+.mini-chart .dot { fill: var(--c); stroke: var(--card); stroke-width: 2; }
+.mini-chart.run, .mini-chart.hrv { --c: var(--green); }
+.mini-chart.str { --c: var(--orange); }
+.mini-chart.rhr { --c: var(--danger); }
+.mini-chart.sleep { --c: var(--blue); }
+@media (prefers-color-scheme: dark) { .stat-card { border: 1px solid #2f363c; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.stats-page { padding-top: 14px; }
+@media (prefers-color-scheme: dark) { .mini-chart .bar { opacity: .5; } .mini-chart.str .bar:not(.sel) { opacity: .45; } }

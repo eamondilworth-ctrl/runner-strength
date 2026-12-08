@@ -9,8 +9,9 @@ const days = [
 ];
 
 test('merge keeps recent days and drops empty ones', () => {
-  const w = mergeWellness({ '2026-10-01': { sleep: 1, hrv: 1, rhr: 1, score: null } }, [...days, { date: '2026-12-09' }, { date: 'bad', hrv: 3 }], '2026-12-08');
-  assert.equal(w['2026-10-01'], undefined);
+  const w = mergeWellness({ '2026-05-01': { sleep: 1, hrv: 1, rhr: 1, score: null }, '2026-10-01': { sleep: 2, hrv: 2, rhr: 2, score: null } }, [...days, { date: '2026-12-09' }, { date: 'bad', hrv: 3 }], '2026-12-08');
+  assert.equal(w['2026-05-01'], undefined); // past the 26 weeks kept
+  assert.equal(w['2026-10-01'].hrv, 2); // kept for the Overview trends
   assert.equal(w['2026-12-09'], undefined);
   assert.deepEqual(w['2026-12-08'], { sleep: 21900, score: 71, hrv: 52, rhr: 51 });
 });
