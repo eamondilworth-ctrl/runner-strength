@@ -22,8 +22,8 @@ import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
-import { mergeRunDays, runWeeks, longestRun, strengthWeeks, wellnessSeries, seriesSummary, WEEKS } from './stats.js';
-import { barChart, lineChart } from './minicharts.js';
+import { mergeRunDays, runWeeks, longestRun, strengthWeeks, recoveryTrend, rangeStatus, usualRange, WEEKS } from './stats.js';
+import { barChart, trendChart } from './minicharts.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -535,15 +535,38 @@ export function createPlanner(ctx) {
   }
 
   // Home, today only: one small line with last night's numbers (plain values, no grading).
+  // Home: last night's sleep, HRV and resting HR as three tiles, each with a small
+  // meter showing where the night sits against your usual range. Tap for Recovery.
+  const ICONS = {
+    sleep: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
+    hrv: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+    rhr: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
+  };
+  function rangeMeter(v, r) {
+    if (v == null || !r) return '<span class="meter empty"></span>';
+    const lo = Math.min(r.lo, v); const hi = Math.max(r.hi, v); const pad = (hi - lo) * 0.25 || 1;
+    const min = lo - pad; const max = hi + pad; const pct = (x) => Math.round(((x - min) / (max - min)) * 100);
+    const where = v < r.lo ? 'out' : v > r.hi ? 'out' : 'in';
+    return `<span class="meter"><i class="usual" style="left:${pct(r.lo)}%;width:${pct(r.hi) - pct(r.lo)}%"></i><b class="${where}" style="left:${pct(v)}%"></b></span>`;
+  }
   function nightLine() {
     const w = wellnessFor(planner.wellness, today());
     if (!w) return '';
-    const bits = [
-      w.sleep ? `Sleep <strong>${sleepText(w.sleep)}</strong>${w.score ? ` (${Math.round(w.score)})` : ''}` : '',
-      w.hrv ? `HRV <strong>${Math.round(w.hrv)} ms</strong>` : '',
-      w.rhr ? `RHR <strong>${Math.round(w.rhr)}</strong>` : '',
-    ].filter(Boolean);
-    return `<p class="night-line" aria-label="Last night">Last night · ${bits.join(' · ')}</p>`;
+    const tile = (key, label, value, sub) => {
+      const r = usualRange(planner.wellness, key, today());
+      const raw = key === 'sleep' ? w.sleep : key === 'hrv' ? w.hrv : w.rhr;
+      return `<div class="night-tile ${key}"><span class="nt-label"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>${label}</span><strong>${value || '–'}</strong>${rangeMeter(raw, r)}<small>${sub}</small></div>`;
+    };
+    const usual = (key, f) => { const r = usualRange(planner.wellness, key, today()); return r ? `Usual ${f(r.lo)}–${f(r.hi)}` : '&nbsp;'; };
+    const hShort = (v) => `${Math.floor(v / 3600)}h${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
+    return `<button type="button" class="night-card" data-action="pl-open-recovery" aria-label="Last night: sleep, HRV and resting heart rate. Open recovery trends.">
+      <span class="night-head"><span>Last night</span><span class="night-more">Trends ›</span></span>
+      <span class="night-tiles">
+        ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep) : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
+        ${tile('hrv', 'HRV', w.hrv ? `${Math.round(w.hrv)}<em>ms</em>` : '', usual('hrv', Math.round))}
+        ${tile('rhr', 'Resting HR', w.rhr ? `${Math.round(w.rhr)}<em>bpm</em>` : '', usual('rhr', Math.round))}
+      </span>
+    </button>`;
   }
 
   // Last night's sleep, HRV and resting HR on the run's day, with the 7-day average before it as plain numbers.
@@ -740,7 +763,15 @@ export function createPlanner(ctx) {
     try {
       const res = await fetchWellness(planner.intervals.endpoint, addDays(today(), -WELLNESS_DAYS), today());
       ui.wellnessState = 'ok';
-      const next = mergeWellness(planner.wellness, res?.wellness, today());
+      let days = res?.wellness || [];
+      // Once per session, fill in older nights (the Worker allows 62 days a call) so the
+      // 3-month view and its usual range have history.
+      const oldest = Object.keys(planner.wellness || {}).sort()[0];
+      if (!ui.wellBackfilled && (!oldest || oldest > addDays(today(), -100))) {
+        ui.wellBackfilled = true;
+        try { const more = await fetchWellness(planner.intervals.endpoint, addDays(today(), -WELLNESS_DAYS - 56), addDays(today(), -WELLNESS_DAYS - 1)); days = [...(more?.wellness || []), ...days]; } catch { /* the recent weeks still work */ }
+      }
+      const next = mergeWellness(planner.wellness, days, today());
       if (JSON.stringify(next) === JSON.stringify(planner.wellness)) return false;
       planner.wellness = next;
       return true;
@@ -1150,28 +1181,51 @@ export function createPlanner(ctx) {
   }
 
   function statsRecovery() {
-    const days = 28;
-    const ticksFor = (series) => [[0, shortDate(series[0].date)], [days - 1, 'Today']];
-    const card = (key, title, cls, fmt) => {
-      const series = wellnessSeries(planner.wellness, key, today(), days);
-      const sum = seriesSummary(series);
-      if (!sum.count) return '';
-      const i = pick(key, days);
-      const p = series[i];
-      const readout = p.v != null ? `${esc(formatDay(p.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · <strong>${fmt(p.v)}</strong>` : `${esc(formatDay(p.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · no data`;
-      return `<section class="stat-card ${cls}">
-        <div class="stat-head"><h2>${title}</h2><span>${sum.avg7 != null ? `7-day avg <strong>${fmt(sum.avg7)}</strong>` : ''}${sum.avgAll != null ? ` · 4-wk ${fmt(sum.avgAll)}` : ''}</span></div>
-        <p class="stat-readout">${readout}</p>
-        ${lineChart({ id: key, points: series, sel: i, cls, label: `${title}, last 4 weeks`, avg: sum.avgAll, ticks: ticksFor(series) })}
-      </section>`;
+    const days = ui.recDays === 84 ? 84 : 28;
+    const key = ['hrv', 'rhr', 'sleep'].includes(ui.recKey) ? ui.recKey : 'hrv';
+    const dayText = (d) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'short' });
+    const ticks = [[0, shortDate(addDays(today(), 1 - days))], [Math.floor(days / 2), shortDate(addDays(today(), Math.floor(days / 2) + 1 - days))], [days - 1, 'Today']];
+    const sleepY = (v) => `${Math.floor(v / 3600)}h${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
+    const M = {
+      hrv: { title: 'HRV', fmt: (v) => `${Math.round(v)} ms`, fmtY: (v) => String(Math.round(v)) },
+      rhr: { title: 'Resting HR', fmt: (v) => `${Math.round(v)} bpm`, fmtY: (v) => String(Math.round(v)) },
+      sleep: { title: 'Sleep', fmt: (v) => sleepText(v), fmtY: sleepY },
     };
-    const cards = [
-      card('hrv', 'HRV', 'hrv', (v) => `${Math.round(v)} ms`),
-      card('rhr', 'Resting HR', 'rhr', (v) => `${Math.round(v)} bpm`),
-      card('sleep', 'Sleep', 'sleep', (v) => sleepText(v)),
-    ].join('');
-    if (!cards) return `<p class="empty-hint">${ui.wellnessState === 'stale' ? 'Sleep, HRV and resting HR need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.' : 'Sleep, HRV and resting HR show here once Garmin syncs them to Intervals.icu.'}</p>`;
-    return `${cards}<p class="hint stat-foot">Last 4 weeks from Garmin via Intervals.icu. The dashed line is the 4-week average. Tap a chart to see a day.</p>`;
+    const has = (k) => Object.values(planner.wellness || {}).some((w) => w && w[k]);
+    if (!['hrv', 'rhr', 'sleep'].some(has)) return `<p class="empty-hint">${ui.wellnessState === 'stale' ? 'Sleep, HRV and resting HR need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.' : 'Sleep, HRV and resting HR show here once Garmin syncs them to Intervals.icu.'}</p>`;
+    const m = M[key];
+    const pts = recoveryTrend(planner.wellness, key, today(), days);
+    const lastIdx = pts.map((p) => p.v != null).lastIndexOf(true);
+    const picked = ui.statPick?.[key];
+    const i = Number.isInteger(picked) && picked < days ? picked : Math.max(lastIdx, days - 1);
+    const p = pts[i];
+    const latest = [...pts].reverse().find((x) => x.avg != null) || null;
+    const st = rangeStatus(latest);
+    const range = latest?.lo != null ? `${m.fmtY(latest.lo)}–${m.fmtY(latest.hi)}${key === 'sleep' ? '' : key === 'hrv' ? ' ms' : ' bpm'}` : '';
+    const where = (v, r) => (v < r.lo ? 'below' : v > r.hi ? 'above' : 'within');
+    const lastNight = pts[lastIdx];
+    let sentence = 'Your usual range shows after about two weeks of data.';
+    if (st) {
+      sentence = `Your 7-day average is ${st === 'usual' ? 'within' : st} your usual range.`;
+      if (lastNight?.v != null && lastNight.lo != null && lastIdx === days - 1) {
+        const w = where(lastNight.v, lastNight);
+        sentence += w === (st === 'usual' ? 'within' : st) ? ' Last night was too.' : ` Last night was ${w} it.`;
+      }
+    }
+    const switcher = `<div class="segmented three stat-metric rec-metric" role="tablist">${Object.entries(M).map(([k, x]) => `<button type="button" class="${key === k ? 'on' : ''}" data-action="pl-rec-key" data-key="${k}" aria-selected="${key === k}"${has(k) ? '' : ' disabled'}>${x.title}</button>`).join('')}</div>`;
+    const periods = `<div class="rec-range" role="tablist">${[[28, '4 wk'], [84, '3 mo']].map(([d, l]) => `<button type="button" class="${days === d ? 'on' : ''}" data-action="pl-rec-days" data-days="${d}" aria-selected="${days === d}">${l}</button>`).join('')}</div>`;
+    return `${switcher}
+      <section class="stat-card rc ${key}">
+        <div class="rc-nums">
+          <div><span>7-day avg</span><strong>${latest?.avg != null ? m.fmt(latest.avg) : '–'}</strong></div>
+          <div><span>Usual range</span><strong>${range || '–'}</strong></div>
+          <div class="rc-day"><span>${esc(i === days - 1 ? 'Last night' : dayText(p.date))}</span><strong>${p.v != null ? m.fmt(p.v) : '–'}</strong></div>
+        </div>
+        ${trendChart({ id: key, points: pts, sel: i, cls: key, h: 170, label: `${m.title}, last ${days === 28 ? '4 weeks' : '3 months'}`, fmtY: m.fmtY, ticks })}
+        <div class="rc-foot">${periods}<span class="rc-key"><b class="key-line"></b>7-day avg <b class="key-dot"></b>night <b class="key-band"></b>usual</span></div>
+        <p class="rc-sentence ${st && st !== 'usual' ? 'off' : ''}">${esc(sentence)}</p>
+      </section>
+      <p class="hint stat-foot">Usual range is your average ± normal night-to-night spread over the previous 4 weeks, like Garmin's HRV baseline. Tap the chart to see a night.</p>`;
   }
 
   function statsRunning({ runs }) {
@@ -1469,7 +1523,7 @@ export function createPlanner(ctx) {
 
   const actions = {
     'pl-tab': (b) => {
-      ui.swipeOpen = null;
+      ui.swipeOpen = null; ui.statPick = {};
       ui.sheet = null; ui.notice = null; ui.conn = b.dataset.view === 'intervals' ? ui.conn : null;
       let view = b.dataset.view;
       if (view === 'workouts') view = ui.workoutsSub || 'runs';
@@ -1490,6 +1544,9 @@ export function createPlanner(ctx) {
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
     'pl-stat-tab': (b) => { ui.statTab = b.dataset.tab; ui.statPick = {}; ctx.render(); },
     'pl-stat-metric': (b) => { ui.statMetric = { ...(ui.statMetric || {}), [b.dataset.chart]: b.dataset.metric }; ctx.render(); },
+    'pl-open-recovery': () => { ui.view = 'overview'; ui.statTab = 'recovery'; ui.statPick = {}; ui.sheet = null; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-rec-key': (b) => { ui.recKey = b.dataset.key; ui.statPick = {}; ctx.render(); },
+    'pl-rec-days': (b) => { ui.recDays = Number(b.dataset.days); ui.statPick = {}; ctx.render(); },
     'pl-stat-pick': (b) => { ui.statPick = { ...(ui.statPick || {}), [b.dataset.chart]: Number(b.dataset.i) }; ctx.render(); },
     'pl-lap-filter': (b) => { ui.lapFilter = b.dataset.f; ctx.render(); },
     'pl-lap-fold': (b) => { const i = Number(b.dataset.i); if (ui.lapOpen.has(i)) ui.lapOpen.delete(i); else ui.lapOpen.add(i); ctx.render(); },

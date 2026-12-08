@@ -493,7 +493,7 @@ assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 // Last night's sleep, HRV and resting HR, with the 7-day average as plain numbers
 assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
 await page.keyboard.press('Escape');
-assert.match(await page.locator('.night-line').innerText(), /Last night · Sleep 6h 05m \(71\) · HRV 52 ms · RHR 51/);
+assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*Resting HR\s+51\s*bpm/);
 if (process.env.HOME_SHOT) await page.screenshot({ path: process.env.HOME_SHOT });
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box .well-strip');
@@ -614,8 +614,16 @@ assert.match(await page.locator('.stat-readout').innerText(), /load/);
 // Running load card: 7 days vs 4-week average, fitness / fatigue / form
 assert.match(await page.locator('.load-card').innerText(), /Last 7 days\s+52[\s\S]*4-week avg\s+28[\s\S]*Fitness\s+38[\s\S]*Fatigue\s+48[\s\S]*Form\s+−10/);
 await page.click('[data-action="pl-stat-tab"][data-tab="recovery"]');
-assert.equal(await page.locator('.stat-card .mini-chart.line').count(), 3);
-assert.match(await page.locator('.stat-card.hrv .stat-readout').innerText(), /52 ms/);
+assert.equal(await page.locator('.stat-card .mini-chart.trend').count(), 1);
+assert.match(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night\s+52 ms/);
+await page.locator('.stat-card.hrv .hit').nth(20).click();
+assert.doesNotMatch(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/);
+await page.click('[data-action="pl-rec-days"][data-days="84"]');
+assert.equal(await page.locator('.stat-card.hrv .hit').count(), 84);
+assert.match(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/, 'switching range goes back to last night');
+await page.click('[data-action="pl-rec-key"][data-key="sleep"]');
+assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last night\s+6h 05m/);
+assert.match(await page.locator('.rc-sentence').innerText(), /usual range|two weeks/);
 await page.click('[data-action="pl-stat-tab"][data-tab="strength"]');
 assert.match(await page.locator('.stat-tiles').innerText(), /All sessions\s+\d+/);
 // Workouts tab remembers Runs / Strength

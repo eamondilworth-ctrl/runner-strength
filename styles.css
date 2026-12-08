@@ -1085,3 +1085,58 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .stats-page { padding-top: 14px; }
 @media (prefers-color-scheme: dark) { .mini-chart .bar { opacity: .5; } .mini-chart.str .bar:not(.sel) { opacity: .45; } }
+
+/* Recovery trends: usual-range band, nightly dots, 7-day line */
+.rec-metric { margin-bottom: 10px; }
+.rc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.rec-range { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--track); }
+.rec-range button { min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.rec-range button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.rc-key { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.rc-key b { display: inline-block; vertical-align: middle; margin: 0 3px 0 6px; }
+.rc-key .key-line { width: 12px; height: 3px; border-radius: 2px; background: var(--c); }
+.rc-key .key-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c); opacity: .45; }
+.rc-key .key-band { width: 12px; height: 8px; border-radius: 2px; background: var(--c); opacity: .2; }
+.stat-card.rc { --c: var(--green); }
+.stat-card.rc.rhr { --c: var(--danger); }
+.stat-card.rc.sleep { --c: var(--blue); }
+.rc-sentence { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--sage); font-size: 13px; color: var(--ink); }
+.rc-sentence.off { background: var(--orange-pale); border: 1px solid var(--orange-line); color: var(--orange-ink); }
+.rc-nums strong { font-size: 18px; }
+.rc-status { font-size: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.rc-status.usual { color: var(--ink); }
+.rc-status.below, .rc-status.above { color: var(--orange-ink); }
+.rc-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 6px; }
+.rc-nums span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-nums strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-nums .rc-day { text-align: right; }
+.mini-chart .grid { stroke: var(--line); stroke-width: 1; opacity: .7; }
+.mini-chart .yl { font-size: 10px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-chart .band { fill: var(--c); opacity: .14; }
+.mini-chart.trend .pt { fill: var(--c); opacity: .35; }
+.mini-chart.trend .ln { stroke-width: 2.5; }
+.mini-chart.trend .cursor { stroke: var(--ink); opacity: .35; }
+.mini-chart.rc, .mini-chart.hrv { --c: var(--green); }
+.stat-foot b { display: inline-block; vertical-align: middle; margin: 0 2px 0 4px; }
+.stat-foot .key-line { width: 14px; height: 3px; border-radius: 2px; background: var(--muted); }
+.stat-foot .key-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .5; }
+.stat-foot .key-band { width: 14px; height: 9px; border-radius: 2px; background: var(--muted); opacity: .25; }
+
+/* Home: Last night card */
+.night-card { display: block; width: 100%; margin: 12px 0 0; padding: 12px 14px 12px; border: 0; border-radius: 18px; background: var(--card); text-align: left; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+.night-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 15px; font-weight: 750; color: var(--ink); }
+.night-more { font-size: 12px; font-weight: 650; color: var(--muted); }
+.night-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.night-tile { --c: var(--green); min-width: 0; padding: 9px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--c) 9%, var(--card)); }
+.night-tile.sleep { --c: var(--blue); }
+.night-tile.rhr { --c: var(--danger); }
+.nt-label { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.nt-label svg { width: 14px; height: 14px; fill: none; stroke: var(--c); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.night-tile strong { display: block; margin: 3px 0 6px; font-size: 19px; font-weight: 760; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.night-tile strong em { margin-left: 2px; font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); }
+.night-tile small { display: block; margin-top: 5px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.meter { position: relative; display: block; height: 6px; border-radius: 99px; background: var(--track); }
+.meter.empty { opacity: .5; }
+.meter .usual { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--c); opacity: .35; }
+.meter b { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--card); }
+@media (prefers-color-scheme: dark) { .night-card { border: 1px solid #2f363c; box-shadow: none; } .night-tile { background: color-mix(in srgb, var(--c) 12%, var(--card)); } }
