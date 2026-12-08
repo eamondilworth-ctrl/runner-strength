@@ -1,13 +1,13 @@
 {
-  "name": "Runner Strength",
-  "short_name": "Strength",
-  "description": "An ongoing bodyweight strength routine for runners.",
+  "name": "Run Studio",
+  "short_name": "Run Studio",
+  "description": "Run and strength training planner for runners.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#ffffff",
-  "theme_color": "#225d4a",
+  "theme_color": "#0b9b63",
   "icons": [
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

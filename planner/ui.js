@@ -162,10 +162,10 @@ export function createPlanner(ctx) {
     </article>`;
   }
 
-  // Small progress ring for the week header.
-  function ring(fraction) {
-    const r = 9; const c = 2 * Math.PI * r;
-    return `<svg class="week-ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="${r}" class="ring-track"/><circle cx="12" cy="12" r="${r}" class="ring-fill" stroke-dasharray="${(c * fraction).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 12 12)"/></svg>`;
+  // Progress ring for the week header: activities done of planned, count in the middle.
+  function ring(done, total) {
+    const r = 19; const c = 2 * Math.PI * r; const f = total ? Math.min(1, done / total) : 0;
+    return `<span class="week-ring${total && done >= total ? ' full' : ''}" role="img" aria-label="${done} of ${total} activities done"><svg viewBox="0 0 46 46" aria-hidden="true"><defs><linearGradient id="wr-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="wr-a"/><stop offset="1" class="wr-b"/></linearGradient></defs><circle cx="23" cy="23" r="${r}" class="wr-track"/>${f > 0 ? `<circle cx="23" cy="23" r="${r}" class="wr-fill" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 23 23)"/>` : ''}</svg><b>${done}<small>/${total}</small></b></span>`;
   }
 
   // -------------------------------------------------------------------------
@@ -225,7 +225,7 @@ export function createPlanner(ctx) {
       <section class="week-head">
         <div class="week-nav">
           <button class="week-step" type="button" data-action="pl-week" data-delta="-7" aria-label="Previous week">‹</button>
-          <div class="week-nav-label">${ring(counted.length ? done.length / counted.length : 0)}<span><strong>${isThisWeek ? 'This week' : formatWeekRange(start)}</strong>${isThisWeek ? `<small>${formatWeekRange(start)}</small>` : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</span></div>
+          <div class="week-nav-label">${ring(done.length, counted.length)}<span><strong>${isThisWeek ? 'This week' : formatWeekRange(start)}</strong>${isThisWeek ? `<small>${formatWeekRange(start)}</small>` : '<button type="button" class="link-button" data-action="pl-week" data-delta="0">Back to this week</button>'}</span></div>
           <button class="week-step" type="button" data-action="pl-week" data-delta="7" aria-label="Next week">›</button>
         </div>
         <div class="strip ${ui.slide ? `slide-${ui.slide}` : ''}">${strip}</div>
@@ -238,7 +238,7 @@ export function createPlanner(ctx) {
         <div class="workout-list" data-drop-date="${sel}">
           ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
-        ${sel === today() ? nightLine() : ''}
+        ${sel <= today() ? nightLine(sel) : ''}
         ${toSend.length || planner.pendingDeletes.length ? `<div class="week-status"><button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button></div>
         ${pending}` : ''}
 
@@ -268,7 +268,7 @@ export function createPlanner(ctx) {
   const COG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   const cog = (active = false) => `<button type="button" class="cog-button ${active ? 'active' : ''}" data-action="pl-tab" data-view="intervals" aria-label="Settings" ${active ? 'aria-current="page"' : ''}>${COG}</button>`;
   const addCircle = (date) => `<button type="button" class="cog-button add-circle" data-action="pl-add" data-date="${date}" aria-label="Add a session on ${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
-  const topbarHome = (addDate) => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Runner Strength</span></div><div class="topbar-actions">${addDate ? addCircle(addDate) : ''}${cog(ui.view === 'intervals')}</div></header>`;
+  const topbarHome = (addDate) => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Run Studio</span></div><div class="topbar-actions">${addDate ? addCircle(addDate) : ''}${cog(ui.view === 'intervals')}</div></header>`;
 
   // -------------------------------------------------------------------------
   // Bottom sheets
@@ -534,7 +534,6 @@ export function createPlanner(ctx) {
     </div>`;
   }
 
-  // Home, today only: one small line with last night's numbers (plain values, no grading).
   // Home: last night's sleep, HRV and resting HR as three tiles, each with a small
   // meter showing where the night sits against your usual range. Tap for Recovery.
   const ICONS = {
@@ -550,18 +549,19 @@ export function createPlanner(ctx) {
     const where = v < r.lo ? 'out' : v > r.hi ? 'out' : 'in';
     return `<span class="meter"><i class="usual" style="left:${pct(r.lo)}%;width:${pct(r.hi) - pct(r.lo)}%"></i><b class="${where}" style="left:${pct(v)}%"></b></span>`;
   }
-  function nightLine() {
-    const w = wellnessFor(planner.wellness, today());
+  function nightLine(date = today()) {
+    const w = wellnessFor(planner.wellness, date);
+    const title = date === today() ? 'Last night' : `Night before ${formatDay(date, { weekday: 'short', day: 'numeric' })}`;
     if (!w) return '';
     const tile = (key, label, value, sub) => {
-      const r = usualRange(planner.wellness, key, today());
+      const r = usualRange(planner.wellness, key, date);
       const raw = w[key];
       return `<button type="button" class="night-tile ${key}" data-action="pl-open-recovery" data-key="${key}" aria-label="${label} trend"><span class="nt-label"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>${label}</span><strong>${value || '–'}</strong>${rangeMeter(raw, r)}<small>${sub}</small></button>`;
     };
-    const usual = (key, f) => { const r = usualRange(planner.wellness, key, today()); return r ? `Usual ${f(r.lo)}–${f(r.hi)}` : '&nbsp;'; };
+    const usual = (key, f) => { const r = usualRange(planner.wellness, key, date); return r ? `Usual ${f(r.lo)}–${f(r.hi)}` : '&nbsp;'; };
     const hShort = (v) => `${Math.floor(v / 3600)}h${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
-    return `<section class="night-card" aria-label="Last night">
-      <span class="night-head"><span>Last night</span><button type="button" class="night-more" data-action="pl-open-recovery">Trends ›</button></span>
+    return `<section class="night-card" aria-label="${esc(title)}">
+      <span class="night-head"><span>${esc(title)}</span><button type="button" class="night-more" data-action="pl-open-recovery">Trends ›</button></span>
       <span class="night-tiles ${w.bb != null ? 'four' : ''}">
         ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep) : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
         ${tile('hrv', 'HRV', w.hrv ? `${Math.round(w.hrv)}<em>ms</em>` : '', usual('hrv', Math.round))}

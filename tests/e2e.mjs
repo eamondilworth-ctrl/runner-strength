@@ -494,6 +494,24 @@ assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
 await page.keyboard.press('Escape');
 assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*RHR\s+51\s*bpm[\s\S]*Battery\s+58/);
+// A past day keeps the card, with that day's night; a future day hides it
+{
+  const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(d);
+  const yday = ymd(new Date(Date.parse(`${today}T12:00:00Z`) - 86400000));
+  const tmrw = ymd(new Date(Date.parse(`${today}T12:00:00Z`) + 86400000));
+  if (await page.locator(`.strip-day[data-date="${yday}"]`).count()) {
+    await page.click(`.strip-day[data-date="${yday}"]`);
+    assert.match(await page.locator('.night-card').innerText(), /Night before[\s\S]*Sleep/);
+    if (process.env.PAST_SHOT) await page.screenshot({ path: process.env.PAST_SHOT });
+  }
+  if (await page.locator(`.strip-day[data-date="${tmrw}"]`).count()) {
+    await page.click(`.strip-day[data-date="${tmrw}"]`);
+    assert.equal(await page.locator('.night-card').count(), 0, 'no night card on a future day');
+  }
+  if (await page.locator(`.strip-day[data-date="${today}"]`).count()) await page.click(`.strip-day[data-date="${today}"]`);
+  else await page.click('[data-action="pl-week"][data-delta="0"]');
+  assert.match(await page.locator('.night-card').innerText(), /Last night/);
+}
 // Tapping a tile opens Recovery on that metric
 await page.click('.night-tile.sleep');
 await page.waitForSelector('.stat-card.rc.sleep');
@@ -648,6 +666,8 @@ await page.click('nav.tabs [data-view="week"]');
 await page.click('nav.tabs [data-view="workouts"]');
 await page.waitForSelector('.session-card');
 
+if (process.env.STRENGTH_SHOT) { await page.screenshot({ path: process.env.STRENGTH_SHOT }); }
+if (process.env.PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); await page.waitForTimeout(200); await page.screenshot({ path: process.env.PLAN_SHOT }); }
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
