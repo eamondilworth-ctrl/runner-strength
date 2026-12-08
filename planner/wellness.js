@@ -18,7 +18,8 @@ export function mergeWellness(existing, days, today) {
   for (const d of days || []) {
     if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) continue;
     const rec = { sleep: n(d.sleepSecs), score: n(d.sleepScore), hrv: n(d.hrv), rhr: n(d.restingHR) };
-    if (rec.sleep == null && rec.hrv == null && rec.rhr == null) delete out[d.date];
+    if (n(d.bodyBattery) != null) rec.bb = n(d.bodyBattery); // Garmin Body Battery, only when Intervals has it
+    if (rec.sleep == null && rec.hrv == null && rec.rhr == null && rec.bb == null) delete out[d.date];
     else out[d.date] = rec;
   }
   if (today) { const from = addDays(today, -KEEP_DAYS); for (const k of Object.keys(out)) if (k < from) delete out[k]; }
@@ -37,7 +38,8 @@ export function wellnessFor(wellness, date) {
   const base = (key) => { const v = prev.map((w) => w[key]).filter((x) => x != null); return v.length >= 3 ? avg(v) : null; };
   return {
     sleep: day.sleep ?? null, score: day.score ?? null, hrv: day.hrv ?? null, rhr: day.rhr ?? null,
-    avg: { sleep: base('sleep'), hrv: base('hrv') != null ? Math.round(base('hrv')) : null, rhr: base('rhr') != null ? Math.round(base('rhr')) : null },
+    ...(day.bb != null ? { bb: day.bb } : {}),
+    avg: { sleep: base('sleep'), hrv: base('hrv') != null ? Math.round(base('hrv')) : null, rhr: base('rhr') != null ? Math.round(base('rhr')) : null, ...(base('bb') != null ? { bb: Math.round(base('bb')) } : {}) },
   };
 }
 
@@ -51,5 +53,6 @@ export function wellnessLines(w) {
   if (w.sleep) L.push(`- Sleep last night: ${sleepText(w.sleep)}${w.score ? `, Garmin sleep score ${Math.round(w.score)}` : ''}${b.sleep ? ` (previous 7-day avg ${sleepText(b.sleep)})` : ''}`);
   if (w.hrv) L.push(`- Overnight HRV (rMSSD): ${Math.round(w.hrv)} ms${b.hrv ? ` (previous 7-day avg ${b.hrv} ms)` : ''}`);
   if (w.rhr) L.push(`- Resting HR: ${Math.round(w.rhr)} bpm${b.rhr ? ` (previous 7-day avg ${b.rhr} bpm)` : ''}`);
+  if (w.bb) L.push(`- Garmin Body Battery (morning high): ${Math.round(w.bb)}${b.bb ? ` (previous 7-day avg ${b.bb})` : ''}`);
   return L;
 }
