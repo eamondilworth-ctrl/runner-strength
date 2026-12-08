@@ -22,6 +22,8 @@ import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
+import { mergeRunDays, runWeeks, longestRun, strengthWeeks, wellnessSeries, seriesSummary, WEEKS } from './stats.js';
+import { barChart, lineChart } from './minicharts.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -76,13 +78,17 @@ export function createPlanner(ctx) {
   }
   const TAB_ICONS = {
     week: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
-    overview: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v3M16 3v3M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/>',
-    runs: '<path d="M13.5 5.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM9 21l2.5-5.5 3 2.5V22M7 11.5 9.5 8l4 .5 2.5 3.5 3 .5M11.5 15.5 9.5 8M6 21h3"/>',
-    strength: '<path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/>',
+    plan: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v3M16 3v3M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/>',
+    workouts: '<path d="M13.5 5.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM9 21l2.5-5.5 3 2.5V22M7 11.5 9.5 8l4 .5 2.5 3.5 3 .5M11.5 15.5 9.5 8M6 21h3"/>',
+    overview: '<path d="M4 20.5h16M6.5 17v-5M11 17V7M15.5 17v-7.5M20 17V4.5" />',
   };
-  const tabs = (active) => `<nav class="tabs" aria-label="Sections">
-    ${[['week', 'Home'], ['overview', 'Overview'], ['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[v]}</svg><span>${l}</span></button>`).join('')}
-  </nav>`;
+  // Runs and Strength share the Workouts tab.
+  const TAB_OF = { runs: 'workouts', strength: 'workouts' };
+  const tabs = (current) => { const active = TAB_OF[current] || current; return `<nav class="tabs" aria-label="Sections">
+    ${[['week', 'Home'], ['plan', 'Plan'], ['workouts', 'Workouts'], ['overview', 'Overview']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[v]}</svg><span>${l}</span></button>`).join('')}
+  </nav>`; };
+  // Runs / Strength switch at the top of the Workouts tab.
+  const workoutsSwitch = (on) => `<div class="segmented workouts-switch" role="tablist">${[['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="${on === v ? 'on' : ''}" data-action="pl-tab" data-view="${v}" role="tab" aria-selected="${on === v}">${l}</button>`).join('')}</div>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
   const kmText = (km) => String(Math.round(km * 10) / 10);
@@ -233,14 +239,12 @@ export function createPlanner(ctx) {
           ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
         ${sel === today() ? nightLine() : ''}
+        ${toSend.length || planner.pendingDeletes.length ? `<div class="week-status"><button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button></div>
+        ${pending}` : ''}
 
-        <div class="week-status">${toSend.length || planner.pendingDeletes.length
-          ? `<button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button>`
-          : `<span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span>`}</div>
-        ${pending}
       <div class="home-overview below">
         <div class="overview">
-          <div class="overview-head"><h3>Overview</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
+          <div class="overview-head"><h3>Totals</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
           ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
             <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
             <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
@@ -251,7 +255,7 @@ export function createPlanner(ctx) {
           </div>
         </div>
       </div>
-
+        ${toSend.length || planner.pendingDeletes.length ? '' : `<div class="week-status bottom"><span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span></div>`}
       </section>
       ${doneToast()}
       ${renderSheet()}
@@ -707,7 +711,10 @@ export function createPlanner(ctx) {
       const all = res?.activities || [];
       const recentFrom = addDays(today(), -LOOKBACK_DAYS);
       const r = matchActivities(planner, all.filter((a) => String(a.start_date_local || '').slice(0, 10) >= recentFrom), { today: today() });
-      const load = loadSummary(all.map(slimActivity), today());
+      const slim = all.map(slimActivity);
+      const load = loadSummary(slim, today());
+      const runDays = mergeRunDays(planner.runDays, slim.filter((a) => /run$/i.test(a.type || '')), addDays(today(), -HISTORY_DAYS), today());
+      if (JSON.stringify(runDays) !== JSON.stringify(planner.runDays)) { planner.runDays = runDays; changed = true; }
       if (JSON.stringify(load) !== JSON.stringify(planner.load)) { planner.load = load; changed = true; }
       if (await pullWellness()) changed = true;
       ui.lastPull = Date.now();
@@ -1088,7 +1095,147 @@ export function createPlanner(ctx) {
     </section>`;
   }
 
-  function renderOverview() {
+  // -------------------------------------------------------------------------
+  // Overview tab: sleep, HRV, resting HR, running and strength at a glance.
+  // Sub-tabs keep each part on one screen. Plain numbers, no scores.
+  // -------------------------------------------------------------------------
+  const STAT_TABS = [['summary', 'Summary'], ['recovery', 'Recovery'], ['running', 'Running'], ['strength', 'Strength']];
+  const shortDate = (d) => formatDay(d, { day: 'numeric', month: 'short' });
+  const weekLabel = (start, i, n) => (i === n - 1 ? 'This wk' : `${Number(start.slice(8))}/${Number(start.slice(5, 7))}`);
+  const hm = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`; };
+  const strengthDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : todayInSydney(new Date(iso)));
+  const metricSwitch = (chart, list, on) => `<div class="segmented stat-metric ${list.length === 3 ? 'three' : ''}" role="tablist">${list.map(([k, l]) => `<button type="button" class="${on === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="${chart}" data-metric="${k}" aria-selected="${on === k}">${l}</button>`).join('')}</div>`;
+  const pick = (chart, n) => { const i = ui.statPick?.[chart]; return Number.isInteger(i) && i >= 0 && i < n ? i : n - 1; };
+
+  function statsData() {
+    const sd = ctx.strengthData?.() || { log: [], setLog: {}, week: 1, stepUps: [] };
+    return {
+      sd,
+      runs: runWeeks(planner.runDays, today(), WEEKS),
+      str: strengthWeeks(sd.log, sd.setLog, today(), WEEKS, strengthDay),
+    };
+  }
+
+  function statsSummary({ runs, str }) {
+    const w = wellnessFor(planner.wellness, today());
+    const cell = (label, v, avg) => `<div class="well-cell"><span>${label}</span><strong>${v || '–'}</strong><small>${avg ? `7-day avg ${avg}` : '&nbsp;'}</small></div>`;
+    const night = w ? `<section class="stat-card">
+        <div class="stat-head"><h2>Last night</h2><span>${esc(shortDate(today()))}</span></div>
+        <div class="well-strip flush">
+          ${cell('Sleep', w.sleep ? sleepText(w.sleep) : '', w.avg.sleep ? sleepText(w.avg.sleep) : '')}
+          ${cell('HRV', w.hrv ? `${Math.round(w.hrv)} ms` : '', w.avg.hrv ? `${w.avg.hrv} ms` : '')}
+          ${cell('Resting HR', w.rhr ? `${Math.round(w.rhr)} bpm` : '', w.avg.rhr ? `${w.avg.rhr} bpm` : '')}
+        </div></section>` : '';
+    const n = runs.length;
+    const cols = [runs[n - 1], runs[n - 2], runs.slice(-4)];
+    const scols = [str[n - 1], str[n - 2], str.slice(-4)];
+    const tot = (x, k) => (Array.isArray(x) ? x.reduce((a, r) => a + (r[k] || 0), 0) : (x?.[k] || 0));
+    const row = (label, f) => `<tr><th>${label}</th>${[0, 1, 2].map((i) => `<td>${f(i)}</td>`).join('')}</tr>`;
+    const table = `<section class="stat-card">
+        <table class="stat-table">
+          <thead><tr><th></th><th>This week</th><th>Last week</th><th>4 weeks</th></tr></thead>
+          <tbody>
+            <tr class="grp"><th colspan="4">Running</th></tr>
+            ${row('Distance', (i) => `${kmText(tot(cols[i], 'km'))} km`)}
+            ${row('Time', (i) => hm(tot(cols[i], 'sec')))}
+            ${row('Runs', (i) => tot(cols[i], 'n'))}
+            ${row('Load', (i) => Math.round(tot(cols[i], 'load')))}
+            <tr class="grp"><th colspan="4">Strength</th></tr>
+            ${row('Sessions', (i) => tot(scols[i], 'n'))}
+            ${row('Reps', (i) => tot(scols[i], 'reps'))}
+          </tbody>
+        </table>
+      </section>`;
+    return `${night}${table}${planner.runDays && Object.keys(planner.runDays).length ? '' : `<p class="hint">${configured() ? 'Running totals fill in from Intervals.icu after the next check for runs.' : 'Sign in on the Settings tab to bring in runs, sleep and HRV from Intervals.icu.'}</p>`}`;
+  }
+
+  function statsRecovery() {
+    const days = 28;
+    const ticksFor = (series) => [[0, shortDate(series[0].date)], [days - 1, 'Today']];
+    const card = (key, title, cls, fmt) => {
+      const series = wellnessSeries(planner.wellness, key, today(), days);
+      const sum = seriesSummary(series);
+      if (!sum.count) return '';
+      const i = pick(key, days);
+      const p = series[i];
+      const readout = p.v != null ? `${esc(formatDay(p.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · <strong>${fmt(p.v)}</strong>` : `${esc(formatDay(p.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · no data`;
+      return `<section class="stat-card ${cls}">
+        <div class="stat-head"><h2>${title}</h2><span>${sum.avg7 != null ? `7-day avg <strong>${fmt(sum.avg7)}</strong>` : ''}${sum.avgAll != null ? ` · 4-wk ${fmt(sum.avgAll)}` : ''}</span></div>
+        <p class="stat-readout">${readout}</p>
+        ${lineChart({ id: key, points: series, sel: i, cls, label: `${title}, last 4 weeks`, avg: sum.avgAll, ticks: ticksFor(series) })}
+      </section>`;
+    };
+    const cards = [
+      card('hrv', 'HRV', 'hrv', (v) => `${Math.round(v)} ms`),
+      card('rhr', 'Resting HR', 'rhr', (v) => `${Math.round(v)} bpm`),
+      card('sleep', 'Sleep', 'sleep', (v) => sleepText(v)),
+    ].join('');
+    if (!cards) return `<p class="empty-hint">${ui.wellnessState === 'stale' ? 'Sleep, HRV and resting HR need the latest proxy code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.' : 'Sleep, HRV and resting HR show here once Garmin syncs them to Intervals.icu.'}</p>`;
+    return `${cards}<p class="hint stat-foot">Last 4 weeks from Garmin via Intervals.icu. The dashed line is the 4-week average. Tap a chart to see a day.</p>`;
+  }
+
+  function statsRunning({ runs }) {
+    const m = ui.statMetric?.runs || 'km';
+    const val = (w) => (m === 'km' ? w.km : m === 'sec' ? Math.round(w.sec / 60) : Math.round(w.load));
+    const fmt = (w) => (m === 'km' ? `${kmText(w.km)} km` : m === 'sec' ? hm(w.sec) : `${Math.round(w.load)} load`);
+    const i = pick('runs', runs.length);
+    const w = runs[i];
+    const last4 = runs.slice(-4);
+    const km4 = last4.reduce((a, r) => a + r.km, 0);
+    const tile = (label, v) => `<div class="stat-tile"><span>${label}</span><strong>${v}</strong></div>`;
+    return `<section class="stat-card">
+        ${metricSwitch('runs', [['km', 'Distance'], ['sec', 'Time'], ['load', 'Load']], m)}
+        <p class="stat-readout">${i === runs.length - 1 ? 'This week' : `Week of ${esc(shortDate(w.start))}`} · <strong>${fmt(w)}</strong> · ${w.n} run${w.n === 1 ? '' : 's'}</p>
+        ${barChart({ id: 'runs', values: runs.map(val), labels: runs.map((r, k) => weekLabel(r.start, k, runs.length)), sel: i, cls: 'run', label: 'Running per week, last 8 weeks' })}
+        <div class="stat-tiles">
+          ${tile('4 weeks', `${kmText(km4)} km`)}
+          ${tile('Avg / week', `${kmText(km4 / 4)} km`)}
+          ${tile('Runs', last4.reduce((a, r) => a + r.n, 0))}
+          ${tile('Longest', `${kmText(longestRun(planner.runDays, today(), 28))} km`)}
+        </div>
+      </section>
+      ${loadCard()}`;
+  }
+
+  function statsStrength({ sd, str }) {
+    const m = ui.statMetric?.strength || 'n';
+    const i = pick('strength', str.length);
+    const w = str[i];
+    const last4 = str.slice(-4);
+    const tile = (label, v) => `<div class="stat-tile"><span>${label}</span><strong>${v}</strong></div>`;
+    const ups = sd.stepUps || [];
+    return `<section class="stat-card">
+        ${metricSwitch('strength', [['n', 'Sessions'], ['reps', 'Reps'], ['sets', 'Sets']], m)}
+        <p class="stat-readout">${i === str.length - 1 ? 'This week' : `Week of ${esc(shortDate(w.start))}`} · <strong>${w.n} session${w.n === 1 ? '' : 's'}</strong> · ${w.sets} sets · ${w.reps} reps</p>
+        ${barChart({ id: 'strength', values: str.map((x) => x[m]), labels: str.map((r, k) => weekLabel(r.start, k, str.length)), sel: i, cls: 'str', label: 'Strength per week, last 8 weeks' })}
+        <div class="stat-tiles">
+          ${tile('4 weeks', last4.reduce((a, r) => a + r.n, 0))}
+          ${tile('Reps, 4 wk', last4.reduce((a, r) => a + r.reps, 0))}
+          ${tile('All sessions', (sd.log || []).length)}
+          ${tile('Program', `Week ${sd.week}`)}
+        </div>
+      </section>
+      ${ups.length ? `<section class="stat-card"><div class="stat-head"><h2>Ready to step up</h2><span>${ups.length} exercise${ups.length === 1 ? '' : 's'}</span></div><p class="stat-ups">${ups.map((u) => `<span class="chip">${esc(u)}</span>`).join('')}</p></section>` : ''}`;
+  }
+
+  function renderStats() {
+    const tab = ui.statTab || 'summary';
+    const data = statsData();
+    const body = tab === 'recovery' ? statsRecovery() : tab === 'running' ? statsRunning(data) : tab === 'strength' ? statsStrength(data) : statsSummary(data);
+    return `<div class="app-shell planner">
+      ${topbarHome()}
+      ${tabs('overview')}
+      <section class="page stats-page">
+        ${noticeHtml()}
+        <h1 class="visually-hidden">Overview</h1>
+        <div class="segmented four stat-tabs" role="tablist">${STAT_TABS.map(([k, l]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-action="pl-stat-tab" data-tab="${k}" role="tab" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+        ${body}
+      </section>
+      ${renderSheet()}
+    </div>`;
+  }
+
+  function renderPlan() {
     const mode = ui.ovMode || 'weeks';
     const toggle = `<div class="segmented ov-mode" role="tablist"><button type="button" class="${mode === 'weeks' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="weeks" aria-selected="${mode === 'weeks'}">Weeks</button><button type="button" class="${mode === 'month' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="month" aria-selected="${mode === 'month'}">Month</button></div>`;
     const first = weekStartOf(today());
@@ -1103,11 +1250,10 @@ export function createPlanner(ctx) {
     }).join('');
     return `<div class="app-shell planner">
       ${topbarHome()}
-      ${tabs('overview')}
+      ${tabs('plan')}
       <section class="page overview-page">
         ${noticeHtml()}
-        <h1 class="small-h1">Overview</h1>
-        ${loadCard()}
+        <h1 class="small-h1">Plan</h1>
         ${toggle}
         ${mode === 'month' ? `${monthCalendar()}<p class="hint cal-hint">Tap a day to open it.</p>` : `<p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
         ${weeks}
@@ -1125,7 +1271,8 @@ export function createPlanner(ctx) {
       ${tabs('runs')}
       <section class="page">
         ${noticeHtml()}
-        <h1 class="small-h1">Runs</h1>
+        <h1 class="small-h1">Workouts</h1>
+        ${workoutsSwitch('runs')}
         <p class="lede">Tap a run to plan it.</p>
         ${tiles('pl-new-run', `data-date="${today()}"`)}
         <h2 class="section-title">Favourites</h2>
@@ -1324,8 +1471,11 @@ export function createPlanner(ctx) {
     'pl-tab': (b) => {
       ui.swipeOpen = null;
       ui.sheet = null; ui.notice = null; ui.conn = b.dataset.view === 'intervals' ? ui.conn : null;
-      if (b.dataset.view === 'strength') { ctx.showStrength(); return; }
-      ui.view = b.dataset.view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
+      let view = b.dataset.view;
+      if (view === 'workouts') view = ui.workoutsSub || 'runs';
+      if (view === 'runs' || view === 'strength') ui.workoutsSub = view;
+      if (view === 'strength') { ctx.showStrength(); return; }
+      ui.view = view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
     },
     'pl-dismiss': () => { ui.notice = null; ctx.render(); },
     'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
@@ -1338,6 +1488,9 @@ export function createPlanner(ctx) {
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
+    'pl-stat-tab': (b) => { ui.statTab = b.dataset.tab; ui.statPick = {}; ctx.render(); },
+    'pl-stat-metric': (b) => { ui.statMetric = { ...(ui.statMetric || {}), [b.dataset.chart]: b.dataset.metric }; ctx.render(); },
+    'pl-stat-pick': (b) => { ui.statPick = { ...(ui.statPick || {}), [b.dataset.chart]: Number(b.dataset.i) }; ctx.render(); },
     'pl-lap-filter': (b) => { ui.lapFilter = b.dataset.f; ctx.render(); },
     'pl-lap-fold': (b) => { const i = Number(b.dataset.i); if (ui.lapOpen.has(i)) ui.lapOpen.delete(i); else ui.lapOpen.add(i); ctx.render(); },
     'pl-retry-trace': (b) => { loadStreams(b.dataset.act); },
@@ -2049,16 +2202,17 @@ export function createPlanner(ctx) {
       case 'builder': return ui.builder ? renderBuilder() : renderWeek();
       case 'suggest': return ui.suggestOpts ? renderSuggest() : renderWeek();
       case 'runs': return renderRuns();
-      case 'overview': return renderOverview();
+      case 'plan': return renderPlan();
+      case 'overview': return renderStats();
       case 'intervals': return renderIntervals();
       default: return renderWeek();
     }
   }
 
   return {
-    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities,
+    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, workoutsSwitch,
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
-    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Runs', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
+    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },
     reload() { planner = loadPlanner(read()); },
   };

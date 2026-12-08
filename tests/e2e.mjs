@@ -52,6 +52,12 @@ globalThis.fetch = async (url, init = {}) => {
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Australia/Sydney', colorScheme: process.env.SCHEME || 'light' });
 const page = await ctx.newPage();
+// Runs and Strength share the Workouts tab, with a switch at the top.
+const openWorkouts = async (sub) => {
+  await page.click('nav.tabs [data-view="workouts"]');
+  await page.click(`.workouts-switch [data-view="${sub}"]`);
+  await page.waitForSelector(sub === 'strength' ? '.session-card' : '.tile');
+};
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 // Street map tiles can't be fetched in tests: serve a plain stand-in tile.
@@ -194,12 +200,12 @@ await day.locator('.workout-card.kind-strength.completed').waitFor();
 const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
 assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
 // Strength tab still works
-await page.click('[data-view="strength"]');
+await openWorkouts('strength');
 await page.waitForSelector('.session-card');
 assert.match(await page.locator('.history').innerText(), /Week 1 · Session A/);
 
 // 7. Quick create from Runs: pick distance, add and send in one tap
-await page.click('[data-view="runs"]');
+await openWorkouts('runs');
 assert.equal(await page.locator('.tile small').count(), 0); // tiles show only the name
 await page.click('.tile.kind-easy');
 await sheet('[data-action="pl-quick-by"][data-by="distance"]').click();
@@ -214,7 +220,7 @@ assert.equal(events.size, before + 1);
 assert.match([...events.values()].at(-1).description, /8\.\d+km/);
 
 // 8. Long run with "No pace target": sent without any pace
-await page.click('[data-view="runs"]');
+await openWorkouts('runs');
 await page.click('.tile.kind-long');
 await sheet('[data-quick-nopace]').setChecked(true, { force: true });
 assert.doesNotMatch(await sheet('.steps-preview').innerText(), /@/);
@@ -262,7 +268,7 @@ assert.ok([...events.values()].some((e) => /5x/.test(e.description) && /5:15-5:0
 // 10. Bottom tabs and Overview; press-and-hold drag moves a run and updates Intervals
 assert.equal(await page.locator('nav.tabs .tab').count(), 4);
 assert.equal(await page.locator('nav.tabs').evaluate((n) => getComputedStyle(n).position), 'fixed');
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 await page.waitForSelector('.overview-page');
 assert.equal(await page.locator('.ov-week').count(), 6);
 await page.click('[data-action="pl-more-weeks"]');
@@ -298,7 +304,7 @@ await page.locator(`.ov-week li[data-drop-date="${dropDate}"] .glance-day`).clic
 await page.waitForSelector('.week-page .workout-card.kind-long');
 
 // 11. Tap a step in the workout pop-up: small editor, save updates Intervals in place
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 await page.locator('.ov-week .glance-chip.kind-easy').first().click();
 const runStep = sheet('.steps-preview.editable .step-tap').filter({ has: page.locator('.chip.step-run') }).first();
 await runStep.click();
@@ -318,7 +324,7 @@ assert.ok([...events.values()].some((e) => /6km 6:40-6:20\/km Pace/.test(e.descr
 await sheet('[data-action="pl-close-sheet"]').first().click();
 
 // 12. Closing a nested pop-up goes back to the one underneath
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 await page.locator('.ov-week .glance-chip.kind-easy').first().click();
 await sheet('.step-tap').first().click();
 await page.waitForSelector('.sheet.step-sheet');
@@ -353,7 +359,7 @@ await sheet('.sheet-close').click();
 assert.equal(await page.locator('.sheet').count(), 0);
 
 // 13. Swipe a pill left on Overview → Delete, with Undo before Intervals is touched
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 const swipeChip = async () => {
   const chip = page.locator('.ov-week .glance-chip.kind-easy').first();
   await chip.scrollIntoViewIfNeeded();
@@ -382,7 +388,7 @@ await page.waitForFunction(() => /removed from Intervals/.test(document.querySel
 assert.equal(events.size, before6 - 1, 'delete: only that event removed from Intervals');
 
 // 14. "No pace target" in the step editor (easy, recovery, long only)
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 await page.locator('.ov-week .glance-chip.kind-long').first().click();
 assert.match(await sheet('.no-pace-note').innerText(), /No pace target/);
 assert.doesNotMatch(await sheet('.steps-preview').innerText(), /@/);
@@ -409,7 +415,7 @@ await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector
 assert.ok(longEv().every((e) => !/Pace/.test(e.description)), 'no pace sent to Intervals');
 // intervals runs don't get the switch
 await sheet('.sheet-close').click();
-await page.click('nav.tabs [data-view="runs"]'); await page.click('.tile.kind-intervals');
+await openWorkouts('runs'); await page.click('.tile.kind-intervals');
 await sheet('[data-action="pl-quick-add"]').click();
 await page.waitForSelector('.week-page .workout-card.kind-intervals');
 await page.locator('.week-page .workout-card.kind-intervals .wc-main').first().click();
@@ -533,7 +539,7 @@ assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-stre
 await sheet('.sheet-close').click();
 
 // 18. Swipe right marks a workout done, with Undo (Overview pill and Home card)
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 const plannedChip = page.locator('.ov-week .glance-chip.planned').first();
 await plannedChip.scrollIntoViewIfNeeded();
 const doneId = await plannedChip.getAttribute('data-drag-id');
@@ -559,7 +565,7 @@ assert.equal(await status(doneId), 'completed');
 await page.click('[data-action="pl-undo-done"]');
 
 // 17. Strength rest timer: full screen, +15 s, next exercise, skip
-await page.click('nav.tabs [data-view="strength"]');
+await openWorkouts('strength');
 await page.click('[data-action="select-session"][data-session="B"]');
 await page.click('[data-action="start-session"]');
 if (await page.locator('[data-action="begin-workout"]').count()) await page.locator('[data-action="begin-workout"]').first().click();
@@ -577,9 +583,8 @@ if (await page.locator('[data-action="finish-set"]').count()) {
 await page.click('[data-action="exit-session"]');
 
 // 19. Overview month calendar: dots per session, month arrows, tap a day opens it
-await page.click('nav.tabs [data-view="overview"]');
-// 20. Running load card: 7 days vs 4-week average, fitness / fatigue / form
-assert.match(await page.locator('.load-card').innerText(), /Last 7 days\s+52[\s\S]*4-week avg\s+28[\s\S]*Fitness\s+38[\s\S]*Fatigue\s+48[\s\S]*Form\s+−10/);
+await page.click('nav.tabs [data-view="plan"]');
+assert.equal(await page.locator('.load-card').count(), 0, 'load card lives on Overview now');
 assert.equal(await page.locator(`.glance-chip:has-text("Older Run")`).count(), 0, 'runs older than two weeks only count for load');
 await page.click('[data-action="pl-ov-mode"][data-mode="month"]');
 await page.waitForSelector('.month-cal');
@@ -591,8 +596,33 @@ await page.click('[data-action="pl-cal-month"][data-step="-1"]');
 assert.equal(await page.locator('.cal-head h2').innerText(), calTitle);
 await page.locator('.cal-day.today').click();
 await page.waitForSelector('.week-head');
-await page.click('nav.tabs [data-view="overview"]');
+await page.click('nav.tabs [data-view="plan"]');
 await page.click('[data-action="pl-ov-mode"][data-mode="weeks"]');
+
+// 20. Overview tab: summary table, running chart + load card, recovery trends, strength
+await page.click('nav.tabs [data-view="overview"]');
+await page.waitForSelector('.stats-page .stat-table');
+assert.match(await page.locator('.stat-table').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
+assert.match(await page.locator('.stats-page .well-strip').innerText(), /Sleep[\s\S]*HRV[\s\S]*Resting HR/);
+await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
+assert.equal(await page.locator('.mini-chart.bars .hit').count(), 8);
+assert.match(await page.locator('.stat-readout').innerText(), /This week · [\d.]+ km/);
+await page.locator('.mini-chart.bars .hit').nth(6).click();
+assert.match(await page.locator('.stat-readout').innerText(), /Week of/);
+await page.click('[data-action="pl-stat-metric"][data-metric="load"]');
+assert.match(await page.locator('.stat-readout').innerText(), /load/);
+// Running load card: 7 days vs 4-week average, fitness / fatigue / form
+assert.match(await page.locator('.load-card').innerText(), /Last 7 days\s+52[\s\S]*4-week avg\s+28[\s\S]*Fitness\s+38[\s\S]*Fatigue\s+48[\s\S]*Form\s+−10/);
+await page.click('[data-action="pl-stat-tab"][data-tab="recovery"]');
+assert.equal(await page.locator('.stat-card .mini-chart.line').count(), 3);
+assert.match(await page.locator('.stat-card.hrv .stat-readout').innerText(), /52 ms/);
+await page.click('[data-action="pl-stat-tab"][data-tab="strength"]');
+assert.match(await page.locator('.stat-tiles').innerText(), /All sessions\s+\d+/);
+// Workouts tab remembers Runs / Strength
+await openWorkouts('strength');
+await page.click('nav.tabs [data-view="week"]');
+await page.click('nav.tabs [data-view="workouts"]');
+await page.waitForSelector('.session-card');
 
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });

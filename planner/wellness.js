@@ -5,13 +5,14 @@
 
 import { addDays } from './dates.js';
 
-export const WELLNESS_DAYS = 35; // how much the app asks for and keeps
+export const WELLNESS_DAYS = 56; // how much the app asks for each time (the Worker allows 62)
+export const KEEP_DAYS = 182; // how much it keeps, for the trends on the Overview tab
 export const BASELINE_DAYS = 7;
 
 const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 
 // days: the Worker's [{ date, sleepSecs, sleepScore, hrv, restingHR }].
-// Returns { 'YYYY-MM-DD': { sleep, score, hrv, rhr } } with only the last WELLNESS_DAYS kept.
+// Returns { 'YYYY-MM-DD': { sleep, score, hrv, rhr } } with only the last KEEP_DAYS kept.
 export function mergeWellness(existing, days, today) {
   const out = { ...(existing || {}) };
   for (const d of days || []) {
@@ -20,7 +21,7 @@ export function mergeWellness(existing, days, today) {
     if (rec.sleep == null && rec.hrv == null && rec.rhr == null) delete out[d.date];
     else out[d.date] = rec;
   }
-  if (today) { const from = addDays(today, -WELLNESS_DAYS); for (const k of Object.keys(out)) if (k < from) delete out[k]; }
+  if (today) { const from = addDays(today, -KEEP_DAYS); for (const k of Object.keys(out)) if (k < from) delete out[k]; }
   return out;
 }
 
