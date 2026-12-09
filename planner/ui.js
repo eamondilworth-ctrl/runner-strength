@@ -104,6 +104,8 @@ export function createPlanner(ctx) {
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
   const kmText = (km) => String(Math.round(km * 10) / 10);
+  // A run the watch recorded: two decimals, like Garmin (7.04 km).
+  const actKm = (km) => Number(km).toFixed(2);
 
   // Scroll pickers: on iPhone a <select> opens the native wheel, so numbers
   // are picked, never typed. The current value is always kept as an option.
@@ -158,7 +160,7 @@ export function createPlanner(ctx) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
     const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
-      ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
+      ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.activity ? actKm(s.result.km) : s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', s.status === 'completed' ? '' : syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
@@ -541,7 +543,7 @@ export function createPlanner(ctx) {
     const tab = ui.actTab || 'overview';
     const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
     const overview = `<div class="act-grid">
-        ${stat('Distance', act.km != null ? `${act.km} km` : '')}
+        ${stat('Distance', act.km != null ? `${actKm(act.km)} km` : '')}
         ${stat('Time', act.seconds ? clock(act.seconds) : '')}
         ${stat('Avg pace', act.pace ? `${formatPace(act.pace)} /km` : '')}
         ${stat('Avg HR', act.avgHr ? `${act.avgHr} bpm` : '')}
@@ -1154,7 +1156,7 @@ export function createPlanner(ctx) {
     const min = done && s.result.minutes ? Number(s.result.minutes) : t.minutes;
     const km = done && s.result.km ? Number(s.result.km) : t.km;
     const approx = !done && t.timeEstimate;
-    return `${approx ? '~' : ''}${minutesText(min)} · ${done && s.result.km ? '' : '~'}${kmText(km)} km`;
+    return `${approx ? '~' : ''}${minutesText(min)} · ${done && s.result.km ? '' : '~'}${done && s.result.km && s.result.activity ? actKm(km) : kmText(km)} km`;
   }
   // Month calendar on Overview: a dot per session, filled once done, hollow while planned.
   const shiftMonth = (month, n) => { const [y, m] = month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
@@ -1483,7 +1485,7 @@ export function createPlanner(ctx) {
       return `<button type="button" class="hist-row" ${sid ? `data-action="pl-open" data-id="${sid}"` : `data-action="pl-hist-open" data-act="${esc(r.id)}"`}>
         <span class="hist-day">${esc(formatDay(r.date, { weekday: 'short' }))}<b>${Number(r.date.slice(8))}</b></span>
         <span class="hist-name"><strong>${esc(r.name)}</strong><small>${esc(sub)}</small></span>
-        <span class="hist-km">${r.km != null ? kmText(r.km) : '–'}<small>km</small></span></button>`;
+        <span class="hist-km">${r.km != null ? actKm(r.km) : '–'}<small>km</small></span></button>`;
     };
     return `${status}<p class="hist-total"><strong>${total.n} run${total.n === 1 ? '' : 's'} · ${kmText(total.km)} km</strong> in the last 12 months</p>
       ${groups.map((g) => { const open = ui.histOpen.has(g.key); return `<section class="hist-month ${open ? 'open' : ''}">

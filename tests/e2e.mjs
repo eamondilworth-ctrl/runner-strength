@@ -480,17 +480,17 @@ await page.waitForFunction(() => /Pulled in 1 run/.test(document.querySelector('
 await page.click('nav.tabs [data-view="week"]');
 if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
 await page.click(`.strip-day[data-date="${todayStr}"]`);
-const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.4 km' });
+const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.42 km' });
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box');
 assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:05/);
-assert.match(await sheet('.act-grid').innerText(), /6\.4 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
+assert.match(await sheet('.act-grid').innerText(), /6\.42 km[\s\S]*33:00[\s\S]*5:08 \/km[\s\S]*149 bpm[\s\S]*171 bpm[\s\S]*168 spm/);
 // Overview (stats + street map) is the first tab; Splits and Charts sit beside it
 assert.match(await sheet('.act-tabs').innerText(), /Overview\s+Splits\s+Charts/);
 const sheetH = async () => Math.round((await page.locator('.sheet').boundingBox()).height);
 const fullH = await sheetH();
 assert.ok(fullH > (page.viewportSize().height * 0.9), 'completed run opens full screen');
-assert.match(await sheet('.act-grid').innerText(), /6\.4 km/);
+assert.match(await sheet('.act-grid').innerText(), /6\.42 km/);
 await page.waitForSelector('.sheet .run-map.leaflet-container path.leaflet-interactive');
 assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap/);
 assert.equal(await page.locator('.sheet .act-laps').count(), 0);
@@ -557,7 +557,7 @@ await page.evaluate(() => { window.__shared = null; navigator.share = async (d) 
 await sheet('[data-action="pl-export-run"]').click();
 await page.waitForFunction(() => window.__shared);
 const exported = await page.evaluate(() => window.__shared.text);
-for (const want of ['ACTUAL', '- Distance: 6.4 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
+for (const want of ['ACTUAL', '- Distance: 6.42 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
 assert.equal(exported.includes('HR DRIFT'), ['easy', 'long', 'recovery', 'unplanned'].includes(linkedKind), 'export drift matches the charts');
 if (process.env.EXPORT_TEXT) (await import('node:fs')).writeFileSync(process.env.EXPORT_TEXT, exported);
 // unlinking puts it back to planned for good
@@ -677,7 +677,7 @@ const lastMonth = page.locator('.hist-month').last();
 await lastMonth.locator('.hist-mhead').click();
 await lastMonth.locator('.hist-row').first().click();
 await page.waitForSelector('.sheet .act-box');
-assert.match(await sheet('.act-grid').innerText(), /14 km/);
+assert.match(await sheet('.act-grid').innerText(), /14.00 km/);
 await page.click('.sheet [data-action="pl-act-tab"][data-tab="splits"]');
 await page.waitForSelector('.sheet .act-laps');
 if (process.env.HIST_RUN_SHOT) await page.screenshot({ path: process.env.HIST_RUN_SHOT });

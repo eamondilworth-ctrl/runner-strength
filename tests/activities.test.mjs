@@ -20,7 +20,7 @@ test('a run on a planned day ticks that run off with the watch numbers', () => {
   const s = p.sessions[easy.id];
   assert.equal(s.status, 'completed');
   assert.equal(s.result.minutes, 42);
-  assert.equal(s.result.km, 7);
+  assert.equal(s.result.km, 7.03); // two decimals, like Garmin
   assert.equal(s.result.activity.avgHr, 150);
   assert.equal(s.result.activity.pace, Math.round(2520 / 7.03));
   assert.equal(p.sessions[long.id].status, 'planned');
@@ -109,4 +109,14 @@ test('splits older than six weeks are dropped from the saved plan', () => {
   assert.equal(p.sessions[old.id].result.activity.id, `a-${old.id}`, 'the run itself stays');
   assert.equal(p.sessions[recent.id].result.activity.laps.length, 1);
   assert.equal(dropOldLaps(p, '2026-12-09'), 0, 'nothing more to drop');
+});
+
+test('a run linked when distance had one decimal gets the exact figure on the next check', () => {
+  const { p, easy } = plan();
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.04)], { today: '2026-12-04' });
+  const s = p.sessions[easy.id];
+  s.result.km = 7; s.result.activity.km = 7; // as saved by the old app
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.04)], { today: '2026-12-04' });
+  assert.equal(s.result.activity.km, 7.04);
+  assert.equal(s.result.km, 7.04);
 });

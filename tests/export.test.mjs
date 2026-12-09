@@ -44,7 +44,7 @@ test('per-km splits from streams', () => {
 
 test('report has plan, actual, laps, per km, zones, context and a prompt', () => {
   const text = runReport(sample());
-  for (const want of ['PLANNED', 'ACTUAL', '- Distance: 5.3 km', 'Avg pace: 5:03/km', 'WATCH LAPS', 'PER KM', 'GAP', 'TIME IN HR ZONES', 'Z2 (131-145 bpm)', 'PREVIOUS 14 DAYS', 'Strength sessions', 'Fitness (CTL) 38', 'NEXT PLANNED RUNS', 'effort 7/10', 'Windy', 'two short paragraphs']) assert.ok(text.includes(want), want);
+  for (const want of ['PLANNED', 'ACTUAL', '- Distance: 5.30 km', 'Avg pace: 5:03/km', 'WATCH LAPS', 'PER KM', 'GAP', 'TIME IN HR ZONES', 'Z2 (131-145 bpm)', 'PREVIOUS 14 DAYS', 'Strength sessions', 'Fitness (CTL) 38', 'NEXT PLANNED RUNS', 'effort 7/10', 'Windy', 'two short paragraphs']) assert.ok(text.includes(want), want);
   assert.ok(text.startsWith('As my running coach'), 'the short-analysis request comes first');
   assert.ok(!text.includes('HR DRIFT'), 'no drift for an interval session');
   assert.ok(plannedLines(makeTemplate('intervals')).some((l) => /x \[/.test(l)), 'repeat shown as Nx [ ... ]');

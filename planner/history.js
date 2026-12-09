@@ -15,13 +15,14 @@ export const BACKFILL_DAYS = 365;   // how far back the one-off backfill goes
 export const KEEP_DAYS = 371;       // matches RUN_KEEP_DAYS for the weekly charts
 export const WINDOW_DAYS = 60;      // per request; the Worker allows up to 62
 
-export const emptyHistory = () => ({ v: 1, from: null, to: null, runs: {} });
+// v2: distances kept to two decimals (v1 had one), so v1 is fetched again.
+export const emptyHistory = () => ({ v: 2, from: null, to: null, runs: {} });
 
 export function readHistory(raw) {
   try {
     const h = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!h || h.v !== 1 || typeof h.runs !== 'object' || Array.isArray(h.runs)) return emptyHistory();
-    return { v: 1, from: h.from || null, to: h.to || null, runs: h.runs };
+    if (!h || h.v !== 2 || typeof h.runs !== 'object' || Array.isArray(h.runs)) return emptyHistory();
+    return { v: 2, from: h.from || null, to: h.to || null, runs: h.runs };
   } catch { return emptyHistory(); }
 }
 
@@ -54,7 +55,7 @@ export function mergeHistory(hist, slimActs, from, to, today) {
     cFrom = h.from; cTo = h.to; // an older window that doesn't touch: keep its runs, not its coverage
   }
   if (cFrom < keepFrom) cFrom = keepFrom;
-  return { v: 1, from: cFrom, to: cTo, runs };
+  return { v: 2, from: cFrom, to: cTo, runs };
 }
 
 // The next older window to fetch, or null once a year is covered.
