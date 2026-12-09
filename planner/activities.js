@@ -16,11 +16,12 @@ import { addDays } from './dates.js';
 export const LOOKBACK_DAYS = 14;
 export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
 
-const round1 = (x) => Math.round(x * 10) / 10;
+// Two decimals, like Garmin (7.04 km).
+const round2 = (x) => Math.round(x * 100) / 100;
 
 // Keep only what the app shows. Pace is seconds per km.
 export function slimActivity(a) {
-  const km = a.distance ? round1(a.distance / 1000) : null;
+  const km = a.distance ? round2(a.distance / 1000) : null;
   const seconds = a.moving_time || a.elapsed_time || null;
   return {
     id: String(a.id),
@@ -103,6 +104,16 @@ export function matchActivities(planner, activities, { today, addUnplanned = tru
   for (const a of activities || []) {
     const s = a?.device_name && sessions.find((x) => linkedActivityId(x) === String(a.id));
     if (s && !s.result.activity.device) s.result.activity.device = String(a.device_name).slice(0, 60);
+  }
+  // Runs linked when distance was kept to one decimal: store the exact figure.
+  for (const a of activities || []) {
+    const s = a?.distance && sessions.find((x) => linkedActivityId(x) === String(a.id));
+    if (!s) continue;
+    const km = round2(a.distance / 1000);
+    if (s.result.activity.km !== km) {
+      if (s.result.km === s.result.activity.km) s.result.km = km;
+      s.result.activity.km = km;
+    }
   }
   const out = { matched: [], added: [] };
   const acts = (activities || [])

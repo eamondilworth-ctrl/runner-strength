@@ -91,7 +91,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
 
   L.push('', 'ACTUAL (from watch via Intervals.icu)');
   const stats = [
-    ['Distance', act.km != null ? `${act.km} km` : null],
+    ['Distance', act.km != null ? `${Number(act.km).toFixed(2)} km` : null],
     ['Moving time', act.seconds ? clock(act.seconds) : null],
     ['Elapsed time', act.elapsed && act.elapsed - (act.seconds || 0) > 30 ? clock(act.elapsed) : null],
     ['Avg pace', act.pace ? pace(act.pace) : null],
@@ -156,7 +156,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
     L.push('', 'PREVIOUS 14 DAYS');
     for (const x of recent) {
       const a = x.result?.activity;
-      const bits = [a?.km ?? x.result?.km ? `${a?.km ?? x.result.km} km` : '', a?.seconds ? clock(a.seconds) : x.result?.minutes ? `${x.result.minutes} min` : '', a?.pace ? pace(a.pace) : '', a?.avgHr ? `HR ${a.avgHr}` : ''].filter(Boolean);
+      const bits = [a?.km != null ? `${Number(a.km).toFixed(2)} km` : x.result?.km ? `${x.result.km} km` : '', a?.seconds ? clock(a.seconds) : x.result?.minutes ? `${x.result.minutes} min` : '', a?.pace ? pace(a.pace) : '', a?.avgHr ? `HR ${a.avgHr}` : ''].filter(Boolean);
       L.push(`- ${formatDay(x.date)}: ${x.unplanned ? (a?.name || 'Unplanned run') : x.run?.name || 'Run'}${bits.length ? `, ${bits.join(', ')}` : ''}`);
     }
     if (strength.length) L.push(`- Strength sessions in the last 7 days: ${strength.length} (${strength.map((x) => formatDay(x.date, { weekday: 'short' })).join(', ')})`);
