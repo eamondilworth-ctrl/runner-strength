@@ -55,6 +55,6 @@ export function wellnessLines(w) {
   if (w.sleep) L.push(`- Sleep last night: ${sleepText(w.sleep)}${w.score ? `, Garmin sleep score ${Math.round(w.score)}` : ''}${b.sleep ? ` (previous 7-day avg ${sleepText(b.sleep)})` : ''}`);
   if (w.hrv) L.push(`- Overnight HRV (rMSSD): ${Math.round(w.hrv)} ms${b.hrv ? ` (previous 7-day avg ${b.hrv} ms)` : ''}`);
   if (w.rhr) L.push(`- Resting HR: ${Math.round(w.rhr)} bpm${b.rhr ? ` (previous 7-day avg ${b.rhr} bpm)` : ''}`);
-  if (w.bb) L.push(`- Garmin Body Battery: high ${Math.round(w.bb)}${w.bbLow ? `, low so far ${Math.round(w.bbLow)}` : ''}${b.bb ? ` (previous 7-day avg high ${b.bb})` : ''}`);
+  if (w.bb) L.push(`- Garmin Body Battery charged to ${Math.round(w.bb)} this morning${b.bb ? ` (previous 7-day avg ${b.bb})` : ''}`);
   return L;
 }
