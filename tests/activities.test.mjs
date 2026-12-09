@@ -120,3 +120,19 @@ test('a run linked when distance had one decimal gets the exact figure on the ne
   assert.equal(s.result.activity.km, 7.04);
   assert.equal(s.result.km, 7.04);
 });
+
+test('a run reprocessed in Intervals shows the new numbers on the next check', () => {
+  const { p, easy } = plan();
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.04, { total_elevation_gain: 53 })], { today: '2026-12-04' });
+  const s = p.sessions[easy.id];
+  s.result.activity.laps = [{ km: 1 }];
+  const r = matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7.04, { total_elevation_gain: 75.4, name: 'Easy loop' })], { today: '2026-12-04' });
+  assert.deepEqual(r, { matched: [], added: [] });
+  assert.equal(s.result.activity.elev, 75);
+  assert.equal(s.result.activity.name, 'Easy loop');
+  assert.deepEqual(s.result.activity.laps, [{ km: 1 }]); // same distance and time: splits kept
+  matchActivities(p, [act('i1', '2026-12-03T06:10:00', 43, 7.1)], { today: '2026-12-04' });
+  assert.equal(s.result.km, 7.1);
+  assert.equal(s.result.minutes, 43);
+  assert.equal(s.result.activity.laps, undefined);
+});

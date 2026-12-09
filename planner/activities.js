@@ -94,27 +94,29 @@ export function linkActivity(planner, sessionId, act) {
   return s;
 }
 
+export function refreshLinked(planner, activities) {
+  const sessions = Object.values(planner.sessions);
+  // Keep linked runs in step with Intervals: a run reprocessed or edited there
+  // (elevation correction off, distance fixed, renamed) shows the new numbers.
+  // Also fills in fields added since the run was linked (watch name, two-decimal km).
+  for (const a of activities || []) {
+    const s = a?.id != null && sessions.find((x) => linkedActivityId(x) === String(a.id));
+    if (!s) continue;
+    const old = s.result.activity; const fresh = slimActivity(a);
+    if (fresh.km !== old.km || fresh.seconds !== old.seconds) delete old.laps; // splits load again
+    if (fresh.km != null && s.result.km === old.km) s.result.km = fresh.km;
+    if (fresh.seconds && s.result.minutes === (old.seconds ? Math.round(old.seconds / 60) : null)) s.result.minutes = Math.round(fresh.seconds / 60);
+    for (const [k, v] of Object.entries(fresh)) if (v != null && k !== 'eventId') old[k] = v;
+  }
+}
+
 // activities: raw Intervals activities (or the Worker's trimmed copies).
 // Returns { matched: [{ id, activityId }], added: [{ id, activityId }] }.
 export function matchActivities(planner, activities, { today, addUnplanned = true } = {}) {
   const ignored = new Set(planner.ignoredActivities || []);
   const sessions = Object.values(planner.sessions);
   const linked = new Set(sessions.map(linkedActivityId).filter(Boolean));
-  // Fill in the watch name on runs linked before it was fetched.
-  for (const a of activities || []) {
-    const s = a?.device_name && sessions.find((x) => linkedActivityId(x) === String(a.id));
-    if (s && !s.result.activity.device) s.result.activity.device = String(a.device_name).slice(0, 60);
-  }
-  // Runs linked when distance was kept to one decimal: store the exact figure.
-  for (const a of activities || []) {
-    const s = a?.distance && sessions.find((x) => linkedActivityId(x) === String(a.id));
-    if (!s) continue;
-    const km = round2(a.distance / 1000);
-    if (s.result.activity.km !== km) {
-      if (s.result.km === s.result.activity.km) s.result.km = km;
-      s.result.activity.km = km;
-    }
-  }
+  refreshLinked(planner, activities);
   const out = { matched: [], added: [] };
   const acts = (activities || [])
     .filter((a) => a && isRunType(a.type) && a.id != null && a.start_date_local)
