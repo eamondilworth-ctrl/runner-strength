@@ -20,7 +20,7 @@ import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fet
 import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
 import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
 import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
-import { matchActivities, slimLaps, slimActivity, dropOldLaps, LAPS_KEEP_DAYS, LOOKBACK_DAYS } from './activities.js';
+import { matchActivities, refreshLinked, slimLaps, slimActivity, dropOldLaps, LAPS_KEEP_DAYS, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
 import { HISTORY_STORE_KEY, readHistory, mergeHistory, nextBackfillWindow, backfillProgress, monthGroups } from './history.js';
@@ -781,7 +781,9 @@ export function createPlanner(ctx) {
       if (await pullWellness()) changed = true;
       history = mergeHistory(readHistory(localStorage.getItem(HISTORY_STORE_KEY)), slim.filter((a) => /run$/i.test(a.type || '')), addDays(today(), -HISTORY_DAYS), today(), today());
       saveHistory();
+      refreshLinked(planner, all); // older runs edited or reprocessed in Intervals too
       const dataChanged = JSON.stringify(planner) !== before;
+      if (dataChanged) changed = true;
       // Trimmed locally; the backup picks it up with the next real change.
       dropOldLaps(planner, today());
       ui.lastPull = Date.now();
