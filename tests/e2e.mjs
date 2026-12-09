@@ -24,7 +24,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === '/events' && method === 'GET') return ok([...events.values()]);
   const m = p.match(/^\/events\/(\d+)$/);
   if (m) { const e = events.get(Number(m[1])); if (!e) return new Response('', { status: 404 }); if (method === 'PUT') Object.assign(e, body); if (method === 'DELETE') events.delete(e.id); return ok(e); }
-  if (p === '/activities' && method === 'GET') return ok(activities);
+  if (p === '/activities' && method === 'GET') { const lo = u.searchParams.get('oldest'); const hi = u.searchParams.get('newest'); return ok(activities.filter((a) => { const d = String(a.start_date_local).slice(0, 10); return (!lo || d >= lo) && (!hi || d <= hi); })); }
   if (p === '/wellness' && method === 'GET') {
     // A week of steady nights, then a short night before today's run (dates keyed like Intervals: id = YYYY-MM-DD).
     const end = Date.parse(`${u.searchParams.get('newest')}T00:00:00Z`);
@@ -469,7 +469,11 @@ const oldDay = new Date(Date.parse(`${todayStr}T00:00:00Z`) - 20 * 86400000).toI
 activities.push({ id: 'i700', type: 'Run', name: 'Older Run', start_date_local: `${oldDay}T06:00:00`, distance: 8000, moving_time: 2600, icu_training_load: 60 });
 // Over 6 weeks back, so Intervals has enough history for fitness and form to show.
 activities.push({ id: 'i600', type: 'Run', name: 'Old Run', start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - 50 * 86400000).toISOString().slice(0, 10)}T06:00:00`, distance: 5000, moving_time: 1600, icu_training_load: 40 });
+// Older runs (backfilled into Intervals from Garmin): only the one-off history backfill reaches these.
+for (const [k, back] of [[1, 120], [2, 125], [3, 300], [4, 360], [5, 400]]) activities.push({ id: `h${k}`, type: 'Run', name: `Backfilled Run ${k}`, start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10)}T07:00:00`, distance: 10000 + k * 1000, moving_time: 3300 + k * 300, average_heartrate: 145, icu_training_load: 70 });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
+// As on the first open after the update: no run history on this device yet.
+await page.evaluate(() => localStorage.removeItem('rs.runHistory.v1'));
 await page.click('.cog-button[data-view="intervals"]');
 await page.click('[data-action="pl-pull-runs"]');
 await page.waitForFunction(() => /Pulled in 1 run/.test(document.querySelector('.notice')?.innerText || ''));
@@ -660,6 +664,36 @@ assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last n
 assert.match(await page.locator('.rc-sentence').innerText(), /usual range|two weeks/);
 await page.click('[data-action="pl-stat-tab"][data-tab="strength"]');
 assert.match(await page.locator('.stat-tiles').innerText(), /All sessions\s+\d+/);
+// Workouts > Runs > History: the past year, grouped by month, older months folded
+await openWorkouts('runs');
+await page.click('[data-action="pl-runs-mode"][data-mode="history"]');
+await page.waitForFunction(() => /7 runs/.test(document.querySelector('.hist-total')?.innerText || ''));
+assert.doesNotMatch(await page.locator('.hist-month').allInnerTexts().then((t) => t.join(' ')), /Backfilled Run 5/, 'over a year old is left out');
+assert.ok(await page.locator('.hist-month').count() >= 4, 'grouped by month');
+assert.equal(await page.locator('.hist-month.open').count() <= 2, true, 'older months start folded');
+if (process.env.HIST_SHOT) await page.screenshot({ path: process.env.HIST_SHOT });
+const lastMonth = page.locator('.hist-month').last();
+await lastMonth.locator('.hist-mhead').click();
+await lastMonth.locator('.hist-row').first().click();
+await page.waitForSelector('.sheet .act-box');
+assert.match(await sheet('.act-grid').innerText(), /14 km/);
+await page.click('.sheet [data-action="pl-act-tab"][data-tab="splits"]');
+await page.waitForSelector('.sheet .act-laps');
+if (process.env.HIST_RUN_SHOT) await page.screenshot({ path: process.env.HIST_RUN_SHOT });
+await page.keyboard.press('Escape');
+// Morning Run was unlinked above, so it opens as a plain history run (no plan, no ⋯ menu)
+await page.locator('.hist-row', { hasText: 'Morning Run' }).click();
+await page.waitForSelector('.sheet .act-box');
+assert.equal(await page.locator('.sheet .sheet-more').count(), 0);
+await page.keyboard.press('Escape');
+const histRuns = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rs.runHistory.v1')).runs).length);
+assert.equal(histRuns, 7);
+// Overview > Running: 12 months from the same year of daily totals
+await page.click('nav.tabs [data-view="overview"]');
+await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
+await page.click('[data-action="pl-stat-metric"][data-chart="runSpan"][data-metric="months"]');
+assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+(\.\d)? km[\s\S]*Runs\s+6/); // calendar months: last December is outside
+if (process.env.MONTHS_SHOT) await page.screenshot({ path: process.env.MONTHS_SHOT });
 // Workouts tab remembers Runs / Strength
 await openWorkouts('strength');
 await page.click('nav.tabs [data-view="week"]');
