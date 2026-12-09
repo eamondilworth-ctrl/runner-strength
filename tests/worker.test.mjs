@@ -250,11 +250,11 @@ test('wellness: read-only, trimmed to sleep, HRV and resting HR', async () => {
   const res = await call('/wellness?oldest=2026-11-20&newest=2026-12-07');
   assert.equal(res.status, 200);
   const data = await res.json();
-  assert.equal(data.version, 6);
+  assert.equal(data.version, 7);
   assert.deepEqual(data.wellness, [
-    { date: '2026-12-06', sleepSecs: 26400, sleepScore: 81, hrv: 58, restingHR: 46, bodyBattery: null },
-    { date: '2026-12-07', sleepSecs: null, sleepScore: null, hrv: null, restingHR: 48, bodyBattery: 82 }, // the morning high, not the low
-    { date: '2026-12-04', sleepSecs: null, sleepScore: null, hrv: null, restingHR: null, bodyBattery: 64 },
+    { date: '2026-12-06', sleepSecs: 26400, sleepScore: 81, hrv: 58, restingHR: 46, bodyBattery: null, bodyBatteryLow: null },
+    { date: '2026-12-07', sleepSecs: null, sleepScore: null, hrv: null, restingHR: 48, bodyBattery: 82, bodyBatteryLow: 21 }, // high as the headline, low kept too
+    { date: '2026-12-04', sleepSecs: null, sleepScore: null, hrv: null, restingHR: null, bodyBattery: 64, bodyBatteryLow: null },
   ]);
   assert.deepEqual(calls.map((c) => c.method), ['GET']);
   assert.equal(calls[0].path, '/api/v1/athlete/0/wellness?oldest=2026-11-20&newest=2026-12-07');

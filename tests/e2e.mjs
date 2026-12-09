@@ -28,7 +28,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === '/wellness' && method === 'GET') {
     // A week of steady nights, then a short night before today's run (dates keyed like Intervals: id = YYYY-MM-DD).
     const end = Date.parse(`${u.searchParams.get('newest')}T00:00:00Z`);
-    return ok(Array.from({ length: 8 }, (_, i) => ({ id: new Date(end - (7 - i) * 86400000).toISOString().slice(0, 10), ...(i === 7 ? { sleepSecs: 21900, sleepScore: 71, hrv: 52, restingHR: 51, BodyBatteryMax: 58 } : { sleepSecs: 25200 + i * 60, sleepScore: 80, hrv: 60 + (i % 3), restingHR: 47 + (i % 2), BodyBatteryMax: 80 }) })));
+    return ok(Array.from({ length: 8 }, (_, i) => ({ id: new Date(end - (7 - i) * 86400000).toISOString().slice(0, 10), ...(i === 7 ? { sleepSecs: 21900, sleepScore: 71, hrv: 52, restingHR: 51, BodyBatteryMax: 58, BodyBatteryMin: 30 } : { sleepSecs: 25200 + i * 60, sleepScore: 80, hrv: 60 + (i % 3), restingHR: 47 + (i % 2), BodyBatteryMax: 80 }) })));
   }
   if (/^\/api\/v1\/activity\/[^/]+\/intervals$/.test(p)) return ok({ icu_intervals: [1, 2, 3].map((k) => ({ type: 'WORK', distance: 1000, moving_time: 300 - k * 5, average_heartrate: 140 + k })) });
   if (/^\/api\/v1\/activity\/[^/]+\/streams\.json$/.test(p)) {
@@ -493,7 +493,7 @@ assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 // Last night's sleep, HRV and resting HR, with the 7-day average as plain numbers
 assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
 await page.keyboard.press('Escape');
-assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*RHR\s+51\s*bpm[\s\S]*Battery\s+58/);
+assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*RHR\s+51\s*bpm[\s\S]*Battery\s+58\s*→\s*30\s+Used 28/);
 // A past day keeps the card, with that day's night; a future day hides it
 {
   const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(d);
@@ -629,7 +629,7 @@ await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
 await page.waitForSelector('.stats-page .stat-table');
 assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
-assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6h 05\s+52\s+51\s+58/);
+assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6h 05\s+52\s+51\s+58\s*→30/);
 assert.equal(await page.locator('.wk-table tbody tr').count(), 7);
 await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
 assert.equal(await page.locator('.mini-chart.bars .hit').count(), 8);
