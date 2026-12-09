@@ -46,6 +46,6 @@ test('Body Battery is kept when Intervals has it, and goes in the export', () =>
   assert.equal(w['2026-12-08'].bb, 55);
   const f = wellnessFor(w, '2026-12-08');
   assert.equal(f.bb, 55); assert.equal(f.bbLow, 20); assert.equal(f.avg.bb, 70);
-  assert.match(wellnessLines(f).join('\n'), /Body Battery: high 55, low so far 20 \(previous 7-day avg high 70\)/);
+  assert.match(wellnessLines(f).join('\n'), /Body Battery charged to 55 this morning \(previous 7-day avg 70\)/);
   assert.equal(mergeWellness({}, days, '2026-12-08')['2026-12-08'].bb, undefined);
 });
