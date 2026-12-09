@@ -566,7 +566,7 @@ export function createPlanner(ctx) {
         ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep) : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
         ${tile('hrv', 'HRV', w.hrv ? `${Math.round(w.hrv)}<em>ms</em>` : '', usual('hrv', Math.round))}
         ${tile('rhr', w.bb != null ? 'RHR' : 'Resting HR', w.rhr ? `${Math.round(w.rhr)}<em>bpm</em>` : '', usual('rhr', Math.round))}
-        ${w.bb != null ? tile('bb', 'Battery', `${Math.round(w.bb)}`, usual('bb', Math.round)) : ''}
+        ${w.bb != null ? tile('bb', 'Battery', w.bbLow != null ? `${Math.round(w.bb)}<em>→</em>${Math.round(w.bbLow)}` : `${Math.round(w.bb)}`, w.bbLow != null ? `Used ${Math.round(w.bb - w.bbLow)}` : usual('bb', Math.round)) : ''}
       </span>
     </section>`;
   }
@@ -1156,10 +1156,11 @@ export function createPlanner(ctx) {
     const rows = Array.from({ length: 7 }, (_, k) => n - 1 - k).filter((i) => i >= 0).map((i) => {
       const p = pts[i];
       const score = key === 'sleep' ? planner.wellness?.[p.date]?.score : null;
+      const low = key === 'bb' ? planner.wellness?.[p.date]?.bbLow : null;
       return `<button type="button" class="wk-row ${i === sel ? 'sel' : ''}" data-action="pl-stat-pick" data-chart="${key}" data-i="${i}">
-        <span class="wk-day"><strong>${esc(i === n - 1 ? 'Last night' : formatDay(p.date, { weekday: 'long' }))}</strong><small>${esc(formatDay(p.date, { day: 'numeric', month: 'long' }))}</small></span>
+        <span class="wk-day"><strong>${esc(i === n - 1 ? (key === 'bb' ? 'Today' : 'Last night') : formatDay(p.date, { weekday: 'long' }))}</strong><small>${esc(formatDay(p.date, { day: 'numeric', month: 'long' }))}</small></span>
         <span class="wk-meter">${rangeMeter(p.v, p.lo != null ? p : null)}</span>
-        <span class="wk-val"><strong>${p.v != null ? fmt(p.v) : '–'}</strong>${score ? `<small>Score ${Math.round(score)}</small>` : ''}</span>
+        <span class="wk-val"><strong>${p.v != null ? fmt(p.v) : '–'}</strong>${score ? `<small>Score ${Math.round(score)}</small>` : ''}${low != null ? `<small>Low ${Math.round(low)}</small>` : ''}</span>
       </button>`;
     }).join('');
     return `<section class="stat-card wk-list ${key}"><div class="stat-head"><h2>Last 7 days</h2><span>Meter: where each day sits in your usual range</span></div>${rows}</section>`;
@@ -1176,9 +1177,9 @@ export function createPlanner(ctx) {
         <div class="stat-head"><h2>Last 7 nights</h2><span>Tap a column for its chart</span></div>
         <table class="stat-table wk-table">
           <thead><tr><th></th><th class="sleep" data-action="pl-open-recovery" data-key="sleep">Sleep</th><th class="hrv" data-action="pl-open-recovery" data-key="hrv">HRV</th><th class="rhr" data-action="pl-open-recovery" data-key="rhr">RHR</th>${hasBB ? '<th class="bb" data-action="pl-open-recovery" data-key="bb">BB</th>' : ''}</tr></thead>
-          <tbody>${days.map((d, k) => `<tr class="${k === 0 ? 'today' : ''}"><th>${esc(k === 0 ? 'Last night' : formatDay(d, { weekday: 'short', day: 'numeric' }))}</th>${cell('sleep', d, hm2)}${cell('hrv', d, (v) => `${Math.round(v)}`)}${cell('rhr', d, (v) => `${Math.round(v)}`)}${hasBB ? cell('bb', d, (v) => `${Math.round(v)}`) : ''}</tr>`).join('')}</tbody>
+          <tbody>${days.map((d, k) => `<tr class="${k === 0 ? 'today' : ''}"><th>${esc(k === 0 ? 'Last night' : formatDay(d, { weekday: 'short', day: 'numeric' }))}</th>${cell('sleep', d, hm2)}${cell('hrv', d, (v) => `${Math.round(v)}`)}${cell('rhr', d, (v) => `${Math.round(v)}`)}${hasBB ? cell('bb', d, (v) => { const lo = planner.wellness?.[d]?.bbLow; return lo != null ? `${Math.round(v)}<small>→${Math.round(lo)}</small>` : `${Math.round(v)}`; }) : ''}</tr>`).join('')}</tbody>
         </table>
-        <p class="wk-units">HRV in ms · resting HR in bpm${hasBB ? ' · BB = Body Battery' : ''}</p>
+        <p class="wk-units">HRV in ms · resting HR in bpm${hasBB ? ' · BB = Body Battery high→low' : ''}</p>
       </section>`;
   }
 
@@ -1216,7 +1217,7 @@ export function createPlanner(ctx) {
     const M = {
       hrv: { title: 'HRV', fmt: (v) => `${Math.round(v)} ms`, fmtY: (v) => String(Math.round(v)) },
       rhr: { title: 'Resting HR', fmt: (v) => `${Math.round(v)} bpm`, fmtY: (v) => String(Math.round(v)) },
-      bb: { title: 'Body Battery', short: 'Battery', fmt: (v) => String(Math.round(v)), fmtY: (v) => String(Math.round(v)) },
+      bb: { title: 'Body Battery high', short: 'Battery', fmt: (v) => String(Math.round(v)), fmtY: (v) => String(Math.round(v)) },
       sleep: { title: 'Sleep', fmt: (v) => sleepText(v), fmtY: sleepY },
     };
     const has = (k) => Object.values(planner.wellness || {}).some((w) => w && w[k]);
@@ -1238,7 +1239,8 @@ export function createPlanner(ctx) {
       sentence = `Your 7-day average is ${st === 'usual' ? 'within' : st} your usual range.`;
       if (lastNight?.v != null && lastNight.lo != null && lastIdx === days - 1) {
         const w = where(lastNight.v, lastNight);
-        sentence += w === (st === 'usual' ? 'within' : st) ? ' Last night was too.' : ` Last night was ${w} it.`;
+        const when = key === 'bb' ? "Today's high" : 'Last night';
+        sentence += w === (st === 'usual' ? 'within' : st) ? ` ${when} was too.` : ` ${when} was ${w} it.`;
       }
     }
     const shown = Object.entries(M).filter(([k]) => k !== 'bb' || has('bb'));
@@ -1249,7 +1251,7 @@ export function createPlanner(ctx) {
         <div class="rc-nums">
           <div><span>7-day avg</span><strong>${latest?.avg != null ? m.fmt(latest.avg) : '–'}</strong></div>
           <div><span>Usual range</span><strong>${range || '–'}</strong></div>
-          <div class="rc-day"><span>${esc(i === days - 1 ? 'Last night' : dayText(p.date))}</span><strong>${p.v != null ? m.fmt(p.v) : '–'}</strong></div>
+          <div class="rc-day"><span>${esc(i === days - 1 ? (key === 'bb' ? 'Today' : 'Last night') : dayText(p.date))}</span><strong>${p.v != null ? m.fmt(p.v) : '–'}</strong></div>
         </div>
         ${trendChart({ id: key, points: pts, sel: i, cls: key, h: 170, label: `${m.title}, last ${days === 28 ? '4 weeks' : '3 months'}`, fmtY: m.fmtY, ticks })}
         <div class="rc-foot">${periods}<span class="rc-key"><b class="key-line"></b>7-day avg <b class="key-dot"></b>night <b class="key-band"></b>usual</span></div>

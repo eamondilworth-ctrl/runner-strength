@@ -30,7 +30,7 @@
 // It never lists or clears the calendar and never touches other events or activities.
 
 // Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
-export const WORKER_VERSION = 6; // 6: Body Battery in /wellness; 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
+export const WORKER_VERSION = 7; // 7: Body Battery low; 6: Body Battery in /wellness; 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -257,7 +257,7 @@ async function listActivities(env, url, cors) {
 export function slimWellness(w) {
   return {
     date: str(w?.id, 10), sleepSecs: num(w?.sleepSecs), sleepScore: num(w?.sleepScore),
-    hrv: num(w?.hrv), restingHR: num(w?.restingHR), bodyBattery: bodyBattery(w),
+    hrv: num(w?.hrv), restingHR: num(w?.restingHR), bodyBattery: bodyBattery(w), bodyBatteryLow: bodyBatteryLow(w),
   };
 }
 
@@ -268,6 +268,13 @@ export function bodyBattery(w) {
   const keys = Object.keys(w).filter((k) => /body_?battery/i.test(k) && num(w[k]) != null && num(w[k]) <= 100);
   const pick = keys.find((k) => /max|high|charged|morning/i.test(k)) || keys.find((k) => !/min|low|drain/i.test(k));
   return pick ? num(w[pick]) : null;
+}
+
+// The day's low so far (Garmin's "Body Battery Min"): roughly where it is now, until the watch next syncs.
+export function bodyBatteryLow(w) {
+  if (!w || typeof w !== 'object') return null;
+  const k = Object.keys(w).find((key) => /body_?battery/i.test(key) && /min|low/i.test(key) && num(w[key]) != null && num(w[key]) <= 100);
+  return k ? num(w[k]) : null;
 }
 
 async function listWellness(env, url, cors) {

@@ -42,10 +42,10 @@ test('export includes recovery and asks the AI to consider it', () => {
 });
 
 test('Body Battery is kept when Intervals has it, and goes in the export', () => {
-  const w = mergeWellness({}, [...days.map((d) => ({ ...d, bodyBattery: 70 })), { date: '2026-12-08', sleepSecs: 6 * 3600, hrv: 52, restingHR: 51, bodyBattery: 55 }], '2026-12-08');
+  const w = mergeWellness({}, [...days.map((d) => ({ ...d, bodyBattery: 70 })), { date: '2026-12-08', sleepSecs: 6 * 3600, hrv: 52, restingHR: 51, bodyBattery: 55, bodyBatteryLow: 20 }], '2026-12-08');
   assert.equal(w['2026-12-08'].bb, 55);
   const f = wellnessFor(w, '2026-12-08');
-  assert.equal(f.bb, 55); assert.equal(f.avg.bb, 70);
-  assert.match(wellnessLines(f).join('\n'), /Body Battery \(morning high\): 55 \(previous 7-day avg 70\)/);
+  assert.equal(f.bb, 55); assert.equal(f.bbLow, 20); assert.equal(f.avg.bb, 70);
+  assert.match(wellnessLines(f).join('\n'), /Body Battery: high 55, low so far 20 \(previous 7-day avg high 70\)/);
   assert.equal(mergeWellness({}, days, '2026-12-08')['2026-12-08'].bb, undefined);
 });
