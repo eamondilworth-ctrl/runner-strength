@@ -11,6 +11,7 @@
 
 import { addSession, sessionsOn } from './model.js';
 import { workoutTotals } from './runs.js';
+import { addDays } from './dates.js';
 
 export const LOOKBACK_DAYS = 14;
 export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
@@ -55,6 +56,20 @@ export function slimLaps(laps) {
       avgHr: l.average_heartrate ? Math.round(l.average_heartrate) : null,
     };
   });
+}
+
+// Splits are kept with a run for six weeks. After that they are dropped from
+// the saved (and backed-up) plan so the backup doesn't grow without limit;
+// opening an older run loads its splits from Intervals again.
+export const LAPS_KEEP_DAYS = 42;
+export function dropOldLaps(planner, today, keepDays = LAPS_KEEP_DAYS) {
+  const cutoff = addDays(today, -keepDays);
+  let n = 0;
+  for (const s of Object.values(planner?.sessions || {})) {
+    const act = s?.result?.activity;
+    if (act && act.laps && String(s.date || '') < cutoff) { delete act.laps; n += 1; }
+  }
+  return n;
 }
 
 export const linkedActivityId = (s) => s?.result?.activity?.id || null;

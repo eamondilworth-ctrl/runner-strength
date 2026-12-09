@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPlanner, addSession, setStatus, removeSession, sessionsOn } from '../planner/model.js';
-import { matchActivities, slimActivity, slimLaps } from '../planner/activities.js';
+import { matchActivities, slimActivity, slimLaps, dropOldLaps } from '../planner/activities.js';
 import { makeTemplate } from '../planner/runs.js';
 
 const act = (id, start, minutes, km, extra = {}) => ({ id, type: 'Run', name: 'Morning Run', start_date_local: start, moving_time: minutes * 60, distance: km * 1000, average_heartrate: 150.4, max_heartrate: 172, ...extra });
@@ -97,4 +97,16 @@ test('the watch name is kept, and filled in on runs linked before it was known',
   assert.equal(p.sessions[easy.id].result.activity.device, null);
   matchActivities(p, [act('i1', '2026-12-03T06:10:00', 42, 7, { device_name: 'Garmin Forerunner 265' })], { today: '2026-12-04' });
   assert.equal(p.sessions[easy.id].result.activity.device, 'Garmin Forerunner 265');
+});
+
+test('splits older than six weeks are dropped from the saved plan', () => {
+  const p = emptyPlanner();
+  const old = addSession(p, { date: '2026-10-01', type: 'run', run: makeTemplate('easy') });
+  const recent = addSession(p, { date: '2026-12-01', type: 'run', run: makeTemplate('easy') });
+  for (const s of [old, recent]) p.sessions[s.id].result = { activity: { id: `a-${s.id}`, laps: [{ km: 1, seconds: 300 }] } };
+  assert.equal(dropOldLaps(p, '2026-12-09'), 1);
+  assert.equal(p.sessions[old.id].result.activity.laps, undefined);
+  assert.equal(p.sessions[old.id].result.activity.id, `a-${old.id}`, 'the run itself stays');
+  assert.equal(p.sessions[recent.id].result.activity.laps.length, 1);
+  assert.equal(dropOldLaps(p, '2026-12-09'), 0, 'nothing more to drop');
 });

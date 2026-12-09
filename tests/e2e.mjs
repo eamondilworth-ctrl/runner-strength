@@ -667,7 +667,8 @@ assert.match(await page.locator('.stat-tiles').innerText(), /All sessions\s+\d+/
 // Workouts > Runs > History: the past year, grouped by month, older months folded
 await openWorkouts('runs');
 await page.click('[data-action="pl-runs-mode"][data-mode="history"]');
-await page.waitForFunction(() => /7 runs/.test(document.querySelector('.hist-total')?.innerText || ''));
+// Total covers the same 12 calendar months as Overview > Running > 12 mo (last December is listed but not counted).
+await page.waitForFunction(() => /6 runs · [\d.]+ km in the last 12 months/.test(document.querySelector('.hist-total')?.innerText || ''));
 assert.doesNotMatch(await page.locator('.hist-month').allInnerTexts().then((t) => t.join(' ')), /Backfilled Run 5/, 'over a year old is left out');
 assert.ok(await page.locator('.hist-month').count() >= 4, 'grouped by month');
 assert.equal(await page.locator('.hist-month.open').count() <= 2, true, 'older months start folded');
@@ -692,6 +693,11 @@ assert.equal(histRuns, 7);
 await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
 await page.click('[data-action="pl-stat-metric"][data-chart="runSpan"][data-metric="months"]');
+// The numbers under the chart follow the chosen measure (an earlier check left Load picked)
+assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+ load[\s\S]*Runs\s+6/);
+await page.click('[data-action="pl-stat-metric"][data-chart="runs"][data-metric="sec"]');
+assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+h \d+m/);
+await page.click('[data-action="pl-stat-metric"][data-chart="runs"][data-metric="km"]');
 assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+(\.\d)? km[\s\S]*Runs\s+6/); // calendar months: last December is outside
 if (process.env.MONTHS_SHOT) await page.screenshot({ path: process.env.MONTHS_SHOT });
 // Workouts tab remembers Runs / Strength
@@ -699,6 +705,17 @@ await openWorkouts('strength');
 await page.click('nav.tabs [data-view="week"]');
 await page.click('nav.tabs [data-view="workouts"]');
 await page.waitForSelector('.session-card');
+
+// Checking for runs when nothing changed doesn't count as a change to back up
+// (it used to upload the backup on every open and reload other devices).
+await page.evaluate(() => { const k = 'runner-strength-sync-meta'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), dirty: false })); });
+await page.click('nav.tabs [data-view="week"]');
+await page.click('[data-action="pl-tab"][data-view="intervals"]');
+await page.click('[data-action="pl-pull-runs"]');
+await page.waitForSelector('[data-action="pl-pull-runs"]:not([disabled])');
+await page.waitForTimeout(300);
+assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-sync-meta')).dirty), false, 'an unchanged check leaves the backup alone');
+await page.click('nav.tabs [data-view="workouts"]');
 
 if (process.env.STRENGTH_SHOT) { await page.screenshot({ path: process.env.STRENGTH_SHOT }); }
 if (process.env.PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); await page.waitForTimeout(200); await page.screenshot({ path: process.env.PLAN_SHOT }); }

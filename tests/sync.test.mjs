@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/src/index.js';
-import { createSync, SYNC_KEYS } from '../planner/sync.js';
+import { createSync, SYNC_KEYS, syncProblem } from '../planner/sync.js';
 
 const PASS = 'sync-passcode-123456';
 const ORIGIN = 'https://eamondilworth-ctrl.github.io';
@@ -102,4 +102,12 @@ test('no remote data is applied mid-workout; wrong passcode reports an error', a
   const wrong = device(env, { pass: 'wrong-passcode-xxxxx' });
   assert.equal(await wrong.s.syncNow(), 'error');
   assert.match(wrong.s.status().error, /Passcode/);
+});
+
+test('only real sync problems are flagged, not being offline', () => {
+  assert.equal(syncProblem({ state: 'synced' }), null);
+  assert.equal(syncProblem({ state: 'error', error: 'Failed to fetch' }), null);
+  assert.equal(syncProblem({ state: 'error', error: 'Load failed' }), null);
+  assert.equal(syncProblem({ state: 'error', error: 'Backup is too large' }), 'Backup is too large');
+  assert.equal(syncProblem({ state: 'error', error: 'Passcode not accepted' }), 'Passcode not accepted');
 });

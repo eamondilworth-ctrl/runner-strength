@@ -25,6 +25,15 @@ export function contentSize(data) {
   return n;
 }
 
+// A sync error worth showing on Home: not just being offline or on a weak
+// signal (those fix themselves), but e.g. a refused passcode or a backup the
+// Worker won't take.
+export function syncProblem(status) {
+  if (status?.state !== 'error') return null;
+  const e = String(status.error || '');
+  return /fetch|network|load failed|offline|abort|timed? ?out/i.test(e) ? null : e || 'unknown error';
+}
+
 export function createSync({ endpoint, storage = globalThis.localStorage, fetchImpl = (...a) => fetch(...a), passcode = getPasscode, onRemoteApplied, canApply = () => true, onStatus = () => {} }) {
   let timer = null;
   let busy = null;

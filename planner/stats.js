@@ -20,8 +20,9 @@ export function mergeRunDays(existing, slimActs, from, today, to = today) {
     r.n += 1; r.km = Math.round((r.km + num(a.km)) * 100) / 100; r.sec += num(a.seconds); r.load += num(a.load);
   }
   const keepFrom = addDays(today, -RUN_KEEP_DAYS);
-  for (const d of Object.keys(out)) if (d < keepFrom) delete out[d];
-  return out;
+  // Oldest first, always, so the same runs give the same saved text (a
+  // reordered copy would look like a change and trigger a new backup).
+  return Object.fromEntries(Object.keys(out).filter((d) => d >= keepFrom).sort().map((d) => [d, out[d]]));
 }
 
 // Runs per calendar month, oldest first, ending with this month.

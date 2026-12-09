@@ -1,6 +1,6 @@
 import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
 import { createPlanner } from './planner/ui.js';
-import { createSync } from './planner/sync.js';
+import { createSync, syncProblem } from './planner/sync.js';
 import { KG_STEP, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
@@ -515,9 +515,9 @@ function renderHome() {
     ${topbar(false)}
     ${planner.tabs('strength')}
     <section class="page">
-      <h1 class="small-h1">Workouts</h1>
+      <h1 class="visually-hidden">Workouts</h1>
       ${planner.workoutsSwitch('strength')}
-      <p class="lede">Two 25-minute bodyweight sessions a week.</p>
+      <p class="lede">Twice a week: 25 min + 5 min warm-up.</p>
 
       <div class="week-panel" aria-label="Choose training week">
         <button class="week-step" type="button" data-action="change-week" data-delta="-1" aria-label="Previous week" ${state.week === 1 ? 'disabled' : ''}>‹</button>
@@ -917,15 +917,32 @@ const planner = createPlanner({
   },
 });
 
+// Reload but come back to the same tab (and scroll position) afterwards.
+const RESUME_KEY = 'rs.resume';
+function reloadKeepingPlace() {
+  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ app: state.view === 'home' ? 'home' : 'planner', ui: planner.viewState(), y: window.scrollY })); } catch { /* reload anyway */ }
+  window.location.reload();
+}
+let resume = null;
+try { resume = JSON.parse(sessionStorage.getItem(RESUME_KEY) || 'null'); sessionStorage.removeItem(RESUME_KEY); } catch { resume = null; }
+if (resume) { planner.restoreView(resume.ui); if (resume.app === 'home') state.view = 'home'; }
+
+let lastProblem = null;
 sync = createSync({
   endpoint: () => planner.planner.intervals.endpoint,
   canApply: () => state.view !== 'workout' && state.view !== 'warmup',
   // Fresh data arrived from another device: start again from it.
-  onRemoteApplied: () => window.location.reload(),
-  onStatus: () => planner.refreshSyncBox(),
+  onRemoteApplied: () => reloadKeepingPlace(),
+  onStatus: (st) => {
+    planner.refreshSyncBox();
+    // Show or clear the "Backup not saved" line on Home.
+    const problem = syncProblem(st);
+    if (problem !== lastProblem && (problem || st.state === 'synced')) { lastProblem = problem; if (state.view === 'planner') render(); }
+  },
 });
 
 render();
+if (resume?.y) window.scrollTo(0, resume.y);
 setInterval(tick, 250);
 // Sync first, then look for completed runs so both devices agree on what's linked.
 const refresh = () => Promise.resolve(sync.syncNow()).catch(() => {}).then(() => planner.pullActivities());
@@ -941,7 +958,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const reloadWhenIdle = () => {
     if (reloading) return;
     if (state.view === 'warmup' || state.view === 'workout') { window.pendingUpdate = true; return; }
-    reloading = true; window.location.reload();
+    reloading = true; reloadKeepingPlace();
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadWhenIdle(); });
   window.addEventListener('load', () => {
