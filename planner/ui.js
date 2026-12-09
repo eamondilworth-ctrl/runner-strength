@@ -15,11 +15,12 @@ import {
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
 import { buildPrompt, parsePlan } from './importer.js';
+import { syncProblem } from './sync.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams, fetchWellness } from './intervals.js';
 import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
 import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
 import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
-import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
+import { matchActivities, slimLaps, slimActivity, dropOldLaps, LAPS_KEEP_DAYS, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
 import { HISTORY_STORE_KEY, readHistory, mergeHistory, nextBackfillWindow, backfillProgress, monthGroups } from './history.js';
@@ -58,7 +59,10 @@ export function createPlanner(ctx) {
   const saveHistory = () => { try { localStorage.setItem(HISTORY_STORE_KEY, JSON.stringify(history)); } catch { /* the list still shows this session */ } };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
-  function save() { try { localStorage.setItem(PLANNER_KEY, JSON.stringify(planner)); } catch { /* still usable */ } ctx.onSaved?.(); }
+  // quiet: store on this device without counting as a change to back up
+  // (e.g. only the "last checked" time moved), so opening the app doesn't
+  // upload a new backup and make other devices reload.
+  function save({ quiet = false } = {}) { try { localStorage.setItem(PLANNER_KEY, JSON.stringify(planner)); } catch { /* still usable */ } if (!quiet) ctx.onSaved?.(); }
   const today = () => todayInSydney();
   const easyPace = () => planner.paces.easy?.slow || 420;
   const notify = (text, tone = 'ok') => { ui.notice = { text, tone }; };
@@ -263,6 +267,7 @@ export function createPlanner(ctx) {
           </div>
         </div>
       </div>
+        ${backupWarning()}
         ${toSend.length || planner.pendingDeletes.length ? '' : `<div class="week-status bottom"><span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span></div>`}
       </section>
       ${doneToast()}
@@ -745,7 +750,8 @@ export function createPlanner(ctx) {
       const s = planner.sessions[id];
       const res = await fetchLaps(planner.intervals.endpoint, s.result.activity.id);
       const fresh = planner.sessions[id];
-      if (fresh?.result?.activity) { fresh.result.activity.laps = slimLaps(res?.laps); save(); }
+      // Splits of an older run are only kept on this device until the next check (see dropOldLaps).
+      if (fresh?.result?.activity) { fresh.result.activity.laps = slimLaps(res?.laps); save({ quiet: String(fresh.date || '') < addDays(today(), -LAPS_KEEP_DAYS) }); }
     } catch { /* splits are optional; leave them out */ }
     // Keep the id in the set so a failure doesn't retry on every render.
     ctx.render();
@@ -757,6 +763,7 @@ export function createPlanner(ctx) {
     if (!force && ui.lastPull && Date.now() - ui.lastPull < 5 * 60 * 1000) return null;
     ui.pulling = true;
     let changed = force;
+    const before = JSON.stringify(planner);
     try {
       // Eight weeks: four for the load numbers, all eight to tell if fitness has enough history.
       // Only the last two weeks tick off the plan.
@@ -772,9 +779,12 @@ export function createPlanner(ctx) {
       if (await pullWellness()) changed = true;
       history = mergeHistory(readHistory(localStorage.getItem(HISTORY_STORE_KEY)), slim.filter((a) => /run$/i.test(a.type || '')), addDays(today(), -HISTORY_DAYS), today(), today());
       saveHistory();
+      const dataChanged = JSON.stringify(planner) !== before;
+      // Trimmed locally; the backup picks it up with the next real change.
+      dropOldLaps(planner, today());
       ui.lastPull = Date.now();
       planner.intervals.lastPull = new Date().toISOString();
-      save();
+      save({ quiet: !dataChanged });
       const n = r.matched.length + r.added.length;
       if (n) {
         changed = true;
@@ -1204,7 +1214,7 @@ export function createPlanner(ctx) {
   const weekLabel = (start, i, n) => (i === n - 1 ? 'This wk' : `${Number(start.slice(8))}/${Number(start.slice(5, 7))}`);
   const hm = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`; };
   const strengthDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : todayInSydney(new Date(iso)));
-  const metricSwitch = (chart, list, on) => `<div class="segmented stat-metric ${list.length === 3 ? 'three' : ''}" role="tablist">${list.map(([k, l]) => `<button type="button" class="${on === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="${chart}" data-metric="${k}" aria-selected="${on === k}">${l}</button>`).join('')}</div>`;
+  const metricSwitch = (chart, list, on) => `<div class="segmented stat-metric ${list.length === 3 ? 'three' : ''}" role="tablist">${list.map(([k, l]) => `<button type="button" role="tab" class="${on === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="${chart}" data-metric="${k}" aria-selected="${on === k}">${l}</button>`).join('')}</div>`;
   const pick = (chart, n) => { const i = ui.statPick?.[chart]; return Number.isInteger(i) && i >= 0 && i < n ? i : n - 1; };
 
   function statsData() {
@@ -1310,8 +1320,8 @@ export function createPlanner(ctx) {
       }
     }
     const shown = Object.entries(M).filter(([k]) => k !== 'bb' || has('bb'));
-    const switcher = `<div class="segmented ${shown.length === 4 ? 'four' : 'three'} stat-metric rec-metric" role="tablist">${shown.map(([k, x]) => `<button type="button" class="${key === k ? 'on' : ''}" data-action="pl-rec-key" data-key="${k}" aria-selected="${key === k}"${has(k) ? '' : ' disabled'}>${shown.length === 4 && x.short ? x.short : x.title}</button>`).join('')}</div>`;
-    const periods = `<div class="rec-range" role="tablist">${[[28, '4 wk'], [84, '3 mo']].map(([d, l]) => `<button type="button" class="${days === d ? 'on' : ''}" data-action="pl-rec-days" data-days="${d}" aria-selected="${days === d}">${l}</button>`).join('')}</div>`;
+    const switcher = `<div class="segmented ${shown.length === 4 ? 'four' : 'three'} stat-metric rec-metric" role="tablist">${shown.map(([k, x]) => `<button type="button" role="tab" class="${key === k ? 'on' : ''}" data-action="pl-rec-key" data-key="${k}" aria-selected="${key === k}"${has(k) ? '' : ' disabled'}>${shown.length === 4 && x.short ? x.short : x.title}</button>`).join('')}</div>`;
+    const periods = `<div class="rec-range" role="tablist">${[[28, '4 wk'], [84, '3 mo']].map(([d, l]) => `<button type="button" role="tab" class="${days === d ? 'on' : ''}" data-action="pl-rec-days" data-days="${d}" aria-selected="${days === d}">${l}</button>`).join('')}</div>`;
     return `${switcher}
       <section class="stat-card rc ${key}">
         <div class="rc-nums">
@@ -1339,20 +1349,21 @@ export function createPlanner(ctx) {
     const i = pick(chartId, runs.length);
     const w = runs[i];
     const recent = months ? runs : runs.slice(-4);
-    const kmSum = recent.reduce((a, r) => a + r.km, 0);
+    const sum = recent.reduce((a, r) => a + (m === 'km' ? r.km : m === 'sec' ? r.sec : r.load), 0);
+    const total = (v) => (m === 'km' ? `${kmText(v)} km` : m === 'sec' ? hm(v) : `${Math.round(v)} load`);
     const tile = (label, v) => `<div class="stat-tile"><span>${label}</span><strong>${v}</strong></div>`;
     const title = months ? (i === runs.length - 1 ? 'This month' : formatDay(w.start, { month: 'long', year: 'numeric' })) : (i === runs.length - 1 ? 'This week' : `Week of ${shortDate(w.start)}`);
     const labels = months ? runs.map((r) => MONTH_SHORT[Number(r.key.slice(5, 7)) - 1]) : runs.map((r, k) => weekLabel(r.start, k, runs.length));
     return `<section class="stat-card">
         ${metricSwitch('runs', [['km', 'Distance'], ['sec', 'Time'], ['load', 'Load']], m)}
         <div class="run-readout"><p class="stat-readout">${esc(title)} · <strong>${fmt(w)}</strong> · ${w.n} run${w.n === 1 ? '' : 's'}</p>
-        <div class="rec-range" role="tablist">${[['weeks', '8 wk'], ['months', '12 mo']].map(([k, l]) => `<button type="button" class="${span === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="runSpan" data-metric="${k}" aria-selected="${span === k}">${l}</button>`).join('')}</div></div>
+        <div class="rec-range" role="tablist">${[['weeks', '8 wk'], ['months', '12 mo']].map(([k, l]) => `<button type="button" role="tab" class="${span === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="runSpan" data-metric="${k}" aria-selected="${span === k}">${l}</button>`).join('')}</div></div>
         ${barChart({ id: chartId, values: runs.map(val), labels, sel: i, cls: 'run', label: months ? 'Running per month, last 12 months' : 'Running per week, last 8 weeks' })}
         <div class="stat-tiles">
-          ${tile(months ? '12 months' : '4 weeks', `${kmText(kmSum)} km`)}
-          ${tile(months ? 'Avg / month' : 'Avg / week', `${kmText(kmSum / (months ? 12 : 4))} km`)}
+          ${tile(months ? '12 months' : '4 weeks', total(sum))}
+          ${tile(months ? 'Avg / month' : 'Avg / week', total(sum / (months ? 12 : 4)))}
           ${tile('Runs', recent.reduce((a, r) => a + r.n, 0))}
-          ${tile('Longest', `${kmText(months ? Math.max(0, ...runs.map((r) => r.longest)) : longestRun(planner.runDays, today(), 28))} km`)}
+          ${tile('Longest run', `${kmText(months ? Math.max(0, ...runs.map((r) => r.longest)) : longestRun(planner.runDays, today(), 28))} km`)}
         </div>
       </section>
       ${loadCard()}`;
@@ -1398,7 +1409,7 @@ export function createPlanner(ctx) {
 
   function renderPlan() {
     const mode = ui.ovMode || 'weeks';
-    const toggle = `<div class="segmented ov-mode" role="tablist"><button type="button" class="${mode === 'weeks' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="weeks" aria-selected="${mode === 'weeks'}">Weeks</button><button type="button" class="${mode === 'month' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="month" aria-selected="${mode === 'month'}">Month</button></div>`;
+    const toggle = `<div class="segmented ov-mode" role="tablist"><button type="button" role="tab" class="${mode === 'weeks' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="weeks" aria-selected="${mode === 'weeks'}">Weeks</button><button type="button" role="tab" class="${mode === 'month' ? 'on' : ''}" data-action="pl-ov-mode" data-mode="month" aria-selected="${mode === 'month'}">Month</button></div>`;
     const first = weekStartOf(today());
     const count = ui.overviewWeeks || 6;
     const weeks = Array.from({ length: count }, (_, i) => addDays(first, i * 7)).map((ws, i) => {
@@ -1414,9 +1425,10 @@ export function createPlanner(ctx) {
       ${tabs('plan')}
       <section class="page overview-page">
         ${noticeHtml()}
-        <h1 class="small-h1">Plan</h1>
-        ${toggle}
-        ${mode === 'month' ? `${monthCalendar()}<p class="hint cal-hint">Tap a day to open it.</p>` : `<p class="hint">Tap a day to open it. Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.</p>
+        <h1 class="visually-hidden">Plan</h1>
+        <div class="plan-head">${toggle}<button type="button" class="info-button ${ui.planHint ? 'on' : ''}" data-action="pl-plan-hint" aria-label="How to use the plan" aria-expanded="${ui.planHint ? 'true' : 'false'}">i</button></div>
+        ${ui.planHint ? `<p class="hint plan-hint">Tap a day to open it.${mode === 'month' ? '' : ' Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.'}</p>` : ''}
+        ${mode === 'month' ? monthCalendar() : `
         ${weeks}
         <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>`}
       </section>
@@ -1432,7 +1444,7 @@ export function createPlanner(ctx) {
       ${tabs('runs')}
       <section class="page">
         ${noticeHtml()}
-        <h1 class="small-h1">Workouts</h1>
+        <h1 class="visually-hidden">Workouts</h1>
         ${workoutsSwitch('runs')}
         <div class="segmented runs-mode" role="tablist">${[['plan', 'New run'], ['history', 'History']].map(([v, l]) => `<button type="button" class="${ui.runsMode === v ? 'on' : ''}" data-action="pl-runs-mode" data-mode="${v}" role="tab" aria-selected="${ui.runsMode === v}">${l}</button>`).join('')}</div>
         ${ui.runsMode === 'history' ? runHistory() : runPlanTiles()}
@@ -1455,14 +1467,15 @@ export function createPlanner(ctx) {
     if (!configured()) return '<p class="empty-hint">Sign in on the Settings tab to bring in your runs from Intervals.icu.</p>';
     const groups = monthGroups(history);
     if (!ui.histOpen) ui.histOpen = new Set([today().slice(0, 7), groups[0]?.key].filter(Boolean));
-    const total = groups.reduce((a, g) => ({ n: a.n + g.n, km: a.km + g.km }), { n: 0, km: 0 });
+    // Same 12 calendar months as Overview > Running > 12 mo, so the two totals agree.
+    const fromMonth = runMonths({}, today(), 12)[0].key;
+    const total = groups.filter((g) => g.key >= fromMonth).reduce((a, g) => ({ n: a.n + g.n, km: a.km + g.km }), { n: 0, km: 0 });
     const bf = ui.backfill;
     const pct = Math.round(backfillProgress(history, today()) * 100);
     const status = bf?.state === 'running' ? `<p class="hist-status">Bringing in your past year from Intervals… ${pct}%</p>`
       : bf?.state === 'error' ? `<p class="hist-status warn">Couldn't load older runs: ${esc(bf.error)} <button type="button" class="quiet-button small" data-action="pl-hist-retry">Try again</button></p>`
       : nextBackfillWindow(history, today()) && history.from ? `<p class="hist-status"><button type="button" class="quiet-button small" data-action="pl-hist-retry">Load the rest of the year</button></p>` : '';
     if (!groups.length) return `${status}<p class="empty-hint">${ui.pulling || bf?.state === 'running' ? 'Checking Intervals for runs…' : 'No runs yet. They come in from Intervals.icu when the app checks for runs.'}</p>`;
-    const since = history.from ? formatDay(history.from, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
     const linked = new Map(Object.values(planner.sessions).filter((x) => x.result?.activity?.id).map((x) => [String(x.result.activity.id), x.id]));
     const row = (r) => {
       const sid = linked.get(r.id);
@@ -1472,7 +1485,7 @@ export function createPlanner(ctx) {
         <span class="hist-name"><strong>${esc(r.name)}</strong><small>${esc(sub)}</small></span>
         <span class="hist-km">${r.km != null ? kmText(r.km) : '–'}<small>km</small></span></button>`;
     };
-    return `${status}<p class="hist-total"><strong>${total.n} runs · ${kmText(total.km)} km</strong>${since ? ` since ${esc(since)}` : ''}</p>
+    return `${status}<p class="hist-total"><strong>${total.n} run${total.n === 1 ? '' : 's'} · ${kmText(total.km)} km</strong> in the last 12 months</p>
       ${groups.map((g) => { const open = ui.histOpen.has(g.key); return `<section class="hist-month ${open ? 'open' : ''}">
         <button type="button" class="hist-mhead" data-action="pl-hist-month" data-m="${g.key}" aria-expanded="${open}"><span><strong>${esc(g.label)}</strong><small>${g.n} run${g.n === 1 ? '' : 's'} · ${kmText(g.km)} km · ${hm(g.sec)}</small></span><i class="hist-chev" aria-hidden="true"></i></button>
         ${open ? `<div class="hist-rows">${g.runs.map(row).join('')}</div>` : ''}
@@ -1504,6 +1517,11 @@ export function createPlanner(ctx) {
     if (parts.some((n) => !Number.isFinite(n))) return '';
     const sec = parts.reduce((acc, n) => acc * 60 + n, 0);
     return sec > 0 ? formatPace(sec / Number(g.distance)) : '';
+  }
+
+  function backupWarning() {
+    const problem = syncProblem(ctx.syncStatus?.());
+    return problem ? `<div class="week-status bottom"><button type="button" class="backup-warn" data-action="pl-tab" data-view="intervals">⚠ Backup not saved: ${esc(problem)}</button></div>` : '';
   }
 
   function syncBox() {
@@ -1674,6 +1692,7 @@ export function createPlanner(ctx) {
       ui.view = view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
     },
     'pl-dismiss': () => { ui.notice = null; ctx.render(); },
+    'pl-plan-hint': () => { ui.planHint = !ui.planHint; ctx.render(); },
     'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
     'pl-week': (b) => {
       const d = Number(b.dataset.delta);
@@ -2417,6 +2436,14 @@ export function createPlanner(ctx) {
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },
+    // Where the person is, so a reload (new version, or data from another device) puts them back.
+    viewState: () => ({ view: ui.view, statTab: ui.statTab, runsMode: ui.runsMode, workoutsSub: ui.workoutsSub, ovMode: ui.ovMode, recKey: ui.recKey, weekStart: ui.weekStart, selectedDate: ui.selectedDate }),
+    restoreView(v) {
+      if (!v || typeof v !== 'object') return;
+      if (['week', 'runs', 'plan', 'overview', 'intervals'].includes(v.view)) ui.view = v.view;
+      for (const k of ['statTab', 'runsMode', 'workoutsSub', 'ovMode', 'recKey']) if (typeof v[k] === 'string') ui[k] = v[k];
+      if (isDate(v.weekStart) && isDate(v.selectedDate)) { ui.weekStart = v.weekStart; ui.selectedDate = v.selectedDate; }
+    },
     reload() { planner = loadPlanner(read()); },
   };
 }

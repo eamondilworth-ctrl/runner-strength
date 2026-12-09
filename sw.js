@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v64';
+const CACHE = 'runner-strength-v65';
 const FILES = [
   "./",
   "./index.html",
@@ -60,7 +60,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -69,24 +70,40 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network first so updates arrive quickly; fall back to the cache offline.
+// Network first so updates arrive quickly, but never wait long for it: on a
+// weak signal (gym, track) the network can stall without failing, which used
+// to leave a blank screen. After TIMEOUT_MS the saved copy is used instead,
+// and for a short while after that every file comes straight from the saved
+// copy while the network refreshes it in the background.
 // cache: 'no-cache' makes the browser re-check every file with GitHub Pages
 // instead of reusing its own HTTP cache (which on iPhone home-screen apps
 // could keep an old version around), so reopening the app is enough to update.
+const TIMEOUT_MS = 2500;
+const SLOW_FOR_MS = 30000;
+let slowUntil = 0;
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  event.respondWith(
-    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
-  );
+  const network = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE).then((cache) => cache.put(req, copy));
+    }
+    return response;
+  });
+  event.respondWith((async () => {
+    const cached = await caches.match(req, { ignoreSearch: true });
+    if (!cached) return network.catch(() => caches.match('./index.html'));
+    const background = () => event.waitUntil(network.catch(() => {}));
+    if (Date.now() < slowUntil) { background(); return cached; }
+    const timedOut = new Promise((resolve) => setTimeout(() => resolve('timeout'), TIMEOUT_MS));
+    const first = await Promise.race([network.catch(() => 'failed'), timedOut]);
+    if (first instanceof Response) return first;
+    if (first === 'timeout') slowUntil = Date.now() + SLOW_FOR_MS;
+    background();
+    return cached;
+  })());
 });
