@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v62';
+const CACHE = 'runner-strength-v63';
 const FILES = [
   "./",
   "./index.html",
@@ -19,6 +19,7 @@ const FILES = [
   "./planner/wellness.js",
   "./planner/laps.js",
   "./planner/stats.js",
+  "./planner/history.js",
   "./planner/minicharts.js",
   "./vendor/leaflet/leaflet.js",
   "./vendor/leaflet/leaflet.css",

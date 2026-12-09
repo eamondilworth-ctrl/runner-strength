@@ -10,16 +10,37 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 // Daily run totals from Intervals: { 'YYYY-MM-DD': { n, km, sec, load } }.
 // Days in [from, today] are replaced by what Intervals has now (a deleted run disappears);
 // older days are kept so the weekly charts build up past the 8-week pull.
-export function mergeRunDays(existing, slimActs, from, today) {
+// `to` (default today) lets the one-off history backfill refresh an older window.
+export function mergeRunDays(existing, slimActs, from, today, to = today) {
   const out = {};
-  for (const [d, v] of Object.entries(existing || {})) if (d < from || d > today) out[d] = v;
+  for (const [d, v] of Object.entries(existing || {})) if (d < from || d > to) out[d] = v;
   for (const a of slimActs || []) {
-    if (!a?.date || a.date < from || a.date > today) continue;
+    if (!a?.date || a.date < from || a.date > to || a.date > today) continue;
     const r = out[a.date] || (out[a.date] = { n: 0, km: 0, sec: 0, load: 0 });
     r.n += 1; r.km = Math.round((r.km + num(a.km)) * 100) / 100; r.sec += num(a.seconds); r.load += num(a.load);
   }
   const keepFrom = addDays(today, -RUN_KEEP_DAYS);
   for (const d of Object.keys(out)) if (d < keepFrom) delete out[d];
+  return out;
+}
+
+// Runs per calendar month, oldest first, ending with this month.
+export function runMonths(runDays, today, months = 12) {
+  const y0 = Number(today.slice(0, 4)); const m0 = Number(today.slice(5, 7)) - 1;
+  const out = Array.from({ length: months }, (_, i) => {
+    const t = y0 * 12 + m0 - (months - 1 - i);
+    const key = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+    return { start: `${key}-01`, key, n: 0, km: 0, sec: 0, load: 0, longest: 0 };
+  });
+  const idx = new Map(out.map((m, i) => [m.key, i]));
+  for (const [d, r] of Object.entries(runDays || {})) {
+    const i = idx.get(d.slice(0, 7));
+    if (i == null || d > today || !r) continue;
+    const m = out[i];
+    m.n += num(r.n); m.km += num(r.km); m.sec += num(r.sec); m.load += num(r.load);
+    if (r.n === 1) m.longest = Math.max(m.longest, num(r.km));
+  }
+  for (const m of out) m.km = Math.round(m.km * 10) / 10;
   return out;
 }
 

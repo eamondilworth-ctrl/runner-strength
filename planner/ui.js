@@ -22,7 +22,8 @@ import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
 import { matchActivities, slimLaps, slimActivity, LOOKBACK_DAYS } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
-import { mergeRunDays, runWeeks, longestRun, strengthWeeks, recoveryTrend, rangeStatus, usualRange, WEEKS } from './stats.js';
+import { HISTORY_STORE_KEY, readHistory, mergeHistory, nextBackfillWindow, backfillProgress, monthGroups } from './history.js';
+import { mergeRunDays, runWeeks, runMonths, longestRun, strengthWeeks, recoveryTrend, rangeStatus, usualRange, WEEKS } from './stats.js';
 import { barChart, trendChart } from './minicharts.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,7 +48,14 @@ export function createPlanner(ctx) {
     streamExtra: new Map(), // activity id → { zones, drift, version } from the same request
     streams: new Map(),    // activity id → points | 'loading' | 'none' (kept in memory only, not synced)
     pulling: false, lastPull: 0,
+    runsMode: 'plan',      // Workouts > Runs: plan | history
+    histOpen: null,        // months open in the run history (current month by default)
+    histLaps: new Map(),   // activity id → splits for an older run (memory only)
+    backfill: null,        // { state: 'running' | 'error', error? }
   };
+  // A year of completed runs, on this device only (never synced). See history.js.
+  let history = readHistory(localStorage.getItem(HISTORY_STORE_KEY));
+  const saveHistory = () => { try { localStorage.setItem(HISTORY_STORE_KEY, JSON.stringify(history)); } catch { /* the list still shows this session */ } };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
   function save() { try { localStorage.setItem(PLANNER_KEY, JSON.stringify(planner)); } catch { /* still usable */ } ctx.onSaved?.(); }
@@ -303,6 +311,7 @@ export function createPlanner(ctx) {
       case 'step': return ui.se ? sheetStep() : '';
       case 'import': return ui.imp ? sheetImport() : '';
       case 'session': return sheetSession(s);
+      case 'history': return sheetHistory(sh.act);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
       case 'duplicate': return sheetWrap(`Duplicate ${sessionTitle(s)}`, `<p class="sheet-note">Pick the day for the copy. The copy is a new workout on Intervals.</p>${dayPicker('pl-duplicate-to', s.id, null)}`);
       case 'shorten': {
@@ -496,6 +505,25 @@ export function createPlanner(ctx) {
       ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton, `${isRun ? `themed ${kindCls(s)}` : ''}${act ? ' full' : ''}`);
   }
 
+  // An older run from the history list: same pop-up as a planned run's watch
+  // data, without the plan. Splits, map and charts load when it opens.
+  function historySession(actId) {
+    const rec = history.runs[actId];
+    if (!rec) return null;
+    const laps = ui.histLaps.get(actId);
+    const act = { ...rec, laps: Array.isArray(laps) ? laps : undefined };
+    return { id: `h:${actId}`, hist: true, unplanned: true, type: 'run', date: rec.date, run: null, result: { activity: act } };
+  }
+  function sheetHistory(actId) {
+    const s = historySession(actId);
+    if (!s) return '';
+    const act = s.result.activity;
+    if (!ui.histLaps.has(actId)) loadHistoryLaps(actId);
+    const st = ui.streams.get(actId);
+    if (!st || (st.error && Date.now() - st.at > 30000)) loadStreams(actId);
+    return sheetWrap(act.name || 'Run', actualBox(s, act), false, '', 'full');
+  }
+
   // The run as recorded by the watch, pulled from Intervals.icu.
   function actualBox(s, act) {
     const clock = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.round(sec % 60); return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`; };
@@ -522,13 +550,13 @@ export function createPlanner(ctx) {
       ${fb.effort || fb.feel || fb.note ? `<p class="act-plan">${[fb.effort ? `Effort ${fb.effort}/10` : '', fb.feel ? feelText[fb.feel] : ''].filter(Boolean).join(' · ')}${fb.note ? `<br/>${esc(fb.note)}` : ''}</p>` : ''}
       <div class="act-map">${traceBlock(act, 'map')}</div>`;
     const splits = laps.length ? splitsTable(laps, s.unplanned ? null : s.run, clock)
-        : ui.lapsLoading.has(s.id) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>';
+        : (s.hist ? ui.histLaps.get(act.id) === 'loading' : ui.lapsLoading.has(s.id)) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>';
     return `<div class="act-box" data-act="${esc(act.id)}">
       <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
-      <div class="act-head"><strong>${s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
+      <div class="act-head"><strong>${s.hist ? 'Completed' : s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
       ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts', s)}
       <div class="act-actions">
-        <button type="button" class="quiet-button small" data-action="pl-export-run" data-id="${s.id}">Export run</button>
+        <button type="button" class="quiet-button small" data-action="pl-export-run" ${s.hist ? `data-hist="${esc(act.id)}"` : `data-id="${s.id}"`}>Export run</button>
         <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(act.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
       </div>
     </div>`;
@@ -742,6 +770,8 @@ export function createPlanner(ctx) {
       if (JSON.stringify(runDays) !== JSON.stringify(planner.runDays)) { planner.runDays = runDays; changed = true; }
       if (JSON.stringify(load) !== JSON.stringify(planner.load)) { planner.load = load; changed = true; }
       if (await pullWellness()) changed = true;
+      history = mergeHistory(readHistory(localStorage.getItem(HISTORY_STORE_KEY)), slim.filter((a) => /run$/i.test(a.type || '')), addDays(today(), -HISTORY_DAYS), today(), today());
+      saveHistory();
       ui.lastPull = Date.now();
       planner.intervals.lastPull = new Date().toISOString();
       save();
@@ -752,11 +782,48 @@ export function createPlanner(ctx) {
           .map((x) => `${x.run.name} (${formatDay(x.date, { weekday: 'short' })})`);
         notify(`Pulled in ${n} run${n === 1 ? '' : 's'} from Intervals: ${names.join(', ')}.`);
       } else if (force) notify('No new runs in Intervals for the last two weeks.');
+      setTimeout(() => backfillHistory(), 0);
       return r;
     } catch (err) {
       if (force) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
       return null;
     } finally { ui.pulling = false; if (changed) ctx.render(); }
+  }
+
+  // One-off: walk back through the past year of runs, a window at a time,
+  // after the routine check has filled in the newest weeks. Resumes where it
+  // stopped next time the app opens; done once a year is covered.
+  async function backfillHistory() {
+    if (!configured() || ui.backfill?.state === 'running') return;
+    if (!nextBackfillWindow(history, today())) return;
+    ui.backfill = { state: 'running' };
+    if (ui.view === 'runs') ctx.render();
+    let runDays = planner.runDays;
+    try {
+      for (let i = 0; i < 10; i++) {
+        const win = nextBackfillWindow(history, today());
+        if (!win) break;
+        const res = await fetchActivities(planner.intervals.endpoint, win.from, win.to);
+        const slim = (res?.activities || []).map(slimActivity).filter((a) => /run$/i.test(a.type || ''));
+        history = mergeHistory(history, slim, win.from, win.to, today());
+        runDays = mergeRunDays(runDays, slim, win.from, today(), win.to);
+        saveHistory();
+        if (ui.view === 'runs') ctx.render();
+      }
+      ui.backfill = null;
+    } catch (err) {
+      ui.backfill = { state: 'error', error: err?.message || 'unknown error' };
+    } finally {
+      if (JSON.stringify(runDays) !== JSON.stringify(planner.runDays)) { planner.runDays = runDays; save(); }
+      if (ui.view === 'runs' || ui.view === 'overview') ctx.render();
+    }
+  }
+
+  async function loadHistoryLaps(actId) {
+    if (!configured() || ui.histLaps.has(actId)) return;
+    ui.histLaps.set(actId, 'loading');
+    try { const res = await fetchLaps(planner.intervals.endpoint, actId); ui.histLaps.set(actId, slimLaps(res?.laps)); } catch { ui.histLaps.set(actId, []); }
+    ctx.render();
   }
 
   // Sleep, HRV and resting HR for the last few weeks. Optional: an older proxy
@@ -1261,24 +1328,32 @@ export function createPlanner(ctx) {
       <p class="hint stat-foot">Usual range is your average ± normal night-to-night spread over the previous 4 weeks, like Garmin's HRV baseline. Tap the chart or a day to see it on the chart.</p>`;
   }
 
-  function statsRunning({ runs }) {
+  const MONTH_SHORT = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  function statsRunning({ runs: weeks }) {
     const m = ui.statMetric?.runs || 'km';
+    const span = ui.statMetric?.runSpan || 'weeks';
+    const months = span === 'months';
+    const runs = months ? runMonths(planner.runDays, today(), 12) : weeks;
+    const chartId = months ? 'runsm' : 'runs';
     const val = (w) => (m === 'km' ? w.km : m === 'sec' ? Math.round(w.sec / 60) : Math.round(w.load));
     const fmt = (w) => (m === 'km' ? `${kmText(w.km)} km` : m === 'sec' ? hm(w.sec) : `${Math.round(w.load)} load`);
-    const i = pick('runs', runs.length);
+    const i = pick(chartId, runs.length);
     const w = runs[i];
-    const last4 = runs.slice(-4);
-    const km4 = last4.reduce((a, r) => a + r.km, 0);
+    const recent = months ? runs : runs.slice(-4);
+    const kmSum = recent.reduce((a, r) => a + r.km, 0);
     const tile = (label, v) => `<div class="stat-tile"><span>${label}</span><strong>${v}</strong></div>`;
+    const title = months ? (i === runs.length - 1 ? 'This month' : formatDay(w.start, { month: 'long', year: 'numeric' })) : (i === runs.length - 1 ? 'This week' : `Week of ${shortDate(w.start)}`);
+    const labels = months ? runs.map((r) => MONTH_SHORT[Number(r.key.slice(5, 7)) - 1]) : runs.map((r, k) => weekLabel(r.start, k, runs.length));
     return `<section class="stat-card">
         ${metricSwitch('runs', [['km', 'Distance'], ['sec', 'Time'], ['load', 'Load']], m)}
-        <p class="stat-readout">${i === runs.length - 1 ? 'This week' : `Week of ${esc(shortDate(w.start))}`} · <strong>${fmt(w)}</strong> · ${w.n} run${w.n === 1 ? '' : 's'}</p>
-        ${barChart({ id: 'runs', values: runs.map(val), labels: runs.map((r, k) => weekLabel(r.start, k, runs.length)), sel: i, cls: 'run', label: 'Running per week, last 8 weeks' })}
+        <div class="run-readout"><p class="stat-readout">${esc(title)} · <strong>${fmt(w)}</strong> · ${w.n} run${w.n === 1 ? '' : 's'}</p>
+        <div class="rec-range" role="tablist">${[['weeks', '8 wk'], ['months', '12 mo']].map(([k, l]) => `<button type="button" class="${span === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="runSpan" data-metric="${k}" aria-selected="${span === k}">${l}</button>`).join('')}</div></div>
+        ${barChart({ id: chartId, values: runs.map(val), labels, sel: i, cls: 'run', label: months ? 'Running per month, last 12 months' : 'Running per week, last 8 weeks' })}
         <div class="stat-tiles">
-          ${tile('4 weeks', `${kmText(km4)} km`)}
-          ${tile('Avg / week', `${kmText(km4 / 4)} km`)}
-          ${tile('Runs', last4.reduce((a, r) => a + r.n, 0))}
-          ${tile('Longest', `${kmText(longestRun(planner.runDays, today(), 28))} km`)}
+          ${tile(months ? '12 months' : '4 weeks', `${kmText(kmSum)} km`)}
+          ${tile(months ? 'Avg / month' : 'Avg / week', `${kmText(kmSum / (months ? 12 : 4))} km`)}
+          ${tile('Runs', recent.reduce((a, r) => a + r.n, 0))}
+          ${tile('Longest', `${kmText(months ? Math.max(0, ...runs.map((r) => r.longest)) : longestRun(planner.runDays, today(), 28))} km`)}
         </div>
       </section>
       ${loadCard()}`;
@@ -1360,14 +1435,49 @@ export function createPlanner(ctx) {
         ${noticeHtml()}
         <h1 class="small-h1">Workouts</h1>
         ${workoutsSwitch('runs')}
-        <p class="lede">Tap a run to plan it.</p>
-        ${tiles('pl-new-run', `data-date="${today()}"`)}
-        <h2 class="section-title">Favourites</h2>
-        ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
-          <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}
+        <div class="segmented runs-mode" role="tablist">${[['plan', 'New run'], ['history', 'History']].map(([v, l]) => `<button type="button" class="${ui.runsMode === v ? 'on' : ''}" data-action="pl-runs-mode" data-mode="${v}" role="tab" aria-selected="${ui.runsMode === v}">${l}</button>`).join('')}</div>
+        ${ui.runsMode === 'history' ? runHistory() : runPlanTiles()}
       </section>
       ${renderSheet()}
     </div>`;
+  }
+
+  function runPlanTiles() {
+    return `<p class="lede">Tap a run to plan it.</p>
+        ${tiles('pl-new-run', `data-date="${today()}"`)}
+        <h2 class="section-title">Favourites</h2>
+        ${planner.favourites.length ? `<div class="choice-list">${planner.favourites.map((f) => `<div class="fav-row"><span><strong>${esc(f.run.name)}</strong><small>${esc(runSummary(f.run))}</small></span>
+          <button type="button" class="quiet-button small" data-action="pl-fav-edit" data-fav="${f.id}">Edit</button><button type="button" class="quiet-button small" data-action="pl-fav-del" data-fav="${f.id}">${ui.confirmFav === f.id ? 'Confirm' : 'Delete'}</button></div>`).join('')}</div>` : '<p class="empty-hint">Save a run as a favourite from the run editor to reuse it.</p>'}`;
+  }
+
+  // Past year of runs from Intervals, newest month first. Only the current
+  // month starts open; older months are one line each until tapped.
+  function runHistory() {
+    if (!configured()) return '<p class="empty-hint">Sign in on the Settings tab to bring in your runs from Intervals.icu.</p>';
+    const groups = monthGroups(history);
+    if (!ui.histOpen) ui.histOpen = new Set([today().slice(0, 7), groups[0]?.key].filter(Boolean));
+    const total = groups.reduce((a, g) => ({ n: a.n + g.n, km: a.km + g.km }), { n: 0, km: 0 });
+    const bf = ui.backfill;
+    const pct = Math.round(backfillProgress(history, today()) * 100);
+    const status = bf?.state === 'running' ? `<p class="hist-status">Bringing in your past year from Intervals… ${pct}%</p>`
+      : bf?.state === 'error' ? `<p class="hist-status warn">Couldn't load older runs: ${esc(bf.error)} <button type="button" class="quiet-button small" data-action="pl-hist-retry">Try again</button></p>`
+      : nextBackfillWindow(history, today()) && history.from ? `<p class="hist-status"><button type="button" class="quiet-button small" data-action="pl-hist-retry">Load the rest of the year</button></p>` : '';
+    if (!groups.length) return `${status}<p class="empty-hint">${ui.pulling || bf?.state === 'running' ? 'Checking Intervals for runs…' : 'No runs yet. They come in from Intervals.icu when the app checks for runs.'}</p>`;
+    const since = history.from ? formatDay(history.from, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const linked = new Map(Object.values(planner.sessions).filter((x) => x.result?.activity?.id).map((x) => [String(x.result.activity.id), x.id]));
+    const row = (r) => {
+      const sid = linked.get(r.id);
+      const sub = [r.pace ? `${formatPace(r.pace)} /km` : '', r.seconds ? hm(r.seconds) : '', r.avgHr ? `${r.avgHr} bpm` : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="hist-row" ${sid ? `data-action="pl-open" data-id="${sid}"` : `data-action="pl-hist-open" data-act="${esc(r.id)}"`}>
+        <span class="hist-day">${esc(formatDay(r.date, { weekday: 'short' }))}<b>${Number(r.date.slice(8))}</b></span>
+        <span class="hist-name"><strong>${esc(r.name)}</strong><small>${esc(sub)}</small></span>
+        <span class="hist-km">${r.km != null ? kmText(r.km) : '–'}<small>km</small></span></button>`;
+    };
+    return `${status}<p class="hist-total"><strong>${total.n} runs · ${kmText(total.km)} km</strong>${since ? ` since ${esc(since)}` : ''}</p>
+      ${groups.map((g) => { const open = ui.histOpen.has(g.key); return `<section class="hist-month ${open ? 'open' : ''}">
+        <button type="button" class="hist-mhead" data-action="pl-hist-month" data-m="${g.key}" aria-expanded="${open}"><span><strong>${esc(g.label)}</strong><small>${g.n} run${g.n === 1 ? '' : 's'} · ${kmText(g.km)} km · ${hm(g.sec)}</small></span><i class="hist-chev" aria-hidden="true"></i></button>
+        ${open ? `<div class="hist-rows">${g.runs.map(row).join('')}</div>` : ''}
+      </section>`; }).join('')}`;
   }
 
   function pacesAndGoal() {
@@ -1574,6 +1684,10 @@ export function createPlanner(ctx) {
       ui.notice = null; ctx.render(); ui.slide = null;
     },
     'pl-goto-day': (b) => { const d = b.dataset.date; ui.weekStart = weekStartOf(d); ui.selectedDate = d; ui.notice = null; ui.view = 'week'; window.scrollTo?.(0, 0); ctx.render(); },
+    'pl-runs-mode': (b) => { ui.runsMode = b.dataset.mode; if (ui.runsMode === 'history') { pullActivities(); backfillHistory(); } ctx.render(); },
+    'pl-hist-month': (b) => { const m = b.dataset.m; if (ui.histOpen.has(m)) ui.histOpen.delete(m); else ui.histOpen.add(m); ctx.render(); },
+    'pl-hist-open': (b) => { ui.menu = false; ui.actTab = 'overview'; ui.lapFilter = 'all'; ui.lapOpen = new Set(); ui.sheet = { kind: 'history', act: b.dataset.act }; ctx.render(); },
+    'pl-hist-retry': () => { ui.backfill = null; backfillHistory(); ctx.render(); },
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
     'pl-stat-tab': (b) => { ui.statTab = b.dataset.tab; ui.statPick = {}; ctx.render(); },
     'pl-stat-metric': (b) => { ui.statMetric = { ...(ui.statMetric || {}), [b.dataset.chart]: b.dataset.metric }; ctx.render(); },
@@ -1815,7 +1929,7 @@ export function createPlanner(ctx) {
       ctx.startStrength(s.strength.session, s.strength.programWeek, s.id);
     },
     'pl-export-run': async (b) => {
-      const s = planner.sessions[b.dataset.id];
+      const s = b.dataset.hist ? historySession(b.dataset.hist) : planner.sessions[b.dataset.id];
       const act = s?.result?.activity;
       if (!act) return;
       const pts = ui.streams.get(act.id);

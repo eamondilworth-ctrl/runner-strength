@@ -1252,3 +1252,28 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .week-nav-label > .week-ring { display: grid; place-items: center; }
 .wk-table td small { font-size: 11px; font-weight: 600; color: var(--muted); }
 .night-tile.bb strong em { margin: 0 1px; }
+
+/* Workouts > Runs: New run / History switch and the past year of runs, grouped by month */
+.runs-mode { margin: 8px 0 10px; }
+.hist-status { margin: 0 0 8px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hist-status.warn { color: var(--ink); }
+.hist-total { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.hist-total strong { color: var(--ink); }
+.hist-month { margin-bottom: 6px; border-radius: 14px; background: var(--card); box-shadow: 0 1px 6px rgba(20, 30, 40, .05); overflow: hidden; }
+.hist-mhead { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hist-mhead > span { display: flex; flex-direction: column; }
+.hist-mhead small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hist-chev { width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin: -4px 4px 0 0; transition: transform .15s; }
+.hist-month.open .hist-chev { transform: rotate(-135deg); margin-top: 4px; }
+.hist-rows { border-top: 1px solid var(--line); }
+.hist-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hist-row:first-child { border-top: 0; }
+.hist-day { display: flex; flex-direction: column; align-items: center; width: 30px; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+.hist-day b { font-size: 16px; color: var(--ink); line-height: 1.1; }
+.hist-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hist-name strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-name small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hist-km { font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-km small { margin-left: 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.run-readout { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.run-readout .stat-readout { margin: 8px 0 2px; }
