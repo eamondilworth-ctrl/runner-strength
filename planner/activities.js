@@ -15,6 +15,7 @@ import { addDays } from './dates.js';
 
 export const LOOKBACK_DAYS = 14;
 export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
+export const isStrengthType = (t) => typeof t === 'string' && /weight|strength/i.test(t);
 
 // Two decimals, like Garmin (7.04 km).
 const round2 = (x) => Math.round(x * 100) / 100;
@@ -152,4 +153,37 @@ export function matchActivities(planner, activities, { today, addUnplanned = tru
     out.added.push({ id: added.id, activityId: act.id });
   }
   return out;
+}
+
+// Watch strength workouts (Garmin "Strength" -> Intervals WeightTraining) are
+// linked to the app's finished strength session on the same day and kept on
+// session.result.watch: time and heart rate only. Never creates or completes
+// sessions: the app's own log is what counts.
+const slimWatch = (a) => ({
+  id: String(a.id), name: a.name || 'Strength', start: a.start_date_local || null, date: String(a.start_date_local || '').slice(0, 10),
+  seconds: a.moving_time || a.elapsed_time || null, elapsed: a.elapsed_time || null,
+  avgHr: a.average_heartrate ? Math.round(a.average_heartrate) : null, maxHr: a.max_heartrate ? Math.round(a.max_heartrate) : null,
+  calories: a.calories ? Math.round(a.calories) : null, load: a.icu_training_load != null ? Math.round(a.icu_training_load) : null,
+  device: a.device_name ? String(a.device_name).slice(0, 60) : null,
+});
+export const watchId = (s) => s?.result?.watch?.id || null;
+
+export function matchStrength(planner, activities, { today } = {}) {
+  const ignored = new Set(planner.ignoredActivities || []);
+  const sessions = Object.values(planner.sessions);
+  const matched = [];
+  const acts = (activities || [])
+    .filter((a) => a && isStrengthType(a.type) && a.id != null && a.start_date_local)
+    .map(slimWatch)
+    .filter((a) => !ignored.has(a.id) && (!today || a.date <= today))
+    .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  for (const act of acts) {
+    const linked = sessions.find((x) => watchId(x) === act.id);
+    if (linked) { Object.assign(linked.result.watch, act); continue; } // keep numbers in step with Intervals
+    const s = sessionsOn(planner, act.date).find((x) => x.type === 'strength' && x.status === 'completed' && !watchId(x));
+    if (!s) continue; // tried again on the next check, once the session is finished in the app
+    s.result = { ...(s.result || {}), watch: act };
+    matched.push({ id: s.id, activityId: act.id });
+  }
+  return matched;
 }

@@ -199,6 +199,11 @@ await pick(today);
 await day.locator('.workout-card.kind-strength.completed').waitFor();
 const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
 assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
+// Tapping the finished session lists what was done
+await day.locator('.workout-card.kind-strength.completed .wc-main').click();
+assert.equal(await sheet('.str-done li').count(), 7);
+assert.match(await sheet('.str-done').innerText(), /Split squat\s+2 sets/);
+await sheet('.sheet-close').click();
 // Strength tab still works
 await openWorkouts('strength');
 await page.waitForSelector('.session-card');
@@ -471,6 +476,7 @@ activities.push({ id: 'i700', type: 'Run', name: 'Older Run', start_date_local: 
 activities.push({ id: 'i600', type: 'Run', name: 'Old Run', start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - 50 * 86400000).toISOString().slice(0, 10)}T06:00:00`, distance: 5000, moving_time: 1600, icu_training_load: 40 });
 // Older runs (backfilled into Intervals from Garmin): only the one-off history backfill reaches these.
 for (const [k, back] of [[1, 120], [2, 125], [3, 300], [4, 360], [5, 400]]) activities.push({ id: `h${k}`, type: 'Run', name: `Backfilled Run ${k}`, start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10)}T07:00:00`, distance: 10000 + k * 1000, moving_time: 3300 + k * 300, average_heartrate: 145, icu_training_load: 70 });
+activities.push({ id: 'i779', type: 'WeightTraining', name: 'Strength', start_date_local: `${todayStr}T07:30:00`, moving_time: 1920, average_heartrate: 112.4, max_heartrate: 139, calories: 210 });
 activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
 // As on the first open after the update: no run history on this device yet.
 await page.evaluate(() => localStorage.removeItem('rs.runHistory.v1'));
@@ -480,6 +486,10 @@ await page.waitForFunction(() => /Pulled in 1 run/.test(document.querySelector('
 await page.click('nav.tabs [data-view="week"]');
 if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
 await page.click(`.strip-day[data-date="${todayStr}"]`);
+// The watch strength workout shows on the app's finished strength session
+await page.locator('.workout-card.kind-strength.completed .wc-main').click();
+assert.match(await sheet('.result-box').innerText(), /32 min · avg 112 bpm · max 139 · 210 kcal/);
+await sheet('.sheet-close').click();
 const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.42 km' });
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box');

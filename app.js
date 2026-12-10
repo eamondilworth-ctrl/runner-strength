@@ -920,6 +920,12 @@ const planner = createPlanner({
   strengthStageLabel: (week) => { const st = stage(week); return `${st.label} · ${st.weekIn} of ${st.of}`; },
   sessionName: (letter) => sessionNames[letter],
   strengthProgress: (letter, week) => sessionCounts(letter, week),
+  // What was done in a session: each exercise with its ticked sets (logged reps/kg or hold time).
+  strengthDone: (letter, week) => (exercises[letter] || []).map((e) => {
+    const logged = state.setLog[keyFor(letter, e, week)] || [];
+    const sets = setMarks(letter, e, week).map((m, i) => (m ? setText(logged[i]) || 'done' : null)).filter(Boolean);
+    return { name: e.name, sets, total: setCount(e, week) };
+  }),
   startStrength: (letter, week, plannedId) => {
     state.week = Math.max(1, week);
     state.selectedSession = letter;

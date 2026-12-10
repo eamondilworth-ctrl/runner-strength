@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPlanner, addSession, setStatus, removeSession, sessionsOn } from '../planner/model.js';
-import { matchActivities, slimActivity, slimLaps, dropOldLaps } from '../planner/activities.js';
+import { matchActivities, matchStrength, slimActivity, slimLaps, dropOldLaps } from '../planner/activities.js';
 import { makeTemplate } from '../planner/runs.js';
 
 const act = (id, start, minutes, km, extra = {}) => ({ id, type: 'Run', name: 'Morning Run', start_date_local: start, moving_time: minutes * 60, distance: km * 1000, average_heartrate: 150.4, max_heartrate: 172, ...extra });
@@ -135,4 +135,27 @@ test('a run reprocessed in Intervals shows the new numbers on the next check', (
   assert.equal(s.result.km, 7.1);
   assert.equal(s.result.minutes, 43);
   assert.equal(s.result.activity.laps, undefined);
+});
+
+test('watch strength workout links to the finished strength session that day', () => {
+  const p = emptyPlanner();
+  const wed = addSession(p, { date: '2026-12-09', type: 'strength', strength: { session: 'A', programWeek: 3 } });
+  const thu = addSession(p, { date: '2026-12-10', type: 'strength', strength: { session: 'B', programWeek: 3 } });
+  setStatus(p, thu.id, 'completed', {});
+  const w = { id: 'i9', type: 'WeightTraining', name: 'Strength', start_date_local: '2026-12-10T07:05:00', moving_time: 1980, average_heartrate: 111.6, max_heartrate: 140, calories: 205 };
+  const run = act('i1', '2026-12-10T06:00:00', 30, 5);
+  assert.deepEqual(matchStrength(p, [run, w], { today: '2026-12-10' }), [{ id: thu.id, activityId: 'i9' }]);
+  assert.deepEqual(p.sessions[thu.id].result.watch.avgHr, 112);
+  assert.equal(p.sessions[thu.id].result.watch.seconds, 1980);
+  assert.equal(p.sessions[wed.id].result, null, 'planned session untouched');
+  // Second check: no new link, numbers refreshed
+  assert.deepEqual(matchStrength(p, [{ ...w, calories: 220 }], { today: '2026-12-10' }), []);
+  assert.equal(p.sessions[thu.id].result.watch.calories, 220);
+  // Not finished in the app yet: nothing linked, nothing created
+  const q = emptyPlanner();
+  addSession(q, { date: '2026-12-10', type: 'strength', strength: { session: 'A', programWeek: 3 } });
+  assert.deepEqual(matchStrength(q, [w], { today: '2026-12-10' }), []);
+  assert.equal(Object.keys(q.sessions).length, 1);
+  // Runs never pick up strength workouts
+  assert.deepEqual(matchActivities(q, [w], { today: '2026-12-10' }), { matched: [], added: [] });
 });
