@@ -19,7 +19,7 @@
 //   GET/POST /sync       backs up and restores the app data (plan, results, strength progress)
 //   POST /events/delete  deletes only "strengths:run:" events: by id after checking its
 //                        external_id, or by external_id via events/bulk-delete
-//   GET  /activities     read-only: completed runs between two dates (max 62 days),
+//   GET  /activities     read-only: completed runs and strength workouts between two dates (max 62 days),
 //                        trimmed to the summary fields the app shows
 //   GET  /activities/:id/laps   read-only: that run's splits (Intervals' intervals)
 //   GET  /activities/:id/streams read-only: a thinned GPS trace plus pace, heart rate,
@@ -30,7 +30,7 @@
 // It never lists or clears the calendar and never touches other events or activities.
 
 // Bump when routes the app relies on are added, so the app can tell an out-of-date deploy.
-export const WORKER_VERSION = 7; // 7: Body Battery low; 6: Body Battery in /wellness; 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
+export const WORKER_VERSION = 8; // 8: watch strength workouts in /activities; 7: Body Battery low; 6: Body Battery in /wellness; 5: /wellness; 3: /activities/:id/streams and icu_ctl / icu_atl; 4: elevation, cadence, power, HR zones and drift
 const ROOT = 'https://intervals.icu/api/v1';
 const API = `${ROOT}/athlete/0`;
 const PREFIX = 'strengths:run:';
@@ -212,13 +212,15 @@ export function sanitiseEvent(e) {
 }
 
 // ---------------------------------------------------------------------------
-// Completed runs (read-only). Only summary numbers leave the Worker: no GPS
+// Completed runs and watch strength workouts (read-only). Only summary numbers leave the Worker: no GPS
 // tracks, streams or other activity types.
 // ---------------------------------------------------------------------------
 const MAX_ACTIVITY_DAYS = 62;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
 export const isRunType = (t) => typeof t === 'string' && /run$/i.test(t);
+// Garmin strength workouts arrive in Intervals as WeightTraining.
+export const isStrengthType = (t) => typeof t === 'string' && /weight|strength/i.test(t);
 
 export function slimActivity(a) {
   return {
@@ -227,7 +229,7 @@ export function slimActivity(a) {
     average_speed: num(a.average_speed), average_heartrate: num(a.average_heartrate), max_heartrate: num(a.max_heartrate),
     total_elevation_gain: num(a.total_elevation_gain), average_cadence: num(a.average_cadence),
     icu_training_load: num(a.icu_training_load), paired_event_id: num(a.paired_event_id),
-    device_name: str(a.device_name, 60), icu_ctl: num(a.icu_ctl), icu_atl: num(a.icu_atl),
+    device_name: str(a.device_name, 60), icu_ctl: num(a.icu_ctl), icu_atl: num(a.icu_atl), calories: num(a.calories),
   };
 }
 
@@ -248,7 +250,8 @@ async function listActivities(env, url, cors) {
   if (!res.ok) return json({ error: await upstreamError(res) }, 502, cors);
   const all = await res.json().catch(() => []);
   // Activities Intervals can't share over the API (for example Strava imports) come back without numbers; leave them out.
-  const runs = (Array.isArray(all) ? all : []).filter((a) => isRunType(a?.type) && num(a.distance) && num(a.moving_time)).slice(0, 100).map(slimActivity);
+  // Strength workouts from the watch come too (time and heart rate only, no distance).
+  const runs = (Array.isArray(all) ? all : []).filter((a) => (isRunType(a?.type) && num(a.distance) && num(a.moving_time)) || (isStrengthType(a?.type) && num(a.moving_time))).slice(0, 120).map(slimActivity);
   return json({ ok: true, activities: runs }, 200, cors);
 }
 

@@ -150,7 +150,7 @@ test('upstream failure gives a clear error without the key', async () => {
   assert.match(text, /rejected the API key/);
 });
 
-test('activities: read-only, runs only, trimmed, date range checked', async () => {
+test('activities: read-only, runs and strength only, trimmed, date range checked', async () => {
   const calls = [];
   global.fetch = async (url, init = {}) => {
     const u = new URL(url); calls.push({ method: init.method || 'GET', path: u.pathname + u.search });
@@ -159,6 +159,7 @@ test('activities: read-only, runs only, trimmed, date range checked', async () =
         { id: 'i1', type: 'Run', name: 'Morning Run', start_date_local: '2026-12-03T06:10:00', distance: 8020, moving_time: 2580, average_heartrate: 146.4, paired_event_id: 101, device_name: 'Garmin Forerunner 265', latlng: [[1, 2]], athlete_id: 'x' },
         { id: 'i2', type: 'Ride', name: 'Bike', start_date_local: '2026-12-03T17:00:00', distance: 20000, moving_time: 3600 },
         { id: 'i3', type: 'Run', name: 'From Strava', start_date_local: '2026-12-02T06:00:00', _note: 'not available via the API' },
+        { id: 'i4', type: 'WeightTraining', name: 'Strength', start_date_local: '2026-12-04T07:00:00', moving_time: 1900, average_heartrate: 112, max_heartrate: 141, calories: 210 },
       ]), { status: 200 });
     }
     if (u.pathname === '/api/v1/activity/i1/intervals') {
@@ -176,7 +177,8 @@ test('activities: read-only, runs only, trimmed, date range checked', async () =
   const res = await call('/activities?oldest=2026-11-20&newest=2026-12-04');
   assert.equal(res.status, 200);
   const data = await res.json();
-  assert.deepEqual(data.activities.map((a) => a.id), ['i1']);
+  assert.deepEqual(data.activities.map((a) => a.id), ['i1', 'i4']);
+  assert.equal(data.activities[1].calories, 210);
   assert.equal(data.activities[0].paired_event_id, 101);
   assert.equal(data.activities[0].device_name, 'Garmin Forerunner 265');
   assert.equal(data.activities[0].latlng, undefined, 'no GPS or other fields leave the Worker');
@@ -250,7 +252,7 @@ test('wellness: read-only, trimmed to sleep, HRV and resting HR', async () => {
   const res = await call('/wellness?oldest=2026-11-20&newest=2026-12-07');
   assert.equal(res.status, 200);
   const data = await res.json();
-  assert.equal(data.version, 7);
+  assert.equal(data.version, 8);
   assert.deepEqual(data.wellness, [
     { date: '2026-12-06', sleepSecs: 26400, sleepScore: 81, hrv: 58, restingHR: 46, bodyBattery: null, bodyBatteryLow: null },
     { date: '2026-12-07', sleepSecs: null, sleepScore: null, hrv: null, restingHR: 48, bodyBattery: 82, bodyBatteryLow: 21 }, // high as the headline, low kept too
