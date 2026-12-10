@@ -588,7 +588,10 @@ function nextUp(index) {
   if (!e) return '';
   const marks = setMarks(state.activeSession, e);
   const n = Math.max(0, marks.findIndex((c) => !c));
-  return `<div class="next-card"><img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/><div><span class="next-kicker">Up next</span><strong>${e.name}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div></div>`;
+  const pic = hasFigure(e.id)
+    ? `<div class="next-demo" id="next-demo" data-ex="${e.id}">${figureSvg(e.id)}</div>`
+    : `<img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/>`;
+  return `<div class="next-card ${hasFigure(e.id) ? 'with-demo' : ''}"><div class="next-text"><span class="next-kicker">Up next</span><strong>${e.name}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div>${pic}</div>`;
 }
 
 function restOverlay() {
@@ -763,8 +766,16 @@ function drawDemo(now) {
   const seconds = state.motionPaused ? pausedAt : (now - animStart) / 1000;
   drawFigure(svg, exercise.id, phase(exercise.id, seconds));
 }
+// The rest screen previews the next exercise's movement (always playing).
+function drawNextDemo(now) {
+  const box = document.getElementById('next-demo');
+  if (!box) return;
+  const id = box.dataset.ex;
+  drawFigure(box.querySelector('svg'), id, phase(id, now / 1000));
+}
 function frame(now) {
   if (!state.motionPaused && state.view === 'workout') drawDemo(now);
+  if (state.view === 'workout') drawNextDemo(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
