@@ -487,6 +487,7 @@ await page.click('nav.tabs [data-view="week"]');
 if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
 await page.click(`.strip-day[data-date="${todayStr}"]`);
 // The watch strength workout shows on the app's finished strength session
+assert.match(await page.locator('.workout-card.kind-strength.completed').first().innerText(), /Week 1 · 7\/7 exercises[\s\S]*✓ 32 min · avg 112 bpm · 210 kcal/);
 await page.locator('.workout-card.kind-strength.completed .wc-main').click();
 assert.match(await sheet('.result-box').innerText(), /32 min · avg 112 bpm · max 139 · 210 kcal/);
 await sheet('.sheet-close').click();
