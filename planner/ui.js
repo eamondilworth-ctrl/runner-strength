@@ -144,6 +144,8 @@ export function createPlanner(ctx) {
       return `${time}${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${kmText(t.km)} km`;
     }
     const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
+    // Finished: the actual result line below says the time, so just the program.
+    if (s.status === 'completed') return `${time}Week ${s.strength.programWeek} · ${prog.complete}/${prog.total} exercises`;
     return `${time}${STRENGTH_MINUTES} min · week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}`;
   }
 
@@ -159,7 +161,9 @@ export function createPlanner(ctx) {
   function sessionCard(s) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
-    const result = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
+    const w = done && s.type === 'strength' && s.result?.watch;
+    const result = w ? `<span class="wc-result">✓ ${[w.seconds ? minutesText(Math.round(w.seconds / 60)) : '', w.avgHr ? `avg ${w.avgHr} bpm` : '', w.calories ? `${w.calories} kcal` : ''].filter(Boolean).join(' · ')}</span>`
+      : done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
       ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.activity ? actKm(s.result.km) : s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', s.status === 'completed' ? '' : syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
@@ -1161,7 +1165,10 @@ export function createPlanner(ctx) {
   }
   // Time and distance on an Overview pill: actuals once done, else the plan.
   function chipMeta(s) {
-    if (s.type === 'strength') return `${STRENGTH_MINUTES} min`;
+    if (s.type === 'strength') {
+      const w = s.status === 'completed' && s.result?.watch;
+      return w?.seconds ? `${minutesText(Math.round(w.seconds / 60))}${w.avgHr ? ` · ${w.avgHr} bpm` : ''}` : `${STRENGTH_MINUTES} min`;
+    }
     const t = workoutTotals(s.run, easyPace());
     const done = s.status === 'completed' && s.result;
     const min = done && s.result.minutes ? Number(s.result.minutes) : t.minutes;
