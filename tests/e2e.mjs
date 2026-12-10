@@ -199,6 +199,11 @@ await pick(today);
 await day.locator('.workout-card.kind-strength.completed').waitFor();
 const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
 assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
+// Tapping the finished session lists what was done
+await day.locator('.workout-card.kind-strength.completed .wc-main').click();
+assert.equal(await sheet('.str-done li').count(), 7);
+assert.match(await sheet('.str-done').innerText(), /Split squat\s+2 sets/);
+await sheet('.sheet-close').click();
 // Strength tab still works
 await openWorkouts('strength');
 await page.waitForSelector('.session-card');

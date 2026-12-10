@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   emptyPlanner, loadPlanner, availabilityFor, setDayOverride, addSession, moveSession, duplicateSession,
   removeSession, setStatus, weekTotals, eventPayload, syncStatus, sendItem, applyResults, recordFailed, markAttempt, runsToSend,
-  suggestWeek, acceptSuggestion, externalId, sessionsInWeek,
+  suggestWeek, acceptSuggestion, externalId, sessionsInWeek, completeStrengthOn,
 } from '../planner/model.js';
 import { garminTestWorkout, makeTemplate } from '../planner/runs.js';
 import { todayInSydney, weekStartOf, dayIndex, weekDates } from '../planner/dates.js';
@@ -216,4 +216,33 @@ test('month totals count runs, strength and distance in that calendar month only
   assert.equal(m.run.completed.km, 6.4);
   assert.equal(m.strength.completed.count, 1);
   assert.equal(monthTotals(p, '2026-11').run.completed.km, 9);
+});
+
+test('strength done on another day is logged on that day', () => {
+  const p = emptyPlanner();
+  const s = addSession(p, { date: '2026-12-09', type: 'strength', strength: { session: 'A', programWeek: 3 } });
+  completeStrengthOn(p, s.id, THU, { logDate: '2026-12-10T08:00:00Z', session: 'A', programWeek: 3 });
+  assert.equal(p.sessions[s.id].date, THU);
+  assert.equal(p.sessions[s.id].status, 'completed');
+  assert.equal(p.sessions[s.id].result.plannedDate, '2026-12-09');
+  assert.equal(weekTotals(p, MON).strength.completed.count, 1);
+  // Same day: nothing moves, no planned date kept
+  const t = addSession(p, { date: THU, type: 'strength', strength: { session: 'B', programWeek: 3 } });
+  completeStrengthOn(p, t.id, THU, {});
+  assert.equal(p.sessions[t.id].date, THU);
+  assert.equal(p.sessions[t.id].result.plannedDate, undefined);
+});
+
+test('loading moves strength already saved on the planned day to the day it was done', () => {
+  const p = emptyPlanner();
+  const s = addSession(p, { date: '2026-12-09', type: 'strength', strength: { session: 'A', programWeek: 3 } });
+  // Finished Thu 10 Dec at 6:30 am Sydney (Wed 19:30 UTC)
+  setStatus(p, s.id, 'completed', { logDate: '2026-12-09T19:30:00Z' });
+  const q = loadPlanner(JSON.parse(JSON.stringify(p)));
+  assert.equal(q.sessions[s.id].date, THU);
+  assert.equal(q.sessions[s.id].result.plannedDate, '2026-12-09');
+  // Same day stays put
+  const r = addSession(p, { date: '2026-12-08', type: 'strength', strength: { session: 'B', programWeek: 3 } });
+  setStatus(p, r.id, 'completed', { logDate: '2026-12-08T09:00:00Z' });
+  assert.equal(loadPlanner(JSON.parse(JSON.stringify(p))).sessions[r.id].date, '2026-12-08');
 });

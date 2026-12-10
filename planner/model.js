@@ -10,7 +10,7 @@
 // The strength log in the strength store is the history of finished strength
 // sessions; planner changes never touch it.
 
-import { addDays, dayIndex, isDate, weekDates, daysBetween } from './dates.js';
+import { addDays, dayIndex, isDate, weekDates, daysBetween, todayInSydney } from './dates.js';
 import {
   DEFAULT_PACES, cloneWorkout, fitToMinutes, intervalsText, makeTemplate, workoutTotals, hasPaceTarget, TEMPLATE_NAMES, applyPacePref,
 } from './runs.js';
@@ -59,7 +59,31 @@ export function loadPlanner(raw) {
   if (!p.load || typeof p.load !== 'object') p.load = null; // running load summary from the last pull
   if (!p.wellness || typeof p.wellness !== 'object' || Array.isArray(p.wellness)) p.wellness = {}; // date -> { sleep, score, hrv, rhr }
   if (!p.runDays || typeof p.runDays !== 'object' || Array.isArray(p.runDays)) p.runDays = {}; // date -> { n, km, sec, load }
+  // Strength finished on another day before this fix was saved on the planned day.
+  for (const s of Object.values(p.sessions)) {
+    if (s?.type === 'strength' && s.status === 'completed' && s.result?.logDate && !s.result.plannedDate) {
+      const day = doneDay(s.result.logDate);
+      if (day && day !== s.date && Math.abs(daysBetween(s.date, day)) <= 7) { s.result.plannedDate = s.date; s.date = day; }
+    }
+  }
   return p;
+}
+
+// Sydney calendar day of an ISO time (or a plain date).
+function doneDay(iso) {
+  if (isDate(iso)) return iso;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : todayInSydney(d);
+}
+
+// A strength session counts on the day it was done, not the day it was
+// planned: move the calendar entry there and remember the planned day.
+export function completeStrengthOn(planner, id, day, result) {
+  const s = planner.sessions[id];
+  if (!s || s.type !== 'strength' || !isDate(day)) return null;
+  const plannedDate = s.result?.plannedDate || s.date;
+  if (s.date !== day) s.date = day;
+  return setStatus(planner, id, 'completed', { ...result, ...(plannedDate !== day ? { plannedDate } : {}) });
 }
 
 // ---------------------------------------------------------------------------

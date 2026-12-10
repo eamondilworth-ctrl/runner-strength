@@ -6,7 +6,7 @@ import {
 } from './dates.js';
 import {
   PLANNER_KEY, loadPlanner, availabilityFor, setDayOverride, UNSET_MINUTES, sessionsOn, sessionsInWeek,
-  addSession, updateSession, moveSession, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
+  addSession, updateSession, moveSession, completeStrengthOn, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
 } from './model.js';
@@ -476,7 +476,9 @@ export function createPlanner(ctx) {
         ${sync === 'conflict' ? conflictBox(s) : ''}`;
     } else {
       const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
-      details = `<p class="sheet-note">${esc(when)} · ${esc(ctx.sessionName(s.strength.session))} · program week ${s.strength.programWeek} (${esc(ctx.strengthStageLabel(s.strength.programWeek))})${prog.complete ? ` · ${prog.complete} of ${prog.total} exercises done` : ''}</p>`;
+      const moved = s.status === 'completed' && s.result?.plannedDate && s.result.plannedDate !== s.date ? ` · planned ${formatDay(s.result.plannedDate, { weekday: 'short' })}` : '';
+      details = `<p class="sheet-note">${esc(when)}${moved} · ${esc(ctx.sessionName(s.strength.session))} · program week ${s.strength.programWeek} (${esc(ctx.strengthStageLabel(s.strength.programWeek))})${prog.complete ? ` · ${prog.complete} of ${prog.total} exercises done` : ''}</p>
+        ${prog.complete || s.status === 'completed' ? strengthDoneList(s.strength.session, s.strength.programWeek) : ''}`;
     }
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const act = s.status === 'completed' && s.result?.activity;
@@ -2409,6 +2411,19 @@ export function createPlanner(ctx) {
     root.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag-id]')) e.preventDefault(); });
   }
 
+  // Compact list of a strength session's exercises and the sets that were done.
+  function strengthDoneList(letter, week) {
+    const rows = ctx.strengthDone?.(letter, week) || [];
+    if (!rows.length) return '';
+    // "10 reps, 10 reps, 8 reps" -> "10 reps ×2, 8 reps"
+    const group = (sets) => sets.reduce((out, t) => {
+      const last = out[out.length - 1];
+      if (last && last.t === t) last.n += 1; else out.push({ t, n: 1 });
+      return out;
+    }, []).map(({ t, n }) => `${t}${n > 1 ? ` ×${n}` : ''}`).join(', ');
+    return `<ul class="str-done">${rows.map((r) => `<li class="${r.sets.length ? '' : 'skipped'}"><span>${esc(r.name)}</span><span>${!r.sets.length ? 'not done' : r.sets.every((t) => t === 'done') ? `${r.sets.length} set${r.sets.length > 1 ? 's' : ''}` : esc(group(r.sets))}${r.sets.length && r.sets.length < r.total ? ` <em>${r.sets.length}/${r.total} sets</em>` : ''}</span></li>`).join('')}</ul>`;
+  }
+
   // Called by the strength flow when a session finishes.
   function strengthFinished(plannedId, letter, programWeek, logEntry) {
     let s = plannedId ? planner.sessions[plannedId] : null;
@@ -2419,7 +2434,8 @@ export function createPlanner(ctx) {
         || sessionsInWeek(planner, start).find((x) => x.type === 'strength' && x.status === 'planned' && x.strength.session === letter && x.date === today());
     }
     if (!s) return;
-    setStatus(planner, s.id, 'completed', { logDate: logEntry?.date || new Date().toISOString(), programWeek, session: letter });
+    // Logged on the day it was finished, even if it was planned for another day.
+    completeStrengthOn(planner, s.id, today(), { logDate: new Date().toISOString(), programWeek, session: letter });
     save();
   }
 
