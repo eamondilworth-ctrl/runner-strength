@@ -162,6 +162,8 @@ export function createPlanner(ctx) {
     return `<button type="button" class="wc-go" data-action="pl-send-one" data-id="${s.id}">${st === 'update' ? 'Update' : 'Send'}</button>`;
   }
 
+  // A run's notes (e.g. the session goal from ChatGPT) as one plain line.
+  const goalText = (notes) => String(notes || '').replace(/\s+/g, ' ').trim();
   function sessionCard(s) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
@@ -174,6 +176,7 @@ export function createPlanner(ctx) {
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
         <span class="wc-title">${esc(sessionTitle(s))}</span>
         <span class="wc-when">${esc(m)}</span>
+        ${!done && s.type === 'run' && s.run?.notes ? `<span class="wc-goal">${esc(goalText(s.run.notes))}</span>` : ''}
         ${result}
         ${pills.trim() ? `<span class="plan-card-pills">${pills}</span>` : ''}
       </button>
@@ -508,6 +511,7 @@ export function createPlanner(ctx) {
       const t = workoutTotals(s.run, easyPace());
       const sync = syncStatus(planner, s);
       details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${kmText(t.km)} km</p>
+        ${s.run.notes ? `<p class="run-goal">${esc(goalText(s.run.notes))}</p>` : ''}
         ${stepsPreview(s.run, s.status === 'planned' ? s.id : null)}
         ${NO_PACE_KINDS.includes(s.run.kind) && !hasPaceTarget(s.run) ? '<p class="sheet-note no-pace-note">No pace target · run by feel</p>' : ''}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
@@ -613,7 +617,7 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const fb = s.result;
     const laps = act.laps || [];
-    const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>`;
+    const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km${s.run?.notes ? `<br/><span class="act-goal">${esc(goalText(s.run.notes))}</span>` : ''}</p>`;
     const tab = ui.actTab || 'overview';
     const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
     const overview = `<div class="act-grid">

@@ -28,7 +28,7 @@ Reply with ONLY a JSON code block in exactly this format:
       "date": "YYYY-MM-DD",
       "name": "Intervals 6 x 3 min",
       "kind": "intervals",
-      "notes": "optional short cue",
+      "notes": "Goal: sharpen 5 km speed. Even reps, relaxed form.",
       "steps": [
         { "type": "warmup", "duration": "12m" },
         { "type": "repeat", "reps": 6, "steps": [
@@ -42,6 +42,7 @@ Reply with ONLY a JSON code block in exactly this format:
       "date": "YYYY-MM-DD",
       "name": "Easy 8 km",
       "kind": "easy",
+      "notes": "Goal: aerobic base and recovery. Keep it conversational.",
       "steps": [{ "type": "run", "distance": "8km", "pace": "6:30-6:00" }]
     }
   ]
@@ -53,6 +54,7 @@ Format notes:
 - Step "type" is one of: warmup, run, rest, recovery, cooldown, repeat. "rest" is standing or walking; "recovery" is a jog.
 - Each step has a "duration" (like "45m", "90s", "1h10m") or a "distance" (like "8km", "400m").
 - "pace" is a range in min/km like "6:30-6:00". Leave it out where there's no pace target.
+- "notes" is one or two short sentences on the goal of the session (what it's for and how it should feel).
 - Put a parkrun or race in as a run with its distance.
 - Strength sessions, if any, go in the same list as { "date": "YYYY-MM-DD", "strength": "A" } or "B".`;
 }
