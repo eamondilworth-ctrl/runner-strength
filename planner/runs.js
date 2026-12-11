@@ -137,7 +137,19 @@ export function stepLine(step) {
 
 // Groups top-level steps into sections: Warmup, repeat blocks, Main set,
 // Cooldown. Rest steps never get a pace target.
-const cleanNotes = (notes) => String(notes || '').split(/\r?\n/).map((l) => l.replace(/^[\s-]+/, '').trim())
+// Coaching notes are kept in full in the app (up to NOTES_MAX). Intervals and
+// Garmin get a shorter copy, so a long note can't push the workout text past
+// what they (or the proxy, 8000 chars) accept.
+export const NOTES_MAX = 10000;
+export const INTERVALS_NOTES_MAX = 1000;
+export function notesForIntervals(notes, max = INTERVALS_NOTES_MAX) {
+  const text = String(notes || '');
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 40);
+  const at = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('\n'));
+  return `${(at > max / 2 ? cut.slice(0, at + 1) : cut.replace(/\s+\S*$/, '')).trim()} … (full notes in Run Studio)`;
+}
+const cleanNotes = (notes) => notesForIntervals(notes).split(/\r?\n/).map((l) => l.replace(/^[\s-]+/, '').trim())
   .filter(Boolean).map((l) => (/\b\d+\s*x$/i.test(l) ? `${l}.` : l)).join('\n');
 
 export function intervalsText(workout) {
@@ -195,7 +207,7 @@ export const hasPaceTarget = (workout) => (workout.steps || []).some((s) => (s.t
 export function validateWorkout(workout) {
   const problems = [];
   if (!cleanLabel(workout.name)) problems.push('Give the workout a name.');
-  if (String(workout.notes || '').length > 500) problems.push('Keep notes under 500 characters.');
+  if (String(workout.notes || '').length > NOTES_MAX) problems.push(`Keep notes under ${NOTES_MAX.toLocaleString('en-AU')} characters.`);
   if (!workout.steps?.length) problems.push('Add at least one step.');
   const check = (s, where) => {
     if (!STEP_TYPES.includes(s.type)) problems.push(`${where}: unknown step type.`);

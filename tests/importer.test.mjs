@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart, replaceable } from '../planner/importer.js';
-import { intervalsText } from '../planner/runs.js';
+import { intervalsText, validateWorkout, notesForIntervals, INTERVALS_NOTES_MAX } from '../planner/runs.js';
 
 const WEEK = '2026-12-07'; // a Monday
 
@@ -115,7 +115,8 @@ test('the prompt only asks ChatGPT to reformat its plan, with no planning rules'
   assert.match(text, /Today is Friday 11 December 2026/);
   assert.match(text, /Week 1 starts on Monday 14 December 2026/);
   assert.match(text, /one workout or several weeks/);
-  assert.match(text, /"notes" is one or two short sentences on the goal of the session/);
+  assert.match(text, /"notes" is the coaching notes for the session: start with its goal/);
+  assert.match(text, /Use \\n\\n between paragraphs/);
   assert.match(text, /```json/);
   assert.doesNotMatch(text, /time available|already planned|rest day|up to \d+ min/i);
 });
@@ -171,4 +172,27 @@ test('replaceable: planned sessions from today in the weeks the import covers', 
   const withStrength = replaceable(sessions, [...items, { date: '2026-12-18', type: 'strength' }], '2026-12-12');
   assert.deepEqual(withStrength.sessions.map((s) => s.id), ['mon', 'str', 'wk3']);
   assert.equal(replaceable(sessions, items, '2026-12-17').from, '2026-12-17', 'never before today');
+});
+
+test('long coaching notes import in full, with paragraph breaks', () => {
+  const para = (n) => `Paragraph ${n}. ${'Keep the effort controlled and the cadence quick. '.repeat(20).trim()}`;
+  const notes = [1, 2, 3, 4, 5].map(para).join('\n\n');
+  assert.ok(notes.length > 5000, `test note is ${notes.length} chars`);
+  const { items } = parsePlan(JSON.stringify({ runs: [{ date: '2026-12-15', name: 'Tempo', notes, steps: [{ type: 'run', duration: '30m' }] }] }), { weekStart: '2026-12-14', today: '2026-12-11' });
+  assert.deepEqual(items[0].problems, []);
+  assert.equal(items[0].run.notes, notes, 'nothing cut, breaks kept');
+  assert.deepEqual(validateWorkout(items[0].run), []);
+  const listed = parsePlan(JSON.stringify({ runs: [{ date: '2026-12-15', name: 'Easy', notes: ['Goal: recover.', 'Keep HR low.'], steps: [{ type: 'run', duration: '30m' }] }] }), { weekStart: '2026-12-14' });
+  assert.equal(listed.items[0].run.notes, 'Goal: recover.\n\nKeep HR low.');
+});
+
+test('Intervals gets a shorter copy of long notes; short notes are unchanged', () => {
+  assert.equal(notesForIntervals('Goal: easy aerobic.'), 'Goal: easy aerobic.');
+  const long = 'Hold steady. '.repeat(500);
+  const short = notesForIntervals(long);
+  assert.ok(short.length <= INTERVALS_NOTES_MAX, String(short.length));
+  assert.match(short, /full notes in Run Studio\)$/);
+  const text = intervalsText({ name: 'Easy', notes: long, steps: [{ id: 'a', type: 'run', label: 'Run', measure: { by: 'time', seconds: 1800 }, pace: null }] });
+  assert.ok(text.length < 1300, String(text.length));
+  assert.match(text, /- Run 30m/);
 });

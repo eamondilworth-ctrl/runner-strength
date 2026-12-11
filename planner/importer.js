@@ -3,7 +3,7 @@
 // and reads the JSON reply. The reader is forgiving: it finds the JSON inside
 // surrounding chat text or ```json fences, and accepts common spellings.
 
-import { TEMPLATE_NAMES, validateWorkout } from './runs.js';
+import { TEMPLATE_NAMES, NOTES_MAX, validateWorkout } from './runs.js';
 import { weekDates, formatDay, DAY_SHORT, dayIndex, addDays } from './dates.js';
 
 const KINDS = ['easy', 'recovery', 'long', 'intervals', 'tempo', 'strides', 'custom'];
@@ -54,7 +54,7 @@ Format notes:
 - Step "type" is one of: warmup, run, rest, recovery, cooldown, repeat. "rest" is standing or walking; "recovery" is a jog.
 - Each step has a "duration" (like "45m", "90s", "1h10m") or a "distance" (like "8km", "400m").
 - "pace" is a range in min/km like "6:30-6:00". Leave it out where there's no pace target.
-- "notes" is one or two short sentences on the goal of the session (what it's for and how it should feel).
+- "notes" is the coaching notes for the session: start with its goal in a sentence or two, then add any guidance from your plan. Use \\n\\n between paragraphs.
 - Put a parkrun or race in as a run with its distance.
 - Strength sessions, if any, go in the same list as { "date": "YYYY-MM-DD", "strength": "A" } or "B".`;
 }
@@ -166,6 +166,12 @@ function readDate(raw, weekStart) {
   return weekDates(start).find((d) => dayIndex(d) === i);
 }
 
+// Notes keep their paragraph breaks. A list of strings (one per paragraph) is joined.
+function readNotes(v) {
+  const text = Array.isArray(v) ? v.map(String).join('\n\n') : String(v ?? '');
+  return text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, NOTES_MAX);
+}
+
 function guessKind(raw) {
   const k = String(raw.kind || raw.runType || '').toLowerCase().trim();
   if (KINDS.includes(k)) return k;
@@ -207,7 +213,7 @@ export function parsePlan(text, { weekStart, today }) {
       const single = readStep({ type: 'run', duration: raw.duration, distance: raw.distance, pace: raw.pace, label: raw.name }, 'Run', problems);
       if (single) steps.push(single);
     }
-    const run = { name: String(raw?.name || TEMPLATE_NAMES[kind] || 'Run').slice(0, 80), kind, notes: String(raw?.notes || '').slice(0, 500), steps };
+    const run = { name: String(raw?.name || TEMPLATE_NAMES[kind] || 'Run').slice(0, 80), kind, notes: readNotes(raw?.notes), steps };
     problems.push(...validateWorkout(run));
     return { key: n, date, type: 'run', run, problems: [...new Set(problems)] };
   });
