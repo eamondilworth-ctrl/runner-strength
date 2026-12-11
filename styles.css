@@ -614,6 +614,9 @@ details.tip p { margin: 6px 2px 0; line-height: 1.5; font-size: 13px; }
 .imp-list { margin: 0 0 10px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
 .imp-row { display: grid; grid-template-columns: 32px 40px 1fr; gap: 10px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
 .imp-row:first-child { border-top: 0; }
+.imp-week { padding: 8px 12px 6px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); background: var(--paper); }
+.imp-week:first-child { border-top: 0; }
+.imp-week + .imp-row { border-top: 0; }
 .imp-row.off .imp-main, .imp-row.off .imp-day { opacity: .45; }
 .imp-row.bad { background: #fdf3f2; }
 .imp-check { width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--on-green); font-weight: 800; cursor: pointer; }

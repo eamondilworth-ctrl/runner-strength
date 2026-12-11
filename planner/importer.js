@@ -3,31 +3,23 @@
 // and reads the JSON reply. The reader is forgiving: it finds the JSON inside
 // surrounding chat text or ```json fences, and accepts common spellings.
 
-import { TEMPLATE_NAMES, PACE_NAMES, formatPace, validateWorkout } from './runs.js';
-import { weekDates, formatDay, DAY_SHORT, dayIndex } from './dates.js';
+import { TEMPLATE_NAMES, validateWorkout } from './runs.js';
+import { weekDates, formatDay, DAY_SHORT, dayIndex, addDays } from './dates.js';
 
 const KINDS = ['easy', 'recovery', 'long', 'intervals', 'tempo', 'strides', 'custom'];
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-// The prompt to paste into ChatGPT. It carries the dates, the time available
-// each day and the current training paces so the plan fits the app.
-export function buildPrompt({ weekStart, availability, paces, focus, planned = [], today }) {
-  const days = weekDates(weekStart).map((d) => {
-    const a = availability(d);
-    const already = planned.filter((p) => p.date === d).map((p) => p.label);
-    const free = today && d < today ? 'already passed, plan nothing' : !a.available ? 'rest day' : a.minutes == null ? 'flexible' : `up to ${a.minutes} min`;
-    return `- ${formatDay(d, { weekday: 'long', day: 'numeric', month: 'short' })} (${d}): ${free}${already.length ? `; already planned: ${already.join(', ')}` : ''}`;
-  }).join('\n');
-  const paceLines = Object.keys(PACE_NAMES).filter((k) => paces[k]).map((k) => `- ${PACE_NAMES[k]}: ${formatPace(paces[k].slow)}-${formatPace(paces[k].fast)} /km`).join('\n');
-  return `Plan my running for the week of ${formatDay(weekStart, { day: 'numeric', month: 'long', year: 'numeric' })}.${focus ? ` My focus: ${focus}.` : ''}
+// The prompt to paste into ChatGPT. The plan itself is already in the chat
+// (a single workout or several weeks), so this only asks ChatGPT to rewrite
+// it in the format the app reads. It adds no planning rules of its own.
+// `start` is the Monday used when the plan only names weeks and days.
+export function buildPrompt({ today, start }) {
+  const long = (d) => formatDay(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return `Please give me the workout(s) you just suggested in the exact format below, so I can import them into my running app. Include every session from your plan, whether it is one workout or several weeks. Keep your workouts, distances, times and paces exactly as they are; don't change the plan.
 
-Time I have each day:
-${days}
+Today is ${long(today)}. Give each session its real date. If your plan only says weeks and days, Week 1 starts on ${long(start)}.
 
-My current training paces:
-${paceLines || '- (no paces set)'}
-
-Reply with ONLY a JSON code block in exactly this format, nothing else:
+Reply with ONLY a JSON code block in exactly this format:
 
 \`\`\`json
 {
@@ -45,18 +37,30 @@ Reply with ONLY a JSON code block in exactly this format, nothing else:
         ] },
         { "type": "cooldown", "duration": "10m" }
       ]
+    },
+    {
+      "date": "YYYY-MM-DD",
+      "name": "Easy 8 km",
+      "kind": "easy",
+      "steps": [{ "type": "run", "distance": "8km", "pace": "6:30-6:00" }]
     }
   ]
 }
 \`\`\`
 
-Rules:
+Format notes:
 - "kind" is one of: easy, recovery, long, intervals, tempo, strides, custom.
-- Step "type" is one of: warmup, run, rest, recovery, cooldown, repeat. Use "rest" for standing or walking breaks and "recovery" only for jogging recoveries.
-- Each step has either "duration" (like "45m", "90s", "1h10m") or "distance" (like "8km", "400m").
-- "pace" is optional, a range in min/km like "6:30-6:00". Leave it out for no pace target.
-- Warmup and cooldown go outside repeats. Use dates from the list above and keep each run within the time available.
-- You can also add strength sessions as { "date": "YYYY-MM-DD", "strength": "A" } or "B".`;
+- Step "type" is one of: warmup, run, rest, recovery, cooldown, repeat. "rest" is standing or walking; "recovery" is a jog.
+- Each step has a "duration" (like "45m", "90s", "1h10m") or a "distance" (like "8km", "400m").
+- "pace" is a range in min/km like "6:30-6:00". Leave it out where there's no pace target.
+- Put a parkrun or race in as a run with its distance.
+- Strength sessions, if any, go in the same list as { "date": "YYYY-MM-DD", "strength": "A" } or "B".`;
+}
+
+// The Monday a dateless plan starts on: today if it is Monday, else next Monday.
+export function planStart(today) {
+  const i = dayIndex(today);
+  return i === 0 ? today : addDays(today, 7 - i);
 }
 
 // Find the JSON in a pasted reply.
@@ -153,7 +157,11 @@ function readDate(raw, weekStart) {
   const v = String(raw.date || raw.day || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   const i = DAY_SHORT.findIndex((d) => v.toLowerCase().startsWith(d.toLowerCase()));
-  return i >= 0 ? weekDates(weekStart).find((d) => dayIndex(d) === i) : null;
+  if (i < 0) return null;
+  // "week": 3 with a day name lands in the third week from the start Monday.
+  const wk = Math.round(Number(raw.week));
+  const start = wk >= 1 ? addDays(weekStart, (wk - 1) * 7) : weekStart;
+  return weekDates(start).find((d) => dayIndex(d) === i);
 }
 
 function guessKind(raw) {
@@ -173,7 +181,13 @@ function guessKind(raw) {
 // An item with problems can't be added as is. Throws with a plain message when nothing can be read.
 export function parsePlan(text, { weekStart, today }) {
   const data = extractJson(text);
-  const list = Array.isArray(data) ? data : data.runs || data.sessions || data.workouts || data.plan || data.week || [];
+  // A single workout may come back on its own, not inside a list.
+  const single = data && !Array.isArray(data) && (data.steps || data.date || data.strength) ? [data] : null;
+  let list = single || (Array.isArray(data) ? data : data.runs || data.sessions || data.workouts || data.plan || data.week || data.weeks || []);
+  // A plan grouped by week ({ weeks: [{ week: 1, runs: [...] }] }) is flattened.
+  if (Array.isArray(list) && list.some((w) => w && !w.date && !w.day && Array.isArray(w.runs || w.sessions || w.workouts))) {
+    list = list.flatMap((w, n) => (w.runs || w.sessions || w.workouts || [w]).map((r) => (r && r.week == null ? { ...r, week: w.week ?? n + 1 } : r)));
+  }
   if (!Array.isArray(list) || !list.length) throw new Error('No runs found in the pasted plan.');
   const items = list.map((raw, n) => {
     const problems = [];

@@ -14,7 +14,7 @@ import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
-import { buildPrompt, parsePlan } from './importer.js';
+import { buildPrompt, parsePlan, planStart } from './importer.js';
 import { syncProblem } from './sync.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams, fetchWellness } from './intervals.js';
 import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
@@ -406,33 +406,35 @@ export function createPlanner(ctx) {
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
       <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
       <div class="tiles">${['A', 'B'].map((l) => `<button type="button" class="tile stile-${l}" data-action="pl-new-strength" data-date="${date}" data-letter="${l}"><span>Strength ${l}</span><small>${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' · planned' : ''}</small></button>`).join('')}</div>
-      <h3 class="sheet-sub">Plan a whole week</h3>
-      <button type="button" class="import-entry" data-action="pl-import-open"><strong>Paste a plan from ChatGPT</strong><small>Copy a prompt, paste the reply, and add the week in one go</small></button>`);
+      <h3 class="sheet-sub">Add a plan from ChatGPT</h3>
+      <button type="button" class="import-entry" data-action="pl-import-open"><strong>Paste a plan from ChatGPT</strong><small>One workout or several weeks: copy a prompt, paste the reply, add it all</small></button>`);
   }
 
-  // Batch import: copy a prompt for ChatGPT, paste its reply, check, add.
-  const importWeeks = () => { const base = weekStartOf(today()); return [base, addDays(base, 7)]; };
-  function importPrompt() {
-    const ws = ui.imp.weekStart;
-    const planned = sessionsInWeek(planner, ws).filter((x) => x.status !== 'skipped').map((x) => ({ date: x.date, label: x.type === 'run' ? `${x.run.name} (${runSummary(x.run)})` : `Strength ${x.strength.session}` }));
-    return buildPrompt({ weekStart: ws, today: today(), availability: (d) => availabilityFor(planner, d), paces: planner.paces, focus: planner.prefs.focus && planner.prefs.focus !== 'general' ? `${FOCUS_NAMES[planner.prefs.focus]} training` : '', planned });
-  }
+  // Batch import: ChatGPT already has the plan in its chat; the prompt only
+  // asks it to reply in the app's format. One workout or many weeks.
+  const importPrompt = () => buildPrompt({ today: today(), start: planStart(today()) });
   function importCheck() {
     const im = ui.imp;
     im.error = null; im.result = null; im.skip = [];
     if (!im.text.trim()) { im.error = 'Paste ChatGPT\'s reply first.'; return; }
-    try { im.result = parsePlan(im.text, { weekStart: im.weekStart, today: today() }); } catch (err) { im.error = err.message; }
+    try { im.result = parsePlan(im.text, { weekStart: planStart(today()), today: today() }); } catch (err) { im.error = err.message; }
   }
   const importReady = () => (ui.imp.result?.items || []).filter((i) => !i.problems.length && !ui.imp.skip.includes(i.key));
   function sheetImport() {
     const im = ui.imp;
-    const rows = (im.result?.items || []).map((i) => {
+    const items = [...(im.result?.items || [])].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    const multiWeek = new Set(items.filter((i) => i.date).map((i) => weekStartOf(i.date))).size > 1;
+    let lastWeek = null;
+    const rows = items.map((i) => {
+      const wk = i.date ? weekStartOf(i.date) : null;
+      const head = multiWeek && wk !== lastWeek ? `<li class="imp-week">${wk ? esc(formatWeekRange(wk)) : 'No date'}</li>` : '';
+      lastWeek = wk;
       const bad = i.problems.length > 0; const on = !bad && !im.skip.includes(i.key);
       const cls = i.type === 'run' ? `kind-${KIND_LABEL[i.run.kind] ? i.run.kind : 'custom'}` : `kind-strength stile-${i.letter}`;
       const title = i.type === 'run' ? i.run.name : `Strength ${i.letter}`;
       const sub = i.type === 'run' ? (i.run.steps.length ? runSummary(i.run) : '') : ctx.sessionName(i.letter);
       const already = i.date ? sessionsOn(planner, i.date).filter((x) => x.status !== 'skipped') : [];
-      return `<li class="imp-row ${bad ? 'bad' : ''} ${on ? '' : 'off'}">
+      return `${head}<li class="imp-row ${bad ? 'bad' : ''} ${on ? '' : 'off'}">
         <button type="button" class="imp-check" data-action="pl-import-toggle" data-key="${i.key}" role="checkbox" aria-checked="${on}" ${bad ? 'disabled' : ''} aria-label="Include ${esc(title)}">${on ? '✓' : ''}</button>
         <span class="imp-day">${i.date ? `<small>${DAY_SHORT[dayIndex(i.date)]}</small><strong>${Number(i.date.slice(8))}</strong>` : '<strong>?</strong>'}</span>
         <span class="imp-main"><span class="imp-title"><i class="dot ${cls}"></i>${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}
@@ -443,10 +445,8 @@ export function createPlanner(ctx) {
     const ready = importReady();
     const runs = ready.filter((i) => i.type === 'run').length;
     return sheetWrap('Paste a plan', `
-      <div class="segmented" role="group" aria-label="Week">${importWeeks().map((w, n) => `<button type="button" class="${w === im.weekStart ? 'on' : ''}" data-action="pl-import-week" data-week="${w}">${n === 0 ? 'This week' : 'Next week'}</button>`).join('')}</div>
-      <p class="sheet-note">${esc(formatWeekRange(im.weekStart))}</p>
       <h3 class="sheet-sub">1. Copy the prompt into ChatGPT</h3>
-      <p class="sheet-note">It includes your free time each day, what's already planned and your training paces. Add anything else you want, like "build towards a half marathon".</p>
+      <p class="sheet-note">Paste it into the chat where ChatGPT gave you the plan. It just asks for that plan, one workout or several weeks, in a format the app can read.</p>
       <button type="button" class="primary-button full" data-action="pl-import-copy">${im.copied ? 'Copied ✓ Now paste it into ChatGPT' : 'Copy prompt for ChatGPT'}</button>
       <details class="imp-prompt"><summary>Show the prompt</summary><pre class="workout-text">${esc(importPrompt())}</pre></details>
       <h3 class="sheet-sub">2. Paste ChatGPT's reply</h3>
@@ -1985,13 +1985,9 @@ export function createPlanner(ctx) {
     },
     'pl-import-open': () => {
       ui.weekMenu = false;
-      const weeks = importWeeks();
       ui.imp = ui.imp || { text: '', result: null, error: null, skip: [] };
-      // Late in the week, planning next week is the likely ask.
-      ui.imp.weekStart = ui.weekStart === weeks[1] || (ui.weekStart === weeks[0] && dayIndex(today()) >= 4) ? weeks[1] : weeks[0];
       openOver({ kind: 'import' }); ctx.render();
     },
-    'pl-import-week': (b) => { ui.imp.weekStart = b.dataset.week; ui.imp.copied = false; if (ui.imp.result) importCheck(); ctx.render(); },
     'pl-import-copy': async () => {
       try { await navigator.clipboard.writeText(importPrompt()); ui.imp.copied = true; } catch { notify('Copy failed. Open "Show the prompt" and copy it by hand.', 'warn'); }
       ctx.render();
