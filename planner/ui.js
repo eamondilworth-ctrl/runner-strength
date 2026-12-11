@@ -315,7 +315,8 @@ export function createPlanner(ctx) {
   const COG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
   const cog = (active = false) => `<button type="button" class="cog-button ${active ? 'active' : ''}" data-action="pl-tab" data-view="intervals" aria-label="Settings" ${active ? 'aria-current="page"' : ''}>${COG}</button>`;
   const addCircle = (date) => `<button type="button" class="cog-button add-circle" data-action="pl-add" data-date="${date}" aria-label="Add a session on ${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
-  const topbarHome = (addDate) => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Run Studio</span></div><div class="topbar-actions">${addDate ? addCircle(addDate) : ''}${cog(ui.view === 'intervals')}</div></header>`;
+  const syncCircle = () => `<button type="button" class="cog-button sync-circle ${ui.syncingAll ? 'spinning' : ''}" data-action="pl-sync-all" aria-label="${ui.syncingAll ? 'Syncing' : 'Check for updates and sync'}" ${ui.syncingAll ? 'aria-busy="true"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.66 5.66M4 12a8 8 0 0 1 13.66-5.66" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M18 2.8v4.2h-4.2M6 21.2V17h4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  const topbarHome = (addDate) => `<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">${ctx.brandMark}</span><span>Run Studio</span></div><div class="topbar-actions">${addDate ? addCircle(addDate) + syncCircle() : ''}${cog(ui.view === 'intervals')}</div></header>`;
 
   // -------------------------------------------------------------------------
   // Bottom sheets
@@ -828,7 +829,7 @@ export function createPlanner(ctx) {
   }
 
   // Pull completed runs from Intervals.icu and tick off the plan.
-  async function pullActivities({ force = false } = {}) {
+  async function pullActivities({ force = false, report = force } = {}) {
     if (!configured() || ui.pulling) return null;
     if (!force && ui.lastPull && Date.now() - ui.lastPull < 5 * 60 * 1000) return null;
     ui.pulling = true;
@@ -881,12 +882,12 @@ export function createPlanner(ctx) {
       } else if (strengthMatched.length) {
         changed = true;
         notify(`Linked ${strengthMatched.length === 1 ? 'your watch strength workout' : `${strengthMatched.length} watch strength workouts`} from Intervals.`);
-      } else if (force) notify('No new runs in Intervals for the last two weeks.');
+      } else if (report) notify('No new runs in Intervals for the last two weeks.');
       setTimeout(() => { backfillHistory().finally(() => backfillRides()); }, 0);
-      return r;
+      return { ...r, told: Boolean(n || newRides.length || strengthMatched.length) };
     } catch (err) {
-      if (force) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
-      return null;
+      if (report) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
+      return report ? null : { error: err.message || 'Offline' };
     } finally { ui.pulling = false; if (changed) ctx.render(); }
   }
 
@@ -2194,6 +2195,42 @@ export function createPlanner(ctx) {
       window.location.reload();
     },
     'pl-sync-now': async () => { await ctx.syncNow?.(); ctx.render(); },
+    // Home sync circle: app update, backup sync and a fresh Intervals check, all at once.
+    'pl-sync-all': async () => {
+      if (ui.syncingAll) return;
+      ui.syncingAll = true; ctx.render();
+      const started = Date.now();
+      let update = false;
+      let backup = 'off';
+      let pull = null;
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration?.();
+        await reg?.update();
+        update = Boolean(reg?.installing || reg?.waiting);
+      } catch { /* offline or no service worker */ }
+      try { backup = await ctx.syncNow?.() ?? 'off'; } catch { backup = 'error'; }
+      if (configured()) {
+        for (let i = 0; ui.pulling && i < 100; i++) await new Promise((r) => setTimeout(r, 200));
+        pull = await pullActivities({ force: true, report: false });
+      }
+      // Keep the spin visible for a moment so a quick sync still reads as done.
+      const wait = 700 - (Date.now() - started);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      ui.syncingAll = false;
+      if (update) notify('New version found. Reloading…');
+      else if (pull?.error) notify(`Couldn't reach Intervals: ${pull.error}`, 'warn');
+      else if (backup === 'error') notify(`Backup didn't sync: ${ctx.syncStatus?.()?.error || 'offline'}`, 'warn');
+      else if (!pull?.told) {
+        const parts = ['App up to date'];
+        if (backup !== 'off') parts.push('backup synced');
+        if (pull) parts.push('no new activities');
+        notify(`${parts.join(', ')}.`);
+        // A plain all-clear clears itself so it doesn't push Home down.
+        const shown = ui.notice;
+        setTimeout(() => { if (ui.notice === shown) { ui.notice = null; ctx.render(); } }, 3500);
+      }
+      ctx.render();
+    },
     'pl-forget-pass': () => { setPasscode(''); ui.conn = null; ctx.render(); },
     'pl-builder-cancel': () => { ui.view = ui.builder?.returnView || 'week'; ui.sheet = ui.builder?.returnSheet || null; ui.builder = null; ctx.render(); },
     'pl-builder-fit': () => {

@@ -775,11 +775,16 @@ body.dragging { overflow: hidden; }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .add-circle { color: var(--green-dark); }
 .add-circle svg { width: 22px; height: 22px; }
+.sync-circle { color: var(--blue); }
+.sync-circle svg { width: 21px; height: 21px; }
+.sync-circle.spinning svg { animation: sync-spin .9s linear infinite; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-circle.spinning svg { animation-duration: 2.4s; } }
 .week-status { margin-top: 10px; text-align: center; }
 .send-chip { border: 0; border-radius: 99px; padding: 8px 16px; background: var(--strip-ink); color: var(--card); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
 .up-to-date { font-size: 13px; color: var(--muted); }
 
-@media (prefers-color-scheme: dark) { .add-circle { background: #2a3035; color: var(--green); } .send-chip { background: var(--green); color: var(--on-green); } }
+@media (prefers-color-scheme: dark) { .add-circle, .sync-circle { background: #2a3035; } .add-circle { color: var(--green); } .sync-circle { color: var(--blue); } .send-chip { background: var(--green); color: var(--on-green); } }
 
 /* App feel: no rubber-band bounce when the page already fits (iOS 16+).
    Pages taller than the screen still scroll; pop-ups keep their own scroll. */
