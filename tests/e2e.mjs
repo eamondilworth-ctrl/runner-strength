@@ -241,8 +241,8 @@ assert.notEqual(longEvent.target, 'PACE');
 await page.click('[data-view="week"]');
 await page.click('[data-action="pl-week-menu"]');
 await page.click('[data-action="pl-import-open"]');
-await sheet('[data-action="pl-import-week"]').nth(1).click();
-assert.match(await sheet('.imp-prompt pre').textContent(), /Reply with ONLY a JSON code block/);
+assert.match(await sheet('.imp-prompt pre').textContent(), /give me the workout\(s\) you just suggested in the exact format below/);
+assert.doesNotMatch(await sheet('.imp-prompt pre').textContent(), /Time I have each day/);
 await sheet('[data-import-text]').fill(`Sure, here's your week:
 \`\`\`json
 { "runs": [
@@ -251,7 +251,7 @@ await sheet('[data-import-text]').fill(`Sure, here's your week:
     { "type": "warmup", "duration": "12m" },
     { "type": "repeat", "reps": 5, "steps": [{ "type": "run", "duration": "3m", "pace": "5:15-5:00" }, { "type": "rest", "duration": "2m" }] },
     { "type": "cooldown", "duration": "10m" } ] },
-  { "day": "Sat", "strength": "B" },
+  { "week": 2, "day": "Sat", "strength": "B" },
   { "day": "Sun", "name": "Broken", "steps": [{ "type": "sprint" }] },
 ] }
 \`\`\`
@@ -259,6 +259,7 @@ Good luck!`);
 await sheet('[data-action="pl-import-check"]').click();
 assert.equal(await sheet('.imp-row').count(), 4);
 assert.equal(await sheet('.imp-row.bad').count(), 1);
+assert.equal(await sheet('.imp-week').count(), 2, 'a two-week plan shows a header per week');
 assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Add 3 to calendar');
 await sheet('[data-action="pl-import-toggle"]').first().click();
 assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Add 2 to calendar');

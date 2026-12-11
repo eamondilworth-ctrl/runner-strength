@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt } from '../planner/importer.js';
-import { intervalsText, DEFAULT_PACES } from '../planner/runs.js';
+import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart } from '../planner/importer.js';
+import { intervalsText } from '../planner/runs.js';
 
 const WEEK = '2026-12-07'; // a Monday
 
@@ -110,20 +110,48 @@ test('duration, distance and pace readers', () => {
   assert.equal(parsePaceRange('easy'), null);
 });
 
-test('the prompt carries dates, time available, what is planned and paces', () => {
-  const text = buildPrompt({
-    weekStart: WEEK,
-    today: '2026-12-08',
-    availability: (d) => (d === '2026-12-11' ? { available: false, minutes: 0 } : { available: true, minutes: 60 }),
-    paces: DEFAULT_PACES,
-    focus: '10 km',
-    planned: [{ date: '2026-12-09', label: 'Strength A' }],
-  });
-  assert.match(text, /\(2026-12-07\): already passed/);
-  assert.match(text, /\(2026-12-08\): up to 60 min/);
-  assert.match(text, /\(2026-12-09\): up to 60 min; already planned: Strength A/);
-  assert.match(text, /\(2026-12-11\): rest day/);
-  assert.match(text, /My focus: 10 km/);
-  assert.match(text, /Easy: \d:\d\d-\d:\d\d \/km/);
+test('the prompt only asks ChatGPT to reformat its plan, with no planning rules', () => {
+  const text = buildPrompt({ today: '2026-12-11', start: planStart('2026-12-11') });
+  assert.match(text, /Today is Friday 11 December 2026/);
+  assert.match(text, /Week 1 starts on Monday 14 December 2026/);
+  assert.match(text, /one workout or several weeks/);
   assert.match(text, /```json/);
+  assert.doesNotMatch(text, /time available|already planned|rest day|up to \d+ min/i);
+});
+
+test('planStart is today on a Monday, otherwise the next Monday', () => {
+  assert.equal(planStart('2026-12-07'), '2026-12-07');
+  assert.equal(planStart('2026-12-11'), '2026-12-14');
+  assert.equal(planStart('2026-12-13'), '2026-12-14');
+});
+
+test('a four-week plan with real dates imports every session', () => {
+  const runs = [];
+  for (let w = 0; w < 4; w++) {
+    runs.push({ date: `2026-12-${String(14 + w * 7).padStart(2, '0')}`.replace('2026-12-35', '2027-01-04'), name: `Easy ${w + 1}`, kind: 'easy', steps: [{ type: 'run', distance: '6km', pace: '6:30-6:00' }] });
+  }
+  runs.push({ date: '2026-12-19', name: 'parkrun', kind: 'tempo', steps: [{ type: 'warmup', duration: '10m' }, { type: 'run', distance: '5km', pace: '4:50-4:40' }, { type: 'cooldown', duration: '10m' }] });
+  runs.push({ date: '2027-01-08', strength: 'A' });
+  const { items } = parsePlan('```json\n' + JSON.stringify({ runs }) + '\n```', { weekStart: '2026-12-14', today: '2026-12-11' });
+  assert.equal(items.length, 6);
+  assert.ok(items.every((i) => i.problems.length === 0), JSON.stringify(items.map((i) => i.problems)));
+  assert.deepEqual(items.map((i) => i.date), ['2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04', '2026-12-19', '2027-01-08']);
+});
+
+test('a plan grouped by week, with day names only, lands in the right weeks', () => {
+  const text = JSON.stringify({ weeks: [
+    { week: 1, runs: [{ day: 'Tue', name: 'Intervals 5 x 1 km', steps: [{ type: 'repeat', reps: 5, steps: [{ type: 'run', distance: '1km', pace: '4:30-4:20' }, { type: 'recovery', duration: '2m' }] }] }] },
+    { week: 2, runs: [{ day: 'Sunday', name: 'Long run', steps: [{ type: 'run', distance: '14km' }] }] },
+    { week: 4, sessions: [{ day: 'Sat', strength: 'B' }] },
+  ] });
+  const { items } = parsePlan(text, { weekStart: '2026-12-14', today: '2026-12-11' });
+  assert.deepEqual(items.map((i) => i.date), ['2026-12-15', '2026-12-27', '2027-01-09']);
+  assert.ok(items.every((i) => i.problems.length === 0));
+});
+
+test('a single workout on its own (not in a list) imports', () => {
+  const { items } = parsePlan('{"date":"2026-12-13","name":"Easy 5 km","kind":"easy","steps":[{"type":"run","distance":"5km"}]}', { weekStart: '2026-12-14', today: '2026-12-11' });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].date, '2026-12-13');
+  assert.deepEqual(items[0].problems, []);
 });
