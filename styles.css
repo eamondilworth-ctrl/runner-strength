@@ -1164,6 +1164,7 @@ details.more-options[open] summary { margin-bottom: 6px; }
   --k-custom-a: #34435f; --k-custom-b: #7f93ba; --k-custom: #56698f;
   --k-strength-a: #14181e; --k-strength-b: #56616f; --k-strength: #3b4450;
   --sa-a: #0057c8; --sa-b: #1fc3e6; --sb-a: #b3125f; --sb-b: #ff5f8f;
+  --k-ride-a: #8f00d6; --k-ride-b: #f03ee0; --k-ride: #c21fd8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1265,3 +1266,12 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .str-done li span:last-child { text-align: right; color: var(--muted); }
 .str-done li em { font-style: normal; font-size: 12px; opacity: .8; }
 .str-done li.skipped span { opacity: .55; }
+
+/* Bike rides from Intervals: tracked, never planned. Fuchsia, with a bike badge. */
+.kind-ride { --ka: var(--k-ride-a); --kb: var(--k-ride-b); --k: var(--k-ride); }
+.ride-card .wc-side .ride-mark { cursor: default; padding: 4px; color: var(--k); }
+.ride-card .wc-side .ride-mark svg { width: 100%; height: 100%; }
+.ov-line.ride strong { color: var(--k-ride); }
+.stat-table tr.grp.ride th { color: var(--k-ride); }
+@media (prefers-color-scheme: dark) { .ov-line.ride strong, .stat-table tr.grp.ride th { color: var(--k-ride-b); } }
+.ride-box .act-grid { margin-bottom: 8px; }
