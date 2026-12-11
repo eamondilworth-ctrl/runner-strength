@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so phones pick up the new version.
-const CACHE = 'runner-strength-v71';
+const CACHE = 'runner-strength-v72';
 const FILES = [
   "./",
   "./index.html",
@@ -71,40 +71,28 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network first so updates arrive quickly, but never wait long for it: on a
-// weak signal (gym, track) the network can stall without failing, which used
-// to leave a blank screen. After TIMEOUT_MS the saved copy is used instead,
-// and for a short while after that every file comes straight from the saved
-// copy while the network refreshes it in the background.
-// cache: 'no-cache' makes the browser re-check every file with GitHub Pages
+// Saved copy first, so the app opens instantly whatever the signal. Every
+// file still asks the network in the background and saves what comes back,
+// so the next open has it; a new version (CACHE bumped) also installs in the
+// background and the app reloads into it once (see app.js). Waiting on the
+// network for every file used to mean one round trip per level of imports,
+// several seconds on a phone, before anything showed.
+// cache: 'no-cache' makes the browser re-check each file with GitHub Pages
 // instead of reusing its own HTTP cache (which on iPhone home-screen apps
-// could keep an old version around), so reopening the app is enough to update.
-const TIMEOUT_MS = 2500;
-const SLOW_FOR_MS = 30000;
-let slowUntil = 0;
-
+// could keep an old version around).
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  const network = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((response) => {
-    if (response.ok) {
-      const copy = response.clone();
-      caches.open(CACHE).then((cache) => cache.put(req, copy));
-    }
-    return response;
-  });
   event.respondWith((async () => {
+    const network = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(async (response) => {
+      if (response.ok) { const cache = await caches.open(CACHE); await cache.put(req, response.clone()); }
+      return response;
+    });
     const cached = await caches.match(req, { ignoreSearch: true });
     if (!cached) return network.catch(() => caches.match('./index.html'));
-    const background = () => event.waitUntil(network.catch(() => {}));
-    if (Date.now() < slowUntil) { background(); return cached; }
-    const timedOut = new Promise((resolve) => setTimeout(() => resolve('timeout'), TIMEOUT_MS));
-    const first = await Promise.race([network.catch(() => 'failed'), timedOut]);
-    if (first instanceof Response) return first;
-    if (first === 'timeout') slowUntil = Date.now() + SLOW_FOR_MS;
-    background();
+    event.waitUntil(network.catch(() => {}));
     return cached;
   })());
 });
