@@ -14,7 +14,7 @@ import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
 } from './runs.js';
-import { buildPrompt, parsePlan, planStart } from './importer.js';
+import { buildPrompt, parsePlan, planStart, replaceable } from './importer.js';
 import { syncProblem } from './sync.js';
 import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fetchActivities, fetchLaps, fetchStreams, fetchWellness } from './intervals.js';
 import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
@@ -420,8 +420,12 @@ export function createPlanner(ctx) {
     try { im.result = parsePlan(im.text, { weekStart: planStart(today()), today: today() }); } catch (err) { im.error = err.message; }
   }
   const importReady = () => (ui.imp.result?.items || []).filter((i) => !i.problems.length && !ui.imp.skip.includes(i.key));
+  // What's already planned in the weeks the import covers (from today on).
+  const importOverlap = () => replaceable(Object.values(planner.sessions), importReady(), today());
   function sheetImport() {
     const im = ui.imp;
+    const overlap = importOverlap();
+    const replacing = new Set(overlap.sessions.map((x) => x.id));
     const items = [...(im.result?.items || [])].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
     const multiWeek = new Set(items.filter((i) => i.date).map((i) => weekStartOf(i.date))).size > 1;
     let lastWeek = null;
@@ -433,7 +437,7 @@ export function createPlanner(ctx) {
       const cls = i.type === 'run' ? `kind-${KIND_LABEL[i.run.kind] ? i.run.kind : 'custom'}` : `kind-strength stile-${i.letter}`;
       const title = i.type === 'run' ? i.run.name : `Strength ${i.letter}`;
       const sub = i.type === 'run' ? (i.run.steps.length ? runSummary(i.run) : '') : ctx.sessionName(i.letter);
-      const already = i.date ? sessionsOn(planner, i.date).filter((x) => x.status !== 'skipped') : [];
+      const already = i.date ? sessionsOn(planner, i.date).filter((x) => x.status !== 'skipped' && !(im.replace && replacing.has(x.id))) : [];
       return `${head}<li class="imp-row ${bad ? 'bad' : ''} ${on ? '' : 'off'}">
         <button type="button" class="imp-check" data-action="pl-import-toggle" data-key="${i.key}" role="checkbox" aria-checked="${on}" ${bad ? 'disabled' : ''} aria-label="Include ${esc(title)}">${on ? '✓' : ''}</button>
         <span class="imp-day">${i.date ? `<small>${DAY_SHORT[dayIndex(i.date)]}</small><strong>${Number(i.date.slice(8))}</strong>` : '<strong>?</strong>'}</span>
@@ -455,7 +459,8 @@ export function createPlanner(ctx) {
       ${im.error ? `<p class="imp-error" role="alert">${esc(im.error)}</p>` : ''}
       ${im.result ? `<h3 class="sheet-sub">3. Check and add</h3><ul class="imp-list">${rows}</ul>
         ${im.result.items.some((i) => i.problems.length) ? '<p class="sheet-note">Rows in red can\'t be added. Ask ChatGPT to fix them and paste again, or add the rest now.</p>' : ''}
-        <button type="button" class="primary-button full" data-action="pl-import-add" ${ready.length ? '' : 'disabled'}>Add ${ready.length} to calendar</button>
+        ${overlap.sessions.length ? `<label class="toggle plain imp-replace"><span>Replace what's already planned<small>${esc(formatDay(overlap.from, { day: 'numeric', month: 'short' }))} – ${esc(formatDay(overlap.to, { day: 'numeric', month: 'short' }))}: removes ${overlap.sessions.length} planned workout${overlap.sessions.length === 1 ? '' : 's'}${overlap.sessions.some((x) => x.type === 'run' && (x.sync?.sentHash || x.sync?.attempted)) ? ', from Intervals too' : ''}. Done workouts stay.</small></span><input type="checkbox" data-import-replace ${im.replace ? 'checked' : ''}/><i aria-hidden="true"></i></label>` : ''}
+        <button type="button" class="primary-button full" data-action="pl-import-add" ${ready.length ? '' : 'disabled'}>${overlap.sessions.length && im.replace ? `Replace ${overlap.sessions.length} with ${ready.length}` : `Add ${ready.length} to calendar`}</button>
         <p class="sheet-note">${runs ? (configured() ? `The ${runs === 1 ? 'run goes' : `${runs} runs go`} to Intervals straight away.` : 'Sign in on Settings to send runs to Intervals.') : ''}</p>` : ''}`, true, '', 'import-sheet');
   }
 
@@ -1985,7 +1990,7 @@ export function createPlanner(ctx) {
     },
     'pl-import-open': () => {
       ui.weekMenu = false;
-      ui.imp = ui.imp || { text: '', result: null, error: null, skip: [] };
+      ui.imp = ui.imp || { text: '', result: null, error: null, skip: [], replace: true };
       openOver({ kind: 'import' }); ctx.render();
     },
     'pl-import-copy': async () => {
@@ -2000,18 +2005,24 @@ export function createPlanner(ctx) {
     'pl-import-add': async () => {
       const ready = importReady();
       if (!ready.length) return;
+      const old = ui.imp.replace ? importOverlap().sessions : [];
+      const removedFromIntervals = planner.pendingDeletes.length;
+      for (const x of old) removeSession(planner, x.id);
+      const toRemove = planner.pendingDeletes.length > removedFromIntervals;
       const added = ready.map((i) => (i.type === 'run'
         ? addSession(planner, { date: i.date, type: 'run', run: i.run })
         : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek() } })));
       const runs = added.filter((x) => x.type === 'run' && x.date >= today());
       ui.selectedDate = ready.map((i) => i.date).sort()[0]; ui.weekStart = weekStartOf(ui.selectedDate);
       ui.imp = null; ui.sheet = null; ui.view = 'week'; ctx.setView('planner');
-      const what = `${added.length} session${added.length === 1 ? '' : 's'} added`;
-      if (!runs.length) { notify(`${what}.`); commit(); return; }
-      if (!configured()) { notify(`${what}. Sign in on Settings to send the runs to Intervals.`, 'warn'); commit(); return; }
-      save(); notify(`${what}. Sending to Intervals…`); ctx.render();
-      const r = await sendSessions(runs.map((x) => planner.sessions[x.id]));
-      notify(`${what}. ${sendMessage(r)}`, r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
+      const what = `${added.length} session${added.length === 1 ? '' : 's'} added${old.length ? `, ${old.length} replaced` : ''}`;
+      if (!configured()) { notify(runs.length ? `${what}. Sign in on Settings to send the runs to Intervals.` : `${what}.`, runs.length ? 'warn' : 'ok'); commit(); return; }
+      if (!runs.length && !toRemove) { notify(`${what}.`); commit(); return; }
+      save(); notify(`${what}. Updating Intervals…`); ctx.render();
+      const del = toRemove ? await processDeletes() : { ok: true };
+      const r = runs.length ? await sendSessions(runs.map((x) => planner.sessions[x.id])) : null;
+      const delMsg = del.ok ? '' : ` Old runs are still on Intervals (${del.error}); use “Remove now” on Home.`;
+      notify(`${what}.${r ? ` ${sendMessage(r)}` : ' Old runs removed from Intervals.'}${delMsg}`, !del.ok || r?.failed || r?.conflict ? 'warn' : 'ok'); ctx.render();
     },
     'pl-se-open': (b) => {
       const s = planner.sessions[b.dataset.id];
@@ -2388,6 +2399,7 @@ export function createPlanner(ctx) {
       }
       return true;
     }
+    if (t.dataset.importReplace !== undefined && ui.imp) { ui.imp.replace = t.checked; ctx.render(); return true; }
     if (t.dataset.quickNopace !== undefined && ui.quick) {
       ui.quick.noPace = t.checked;
       planner.prefs.noPace = { ...(planner.prefs.noPace || {}), [ui.quick.kind]: t.checked }; save();

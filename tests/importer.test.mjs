@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart } from '../planner/importer.js';
+import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart, replaceable } from '../planner/importer.js';
 import { intervalsText } from '../planner/runs.js';
 
 const WEEK = '2026-12-07'; // a Monday
@@ -154,4 +154,20 @@ test('a single workout on its own (not in a list) imports', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].date, '2026-12-13');
   assert.deepEqual(items[0].problems, []);
+});
+
+test('replaceable: planned sessions from today in the weeks the import covers', () => {
+  const S = (id, date, type = 'run', status = 'planned') => ({ id, date, type, status });
+  const sessions = [
+    S('past', '2026-12-08'), S('done', '2026-12-15', 'run', 'completed'), S('skip', '2026-12-16', 'run', 'skipped'),
+    S('mon', '2026-12-14'), S('str', '2026-12-17', 'strength'), S('wk3', '2026-12-31'), S('after', '2027-01-05'),
+  ];
+  const items = [{ date: '2026-12-16', type: 'run' }, { date: '2026-12-29', type: 'run' }];
+  const r = replaceable(sessions, items, '2026-12-12');
+  assert.equal(r.from, '2026-12-14');
+  assert.equal(r.to, '2027-01-03');
+  assert.deepEqual(r.sessions.map((s) => s.id), ['mon', 'wk3'], 'runs only; done, skipped, past and later weeks stay');
+  const withStrength = replaceable(sessions, [...items, { date: '2026-12-18', type: 'strength' }], '2026-12-12');
+  assert.deepEqual(withStrength.sessions.map((s) => s.id), ['mon', 'str', 'wk3']);
+  assert.equal(replaceable(sessions, items, '2026-12-17').from, '2026-12-17', 'never before today');
 });
