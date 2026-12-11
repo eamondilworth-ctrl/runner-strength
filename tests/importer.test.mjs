@@ -115,6 +115,7 @@ test('the prompt only asks ChatGPT to reformat its plan, with no planning rules'
   assert.match(text, /Today is Friday 11 December 2026/);
   assert.match(text, /Week 1 starts on Monday 14 December 2026/);
   assert.match(text, /one workout or several weeks/);
+  assert.match(text, /"notes" is one or two short sentences on the goal of the session/);
   assert.match(text, /```json/);
   assert.doesNotMatch(text, /time available|already planned|rest day|up to \d+ min/i);
 });
