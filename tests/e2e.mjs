@@ -477,7 +477,8 @@ activities.push({ id: 'i600', type: 'Run', name: 'Old Run', start_date_local: `$
 // Older runs (backfilled into Intervals from Garmin): only the one-off history backfill reaches these.
 for (const [k, back] of [[1, 120], [2, 125], [3, 300], [4, 360], [5, 400]]) activities.push({ id: `h${k}`, type: 'Run', name: `Backfilled Run ${k}`, start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10)}T07:00:00`, distance: 10000 + k * 1000, moving_time: 3300 + k * 300, average_heartrate: 145, icu_training_load: 70 });
 activities.push({ id: 'i779', type: 'WeightTraining', name: 'Strength', start_date_local: `${todayStr}T07:30:00`, moving_time: 1920, average_heartrate: 112.4, max_heartrate: 139, calories: 210 });
-activities.push({ id: 'i778', type: 'Ride', name: 'Bike', start_date_local: `${todayStr}T17:00:00`, distance: 20000, moving_time: 3600 });
+activities.push({ id: 'i778', type: 'Ride', name: 'Evening Ride', start_date_local: `${todayStr}T17:00:00`, distance: 24310, moving_time: 3540, average_heartrate: 131.2, max_heartrate: 158, average_watts: 168, total_elevation_gain: 212, calories: 640, device_name: 'Garmin Forerunner 265' });
+activities.push({ id: 'i780', type: 'VirtualRide', name: 'Zwift Ride', start_date_local: `${new Date(Date.parse(`${todayStr}T00:00:00Z`) - 3 * 86400000).toISOString().slice(0, 10)}T18:00:00`, distance: 18000, moving_time: 2700, average_heartrate: 138, average_watts: 182 });
 // As on the first open after the update: no run history on this device yet.
 await page.evaluate(() => localStorage.removeItem('rs.runHistory.v1'));
 await page.click('.cog-button[data-view="intervals"]');
@@ -492,6 +493,29 @@ await page.locator('.workout-card.kind-strength.completed .wc-main').click();
 assert.match(await sheet('.result-box').innerText(), /32 min · avg 112 bpm · max 139 · 210 kcal/);
 await sheet('.sheet-close').click();
 const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.42 km' });
+// Bike rides are tracked on the day they happened, with no plan and no grading
+const rideCard = page.locator('.workout-card.kind-ride');
+assert.equal(await rideCard.count(), 1);
+assert.match(await rideCard.innerText(), /Evening Ride\s+17:00 · 59 min · 24\.31 km\s+✓ 24\.7 km\/h · 131 bpm · 168 W/);
+assert.match(await page.locator('.ov-line.ride').first().innerText(), /Rides\s+[12] · \d/);
+if (process.env.RIDE_HOME_SHOT) await page.screenshot({ path: process.env.RIDE_HOME_SHOT });
+await rideCard.locator('.wc-main').click();
+await page.waitForSelector('.sheet .ride-box');
+assert.match(await sheet('.act-grid').innerText(), /24\.31 km[\s\S]*59:00[\s\S]*24\.7 km\/h[\s\S]*131 bpm[\s\S]*158 bpm[\s\S]*168 W[\s\S]*212 m[\s\S]*640 kcal/);
+await page.waitForSelector('.sheet .run-map.leaflet-container');
+if (process.env.RIDE_SHEET_SHOT) await page.screenshot({ path: process.env.RIDE_SHEET_SHOT });
+await page.keyboard.press('Escape');
+await page.click('nav.tabs [data-view="workouts"]');
+await page.click('.workouts-switch [data-view="rides"]');
+await page.waitForFunction(() => document.querySelectorAll('.ride-row').length >= 2 && !/Bringing in/.test(document.body.innerText));
+assert.match(await page.locator('.hist-total').innerText(), /2 rides · 42\.3 km/);
+if (process.env.RIDES_SHOT) await page.screenshot({ path: process.env.RIDES_SHOT });
+await page.click('nav.tabs [data-view="overview"]');
+await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
+assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /CYCLING[\s\S]*Distance[\s\S]*Rides/i);
+if (process.env.RIDE_SUMMARY_SHOT) await page.screenshot({ path: process.env.RIDE_SUMMARY_SHOT, fullPage: true });
+if (process.env.RIDE_PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); await page.waitForTimeout(200); await page.screenshot({ path: process.env.RIDE_PLAN_SHOT }); }
+await page.click('nav.tabs [data-view="week"]');
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box');
 assert.match(await sheet('.act-head').innerText(), /Garmin Forerunner 265 · 6:05/);

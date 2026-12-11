@@ -26,6 +26,7 @@ import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
 import { HISTORY_STORE_KEY, readHistory, mergeHistory, nextBackfillWindow, backfillProgress, monthGroups } from './history.js';
 import { mergeRunDays, runWeeks, runMonths, longestRun, strengthWeeks, recoveryTrend, rangeStatus, usualRange, WEEKS } from './stats.js';
 import { barChart, trendChart } from './minicharts.js';
+import { RIDE_STORE_KEY, RIDE_WORKER, readRides, mergeRides, removeRide, nextRideWindow, ridesOn, ridesBetween, rideTotals, rideWeeks, rideMonths, indoorRide } from './rides.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -57,6 +58,9 @@ export function createPlanner(ctx) {
   // A year of completed runs, on this device only (never synced). See history.js.
   let history = readHistory(localStorage.getItem(HISTORY_STORE_KEY));
   const saveHistory = () => { try { localStorage.setItem(HISTORY_STORE_KEY, JSON.stringify(history)); } catch { /* the list still shows this session */ } };
+  // Bike rides from Intervals, on this device only (never synced). See rides.js.
+  let rides = readRides(localStorage.getItem(RIDE_STORE_KEY));
+  const saveRides = () => { try { localStorage.setItem(RIDE_STORE_KEY, JSON.stringify(rides)); } catch { /* still shown this session */ } };
 
   function read() { try { return JSON.parse(localStorage.getItem(PLANNER_KEY) || 'null'); } catch { return null; } }
   // quiet: store on this device without counting as a change to back up
@@ -95,12 +99,12 @@ export function createPlanner(ctx) {
     overview: '<path d="M4 20.5h16M6.5 17v-5M11 17V7M15.5 17v-7.5M20 17V4.5" />',
   };
   // Runs and Strength share the Workouts tab.
-  const TAB_OF = { runs: 'workouts', strength: 'workouts' };
+  const TAB_OF = { runs: 'workouts', strength: 'workouts', rides: 'workouts' };
   const tabs = (current) => { const active = TAB_OF[current] || current; return `<nav class="tabs" aria-label="Sections">
     ${[['week', 'Home'], ['plan', 'Plan'], ['workouts', 'Workouts'], ['overview', 'Overview']].map(([v, l]) => `<button type="button" class="tab ${active === v ? 'active' : ''}" data-action="pl-tab" data-view="${v}" ${active === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[v]}</svg><span>${l}</span></button>`).join('')}
   </nav>`; };
   // Runs / Strength switch at the top of the Workouts tab.
-  const workoutsSwitch = (on) => `<div class="segmented workouts-switch" role="tablist">${[['runs', 'Runs'], ['strength', 'Strength']].map(([v, l]) => `<button type="button" class="${on === v ? 'on' : ''}" data-action="pl-tab" data-view="${v}" role="tab" aria-selected="${on === v}">${l}</button>`).join('')}</div>`;
+  const workoutsSwitch = (on) => `<div class="segmented three workouts-switch" role="tablist">${[['runs', 'Runs'], ['strength', 'Strength'], ['rides', 'Rides']].map(([v, l]) => `<button type="button" class="${on === v ? 'on' : ''}" data-action="pl-tab" data-view="${v}" role="tab" aria-selected="${on === v}">${l}</button>`).join('')}</div>`;
   const noticeHtml = () => (ui.notice ? `<div class="notice ${ui.notice.tone}" role="status"><span>${esc(ui.notice.text)}</span><button type="button" class="notice-close" data-action="pl-dismiss" aria-label="Dismiss">×</button></div>` : '');
 
   const kmText = (km) => String(Math.round(km * 10) / 10);
@@ -180,6 +184,25 @@ export function createPlanner(ctx) {
     </article>`;
   }
 
+  // A bike ride from the watch: tracked, never planned. Tap for the details.
+  const BIKE = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5h-2M14 6h2.5l-1.5 3"/></svg>';
+  const rideKind = (r) => `kind-ride${indoorRide(r) ? ' indoor' : ''}`;
+  const rideTitle = (r) => r.name || (indoorRide(r) ? 'Indoor ride' : 'Ride');
+  const rideMeta = (r) => [r.seconds ? hm(r.seconds) : '', r.km ? `${actKm(r.km)} km` : ''].filter(Boolean).join(' · ');
+  const rideChip = (r) => `<button type="button" class="glance-chip ${rideKind(r)} completed" data-action="pl-ride-open" data-ride="${esc(r.id)}"><strong>${esc(rideTitle(r))}</strong><small>${esc(rideMeta(r))}</small></button>`;
+  function rideCard(r) {
+    const time = r.start ? r.start.slice(11, 16) : '';
+    const extra = [r.speed ? `${r.speed} km/h` : '', r.avgHr ? `${r.avgHr} bpm` : '', r.watts ? `${r.watts} W` : ''].filter(Boolean).join(' · ');
+    return `<article class="workout-card ${rideKind(r)} completed ride-card">
+      <button type="button" class="wc-main" data-action="pl-ride-open" data-ride="${esc(r.id)}">
+        <span class="wc-title">${esc(rideTitle(r))}</span>
+        <span class="wc-when">${esc([time, rideMeta(r)].filter(Boolean).join(' · '))}</span>
+        ${extra ? `<span class="wc-result">✓ ${esc(extra)}</span>` : ''}
+      </button>
+      <div class="wc-side"><span class="wc-check on ride-mark" aria-hidden="true">${BIKE}</span></div>
+    </article>`;
+  }
+
   // Progress ring for the week header: activities done of planned, count in the middle.
   function ring(done, total) {
     const r = 19; const c = 2 * Math.PI * r; const f = total ? Math.min(1, done / total) : 0;
@@ -190,7 +213,7 @@ export function createPlanner(ctx) {
   // This Week
   // -------------------------------------------------------------------------
   // One column of the Home overview card (week or month). t: weekTotals/monthTotals shape.
-  function ovColumn(title, t, km) {
+  function ovColumn(title, t, km, rt = null) {
     const planned = t.run.planned.count + t.strength.planned.count;
     const done = t.run.completed.count + t.strength.completed.count;
     const pct = planned ? Math.round((done / planned) * 100) : 0;
@@ -201,6 +224,7 @@ export function createPlanner(ctx) {
       <div class="ov-line"><span>Strength</span><strong>${t.strength.completed.count}/${t.strength.planned.count}</strong></div>
       <div class="ov-line"><span>Distance</span><strong>${km} km</strong></div>
       <div class="ov-line"><span>Time</span><strong>${minutesText(t.run.completed.minutes)}</strong></div>
+      ${rt ? `<div class="ov-line ride"><span>Rides</span><strong>${rt.n ? `${rt.n} · ${kmText(rt.km)} km` : '–'}</strong></div>` : ''}
     </div>`;
   }
   const monthKm = (month) => Math.round(monthSessions(planner, month).filter((s) => s.type === 'run' && s.status === 'completed')
@@ -217,12 +241,15 @@ export function createPlanner(ctx) {
     const done = all.filter((s) => s.status === 'completed');
     const counted = all.filter((s) => s.status !== 'skipped');
     const t = weekTotals(planner, start);
+    const wkRides = rideTotals(ridesBetween(rides, start, addDays(start, 6)));
+    const moRides = rideTotals(ridesBetween(rides, `${sel.slice(0, 7)}-01`, `${sel.slice(0, 7)}-31`));
+    const showRides = wkRides.n > 0 || moRides.n > 0;
     const kmDone = Math.round(done.filter((s) => s.type === 'run').reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
 
     const strip = dates.map((date) => {
       const list = sessionsOn(planner, date);
       const missed = date < today() && list.some((s) => s.status === 'planned');
-      const dots = list.slice(0, 4).map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`).join('');
+      const dots = [...list.map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`), ...ridesOn(rides, date).map((r) => `<i class="dot ${rideKind(r)} completed"></i>`)].slice(0, 4).join('');
       return `<button type="button" class="strip-day ${date === sel ? 'selected' : ''} ${date === today() ? 'today' : ''} ${missed ? 'missed' : ''}" data-action="pl-select-day" data-date="${date}" data-drop-date="${date}" aria-pressed="${date === sel}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${list.length} session${list.length === 1 ? '' : 's'}">
         <span class="strip-name">${DAY_SHORT[dayIndex(date)].toUpperCase()}</span>
         <span class="strip-num">${Number(date.slice(8))}</span>
@@ -231,6 +258,7 @@ export function createPlanner(ctx) {
     }).join('');
 
     const dayList = sessionsOn(planner, sel);
+    const dayRides = ridesOn(rides, sel);
     const heading = sel === today() ? "Today's workouts" : `${DAY_NAMES[dayIndex(sel)]}'s workouts`;
 
 
@@ -254,7 +282,7 @@ export function createPlanner(ctx) {
           <h2>${heading}</h2>
         </div>
         <div class="workout-list" data-drop-date="${sel}">
-          ${dayList.length ? dayList.map(sessionCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
+          ${dayList.length || dayRides.length ? dayList.map(sessionCard).join('') + dayRides.map(rideCard).join('') : '<p class="empty-day">Nothing planned.</p>'}
         </div>
         ${sel <= today() ? nightLine(sel) : ''}
         ${toSend.length || planner.pendingDeletes.length ? `<div class="week-status"><button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button></div>
@@ -268,8 +296,8 @@ export function createPlanner(ctx) {
             <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
           </div>` : ''}
           <div class="ov-cols">
-            ${ovColumn(isThisWeek ? 'This week' : 'Week', t, kmDone)}
-            ${ovColumn(formatDay(`${sel.slice(0, 7)}-01`, { month: 'long' }), monthTotals(planner, sel.slice(0, 7)), monthKm(sel.slice(0, 7)))}
+            ${ovColumn(isThisWeek ? 'This week' : 'Week', t, kmDone, showRides ? wkRides : null)}
+            ${ovColumn(formatDay(`${sel.slice(0, 7)}-01`, { month: 'long' }), monthTotals(planner, sel.slice(0, 7)), monthKm(sel.slice(0, 7)), showRides ? moRides : null)}
           </div>
         </div>
       </div>
@@ -323,6 +351,7 @@ export function createPlanner(ctx) {
       case 'import': return ui.imp ? sheetImport() : '';
       case 'session': return sheetSession(s);
       case 'history': return sheetHistory(sh.act);
+      case 'ride': return sheetRide(sh.ride);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
       case 'duplicate': return sheetWrap(`Duplicate ${sessionTitle(s)}`, `<p class="sheet-note">Pick the day for the copy. The copy is a new workout on Intervals.</p>${dayPicker('pl-duplicate-to', s.id, null)}`);
       case 'shorten': {
@@ -539,6 +568,37 @@ export function createPlanner(ctx) {
     return sheetWrap(act.name || 'Run', actualBox(s, act), false, '', 'full');
   }
 
+  // A bike ride: the watch's numbers, the route map for outdoor rides, and a way to hide it.
+  function sheetRide(id) {
+    const r = rides.rides[id];
+    if (!r) return '';
+    const clock = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.round(sec % 60); return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`; };
+    const stat = (label, value) => (value ? `<div class="act-stat"><span>${label}</span><strong>${value}</strong></div>` : '');
+    const when = r.start ? new Date(r.start).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
+    const outdoor = !indoorRide(r);
+    if (outdoor && configured()) { const st = ui.streams.get(r.id); if (!st || (st.error && Date.now() - st.at > 30000)) loadStreams(r.id); }
+    return sheetWrap(rideTitle(r), `<div class="act-box ride-box" data-act="${esc(r.id)}">
+      <div class="act-head"><strong>${esc(formatDay(r.date, { weekday: 'long', day: 'numeric', month: 'short' }))}</strong><span>${esc(r.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
+      <div class="act-grid">
+        ${stat('Distance', r.km ? `${actKm(r.km)} km` : '')}
+        ${stat('Time', r.seconds ? clock(r.seconds) : '')}
+        ${stat('Avg speed', r.speed ? `${r.speed} km/h` : '')}
+        ${stat('Avg HR', r.avgHr ? `${r.avgHr} bpm` : '')}
+        ${stat('Max HR', r.maxHr ? `${r.maxHr} bpm` : '')}
+        ${stat('Avg power', r.watts ? `${r.watts} W` : '')}
+        ${stat('Elevation', r.elev ? `${r.elev} m` : '')}
+        ${stat('Calories', r.calories ? `${r.calories} kcal` : '')}
+        ${stat('Load', r.load ? String(r.load) : '')}
+      </div>
+      ${outdoor ? `<div class="act-map">${traceBlock(r, 'map')}</div>` : ''}
+      <p class="sheet-note">Tracked from Intervals.icu. Rides count in your totals, not your running stats.</p>
+      <div class="act-actions">
+        <button type="button" class="quiet-button small" data-action="pl-ride-hide" data-ride="${esc(r.id)}">Hide this ride</button>
+        <a class="act-link" href="https://intervals.icu/activities/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">Intervals.icu ↗</a>
+      </div>
+    </div>`, false, '', 'full');
+  }
+
   // The run as recorded by the watch, pulled from Intervals.icu.
   function actualBox(s, act) {
     const clock = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.round(sec % 60); return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`; };
@@ -657,7 +717,7 @@ export function createPlanner(ctx) {
       <tfoot><tr class="ivl-total"><td class="ivl-name">${structured ? '<span class="ivl-n"></span>' : ''}Total</td>${cells(tot)}</tr></tfoot></table>`;
   }
 
-  const WORKER_NEEDED = 8; // matches WORKER_VERSION in worker/src/index.js (8: watch strength workouts)
+  const WORKER_NEEDED = 9; // matches WORKER_VERSION in worker/src/index.js (9: bike rides)
   const CHARTS_WORKER = 4; // elevation, cadence, power and HR zones came in version 4
   const STALE_WORKER = 'the proxy (Cloudflare Worker) is running older code. Paste the latest worker/src/index.js into the Cloudflare editor and press Deploy.';
   function traceBlock(act, tab, s = null) {
@@ -789,6 +849,17 @@ export function createPlanner(ctx) {
       if (JSON.stringify(runDays) !== JSON.stringify(planner.runDays)) { planner.runDays = runDays; changed = true; }
       if (JSON.stringify(load) !== JSON.stringify(planner.load)) { planner.load = load; changed = true; }
       if (await pullWellness()) changed = true;
+      // Bike rides: tracked only. An older proxy doesn't return them (or its version), so leave the store alone.
+      let newRides = [];
+      if (Number(res?.version) >= RIDE_WORKER) {
+        ui.rideWorkerOld = false;
+        const had = new Set(Object.keys(rides.rides));
+        const firstTime = !rides.from;
+        const beforeRides = JSON.stringify(rides);
+        rides = mergeRides(rides, all, addDays(today(), -HISTORY_DAYS), today(), today(), planner.ignoredActivities);
+        if (JSON.stringify(rides) !== beforeRides) { saveRides(); changed = true; }
+        newRides = firstTime ? [] : Object.values(rides.rides).filter((x) => !had.has(x.id) && x.date >= recentFrom);
+      } else ui.rideWorkerOld = true;
       history = mergeHistory(readHistory(localStorage.getItem(HISTORY_STORE_KEY)), slim.filter((a) => /run$/i.test(a.type || '')), addDays(today(), -HISTORY_DAYS), today(), today());
       saveHistory();
       refreshLinked(planner, all); // older runs edited or reprocessed in Intervals too
@@ -805,11 +876,13 @@ export function createPlanner(ctx) {
         const names = [...r.matched, ...r.added].map((m) => planner.sessions[m.id]).filter(Boolean)
           .map((x) => `${x.run.name} (${formatDay(x.date, { weekday: 'short' })})`);
         notify(`Pulled in ${n} run${n === 1 ? '' : 's'} from Intervals: ${names.join(', ')}.`);
+      } else if (newRides.length) {
+        notify(newRides.length === 1 ? `Pulled in your ride from Intervals: ${newRides[0].name || 'Ride'} (${formatDay(newRides[0].date, { weekday: 'short' })}).` : `Pulled in ${newRides.length} rides from Intervals.`);
       } else if (strengthMatched.length) {
         changed = true;
         notify(`Linked ${strengthMatched.length === 1 ? 'your watch strength workout' : `${strengthMatched.length} watch strength workouts`} from Intervals.`);
       } else if (force) notify('No new runs in Intervals for the last two weeks.');
-      setTimeout(() => backfillHistory(), 0);
+      setTimeout(() => { backfillHistory().finally(() => backfillRides()); }, 0);
       return r;
     } catch (err) {
       if (force) notify(`Couldn't check Intervals for runs: ${err.message}`, 'warn');
@@ -843,6 +916,30 @@ export function createPlanner(ctx) {
     } finally {
       if (JSON.stringify(runDays) !== JSON.stringify(planner.runDays)) { planner.runDays = runDays; save(); }
       if (ui.view === 'runs' || ui.view === 'overview') ctx.render();
+    }
+  }
+
+  // One-off: a year of past rides, a window at a time, like the run history.
+  async function backfillRides() {
+    if (!configured() || ui.rideFill?.state === 'running' || ui.rideWorkerOld) return;
+    if (!nextRideWindow(rides, today())) return;
+    ui.rideFill = { state: 'running' };
+    if (ui.view === 'rides') ctx.render();
+    try {
+      for (let i = 0; i < 10; i++) {
+        const win = nextRideWindow(rides, today());
+        if (!win) break;
+        const res = await fetchActivities(planner.intervals.endpoint, win.from, win.to);
+        if (!(Number(res?.version) >= RIDE_WORKER)) break;
+        rides = mergeRides(rides, res?.activities || [], win.from, win.to, today(), planner.ignoredActivities);
+        saveRides();
+        if (ui.view === 'rides') ctx.render();
+      }
+      ui.rideFill = null;
+    } catch (err) {
+      ui.rideFill = { state: 'error', error: err?.message || 'unknown error' };
+    } finally {
+      if (['rides', 'overview', 'week', 'plan'].includes(ui.view)) ctx.render();
     }
   }
 
@@ -1156,10 +1253,11 @@ export function createPlanner(ctx) {
   function glanceList(start) {
     return weekDates(start).map((date) => {
       const list = sessionsOn(planner, date);
+      const dayRides = ridesOn(rides, date);
       const av = availabilityFor(planner, date);
       return `<li class="${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-drop-date="${date}">
         <button type="button" class="glance-day" data-action="pl-goto-day" data-date="${date}"><strong>${DAY_SHORT[dayIndex(date)]}</strong> ${Number(date.slice(8))}</button>
-        <span class="glance-items">${list.length ? list.map((s) => `<span class="chip-wrap ${ui.swipeOpen === s.id ? 'open' : ''}"><button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>${ui.swipeOpen === s.id ? `<button type="button" class="chip-del" data-action="pl-swipe-del" data-id="${s.id}">Delete</button>` : ''}</span>`).join('') : `<span class="glance-empty">${!av.available ? 'Rest' : av.minutes != null ? `${minutesText(av.minutes)} free` : ''}</span>`}</span>
+        <span class="glance-items">${list.length || dayRides.length ? list.map((s) => `<span class="chip-wrap ${ui.swipeOpen === s.id ? 'open' : ''}"><button type="button" class="glance-chip ${kindCls(s)} ${s.status}" data-action="pl-open" data-id="${s.id}" draggable="true" data-drag-id="${s.id}"><strong>${esc(sessionTitle(s))}</strong><small>${esc(chipMeta(s))}</small></button>${ui.swipeOpen === s.id ? `<button type="button" class="chip-del" data-action="pl-swipe-del" data-id="${s.id}">Delete</button>` : ''}</span>`).join('') + dayRides.map(rideChip).join('') : `<span class="glance-empty">${!av.available ? 'Rest' : av.minutes != null ? `${minutesText(av.minutes)} free` : ''}</span>`}</span>
       </li>`;
     }).join('');
   }
@@ -1187,7 +1285,7 @@ export function createPlanner(ctx) {
     const cells = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i)).map((date) => {
       const inMonth = date.slice(0, 7) === month;
       const list = sessionsOn(planner, date);
-      const dots = list.slice(0, 4).map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`).join('');
+      const dots = [...list.map((s) => `<i class="dot ${kindCls(s)} ${s.status}"></i>`), ...ridesOn(rides, date).map((r) => `<i class="dot ${rideKind(r)} completed"></i>`)].slice(0, 4).join('');
       return `<button type="button" class="cal-day ${inMonth ? '' : 'out'} ${date === today() ? 'today' : ''} ${date < today() ? 'past' : ''}" data-action="pl-goto-day" data-date="${date}" data-drop-date="${date}" aria-label="${esc(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${list.length} session${list.length === 1 ? '' : 's'}">
         <span class="cal-num">${Number(date.slice(8))}</span><span class="cal-dots">${dots}</span></button>`;
     }).join('');
@@ -1200,7 +1298,7 @@ export function createPlanner(ctx) {
       </div>
       <div class="cal-grid">${DAY_SHORT.map((d) => `<span class="cal-name">${d[0]}</span>`).join('')}${cells}</div>
       <p class="cal-legend"><span><i class="dot kind-easy completed"></i> Done</span><span><i class="dot kind-easy planned"></i> Planned</span><span>Colours match your sessions</span></p>
-      <div class="cal-totals">${t.run.completed.count}/${t.run.planned.count} runs · ${t.strength.completed.count}/${t.strength.planned.count} strength · ${monthKm(month)} km · ${minutesText(t.run.completed.minutes)}</div>
+      <div class="cal-totals">${t.run.completed.count}/${t.run.planned.count} runs · ${t.strength.completed.count}/${t.strength.planned.count} strength · ${monthKm(month)} km · ${minutesText(t.run.completed.minutes)}${(() => { const rt = rideTotals(ridesBetween(rides, `${month}-01`, `${month}-31`)); return rt.n ? ` · ${rt.n} ride${rt.n === 1 ? '' : 's'}, ${kmText(rt.km)} km` : ''; })()}</div>
     </section>`;
   }
 
@@ -1243,6 +1341,7 @@ export function createPlanner(ctx) {
       sd,
       runs: runWeeks(planner.runDays, today(), WEEKS),
       str: strengthWeeks(sd.log, sd.setLog, today(), WEEKS, strengthDay),
+      bikes: rideWeeks(rides, today(), WEEKS),
     };
   }
 
@@ -1279,11 +1378,13 @@ export function createPlanner(ctx) {
       </section>`;
   }
 
-  function statsSummary({ runs, str }) {
+  function statsSummary({ runs, str, bikes }) {
     const night = weekTable();
     const n = runs.length;
     const cols = [runs[n - 1], runs[n - 2], runs.slice(-4)];
     const scols = [str[n - 1], str[n - 2], str.slice(-4)];
+    const bcols = [bikes[n - 1], bikes[n - 2], bikes.slice(-4)];
+    const hasRides = Object.keys(rides.rides).length > 0;
     const tot = (x, k) => (Array.isArray(x) ? x.reduce((a, r) => a + (r[k] || 0), 0) : (x?.[k] || 0));
     const row = (label, f) => `<tr><th>${label}</th>${[0, 1, 2].map((i) => `<td>${f(i)}</td>`).join('')}</tr>`;
     const table = `<section class="stat-card">
@@ -1298,6 +1399,10 @@ export function createPlanner(ctx) {
             <tr class="grp"><th colspan="4">Strength</th></tr>
             ${row('Sessions', (i) => tot(scols[i], 'n'))}
             ${row('Reps', (i) => tot(scols[i], 'reps'))}
+            ${hasRides ? `<tr class="grp ride"><th colspan="4">Cycling</th></tr>
+            ${row('Distance', (i) => `${kmText(tot(bcols[i], 'km'))} km`)}
+            ${row('Time', (i) => hm(tot(bcols[i], 'sec')))}
+            ${row('Rides', (i) => tot(bcols[i], 'n'))}` : ''}
           </tbody>
         </table>
       </section>`;
@@ -1468,6 +1573,43 @@ export function createPlanner(ctx) {
         ${workoutsSwitch('runs')}
         <div class="segmented runs-mode" role="tablist">${[['plan', 'New run'], ['history', 'History']].map(([v, l]) => `<button type="button" class="${ui.runsMode === v ? 'on' : ''}" data-action="pl-runs-mode" data-mode="${v}" role="tab" aria-selected="${ui.runsMode === v}">${l}</button>`).join('')}</div>
         ${ui.runsMode === 'history' ? runHistory() : runPlanTiles()}
+      </section>
+      ${renderSheet()}
+    </div>`;
+  }
+
+  // Workouts > Rides: every bike ride from Intervals, newest month first.
+  function renderRides() {
+    let body;
+    if (!configured()) body = '<p class="empty-hint">Sign in on the Settings tab to bring in your rides from Intervals.icu.</p>';
+    else if (!rides.from) body = `<p class="empty-hint">${ui.pulling ? 'Checking Intervals for rides…' : ui.rideWorkerOld ? `Rides need the latest proxy code: ${STALE_WORKER}` : 'Rides come in from Intervals.icu when the app next checks.'}</p>`;
+    else {
+      const groups = rideMonths(rides);
+      if (!ui.rideOpen) ui.rideOpen = new Set([today().slice(0, 7), groups[0]?.key].filter(Boolean));
+      const fromMonth = runMonths({}, today(), 12)[0].key;
+      const total = rideTotals(groups.filter((g) => g.key >= fromMonth).flatMap((g) => g.rides));
+      const fill = ui.rideFill;
+      const status = fill?.state === 'running' ? '<p class="hist-status">Bringing in your past year of rides…</p>'
+        : fill?.state === 'error' ? `<p class="hist-status warn">Couldn't load older rides: ${esc(fill.error)} <button type="button" class="quiet-button small" data-action="pl-ride-retry">Try again</button></p>` : '';
+      const row = (r) => `<button type="button" class="hist-row ride-row" data-action="pl-ride-open" data-ride="${esc(r.id)}">
+          <span class="hist-day">${esc(formatDay(r.date, { weekday: 'short' }))}<b>${Number(r.date.slice(8))}</b></span>
+          <span class="hist-name"><strong>${esc(rideTitle(r))}</strong><small>${esc([r.seconds ? hm(r.seconds) : '', r.speed ? `${r.speed} km/h` : '', r.avgHr ? `${r.avgHr} bpm` : ''].filter(Boolean).join(' · '))}</small></span>
+          <span class="hist-km">${r.km ? actKm(r.km) : '–'}<small>km</small></span></button>`;
+      body = groups.length ? `${status}<p class="hist-total"><strong>${total.n} ride${total.n === 1 ? '' : 's'} · ${kmText(total.km)} km · ${hm(total.sec)}</strong> in the last 12 months</p>
+        ${groups.map((g) => { const open = ui.rideOpen.has(g.key); return `<section class="hist-month ${open ? 'open' : ''}">
+          <button type="button" class="hist-mhead" data-action="pl-ride-month" data-m="${g.key}" aria-expanded="${open}"><span><strong>${esc(g.label)}</strong><small>${g.n} ride${g.n === 1 ? '' : 's'} · ${kmText(g.km)} km · ${hm(g.sec)}</small></span><i class="hist-chev" aria-hidden="true"></i></button>
+          ${open ? `<div class="hist-rows">${g.rides.map(row).join('')}</div>` : ''}
+        </section>`; }).join('')}`
+        : `${status}<p class="empty-hint">No rides in Intervals in the last year. Bike rides from your watch show up here, and on the day you rode.</p>`;
+    }
+    return `<div class="app-shell planner">
+      ${topbarHome()}
+      ${tabs('rides')}
+      <section class="page">
+        ${noticeHtml()}
+        <h1 class="visually-hidden">Workouts</h1>
+        ${workoutsSwitch('rides')}
+        ${body}
       </section>
       ${renderSheet()}
     </div>`;
@@ -1707,9 +1849,10 @@ export function createPlanner(ctx) {
       ui.sheet = null; ui.notice = null; ui.conn = b.dataset.view === 'intervals' ? ui.conn : null;
       let view = b.dataset.view;
       if (view === 'workouts') view = ui.workoutsSub || 'runs';
-      if (view === 'runs' || view === 'strength') ui.workoutsSub = view;
+      if (view === 'runs' || view === 'strength' || view === 'rides') ui.workoutsSub = view;
       if (view === 'strength') { ctx.showStrength(); return; }
       ui.view = view; ctx.setView('planner'); window.scrollTo?.(0, 0); ctx.render();
+      if (view === 'rides') { pullActivities(); backfillRides(); }
     },
     'pl-dismiss': () => { ui.notice = null; ctx.render(); },
     'pl-plan-hint': () => { ui.planHint = !ui.planHint; ctx.render(); },
@@ -1726,6 +1869,15 @@ export function createPlanner(ctx) {
     'pl-hist-month': (b) => { const m = b.dataset.m; if (ui.histOpen.has(m)) ui.histOpen.delete(m); else ui.histOpen.add(m); ctx.render(); },
     'pl-hist-open': (b) => { ui.menu = false; ui.actTab = 'overview'; ui.lapFilter = 'all'; ui.lapOpen = new Set(); ui.sheet = { kind: 'history', act: b.dataset.act }; ctx.render(); },
     'pl-hist-retry': () => { ui.backfill = null; backfillHistory(); ctx.render(); },
+    'pl-ride-open': (b) => { ui.menu = false; ui.swipeOpen = null; ui.sheet = { kind: 'ride', ride: b.dataset.ride, back: ui.sheet || null }; ctx.render(); },
+    'pl-ride-hide': (b) => {
+      const id = String(b.dataset.ride);
+      planner.ignoredActivities = [...new Set([...(planner.ignoredActivities || []), id])];
+      rides = removeRide(rides, id); saveRides();
+      ui.sheet = null; notify('Ride hidden. It won\'t come back from Intervals.'); commit();
+    },
+    'pl-ride-month': (b) => { const m = b.dataset.m; if (ui.rideOpen.has(m)) ui.rideOpen.delete(m); else ui.rideOpen.add(m); ctx.render(); },
+    'pl-ride-retry': () => { ui.rideFill = null; backfillRides(); ctx.render(); },
     'pl-act-tab': (b) => { ui.actTab = b.dataset.tab; ctx.render(); },
     'pl-stat-tab': (b) => { ui.statTab = b.dataset.tab; ui.statPick = {}; ctx.render(); },
     'pl-stat-metric': (b) => { ui.statMetric = { ...(ui.statMetric || {}), [b.dataset.chart]: b.dataset.metric }; ctx.render(); },
@@ -2458,6 +2610,7 @@ export function createPlanner(ctx) {
       case 'builder': return ui.builder ? renderBuilder() : renderWeek();
       case 'suggest': return ui.suggestOpts ? renderSuggest() : renderWeek();
       case 'runs': return renderRuns();
+      case 'rides': return renderRides();
       case 'plan': return renderPlan();
       case 'overview': return renderStats();
       case 'intervals': return renderIntervals();
@@ -2468,13 +2621,13 @@ export function createPlanner(ctx) {
   return {
     render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, workoutsSwitch,
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
-    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
+    title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', rides: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },
     // Where the person is, so a reload (new version, or data from another device) puts them back.
     viewState: () => ({ view: ui.view, statTab: ui.statTab, runsMode: ui.runsMode, workoutsSub: ui.workoutsSub, ovMode: ui.ovMode, recKey: ui.recKey, weekStart: ui.weekStart, selectedDate: ui.selectedDate }),
     restoreView(v) {
       if (!v || typeof v !== 'object') return;
-      if (['week', 'runs', 'plan', 'overview', 'intervals'].includes(v.view)) ui.view = v.view;
+      if (['week', 'runs', 'rides', 'plan', 'overview', 'intervals'].includes(v.view)) ui.view = v.view;
       for (const k of ['statTab', 'runsMode', 'workoutsSub', 'ovMode', 'recKey']) if (typeof v[k] === 'string') ui[k] = v[k];
       if (isDate(v.weekStart) && isDate(v.selectedDate)) { ui.weekStart = v.weekStart; ui.selectedDate = v.selectedDate; }
     },
