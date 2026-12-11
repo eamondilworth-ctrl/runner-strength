@@ -211,3 +211,19 @@ export function parsePlan(text, { weekStart, today }) {
   });
   return { items };
 }
+
+// Sessions an import can replace: planned (not done or skipped) ones from
+// today on, in the whole weeks the import covers. Strength is only replaced
+// when the import has strength of its own, so a run-only plan keeps it.
+export function replaceable(sessions, items, today) {
+  const dates = items.map((i) => i.date).filter(Boolean).sort();
+  if (!dates.length) return { from: null, to: null, sessions: [] };
+  const monday = (d) => addDays(d, -dayIndex(d));
+  const first = monday(dates[0]);
+  const from = today && today > first ? today : first;
+  const to = addDays(monday(dates.at(-1)), 6);
+  const withStrength = items.some((i) => i.type === 'strength');
+  const list = sessions.filter((s) => s.status === 'planned' && s.date >= from && s.date <= to && (s.type === 'run' || (withStrength && s.type === 'strength')))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return { from, to, sessions: list };
+}

@@ -271,6 +271,25 @@ await page.waitForFunction(() => /2 runs sent to Intervals/.test(document.body.i
 assert.equal(events.size, before3 + 2);
 assert.ok([...events.values()].some((e) => /5x/.test(e.description) && /5:15-5:00\/km Pace/.test(e.description)));
 
+// 9b. Paste a changed plan over the same weeks: replace what's planned (Intervals too)
+await page.click('[data-view="week"]');
+await page.click('[data-action="pl-week-menu"]');
+await page.click('[data-action="pl-import-open"]');
+await sheet('[data-import-text]').fill('{ "runs": [{ "day": "Wed", "name": "Tempo 20 min", "kind": "tempo", "steps": [{ "type": "run", "duration": "20m", "pace": "5:00-4:50" }] }] }');
+await sheet('[data-action="pl-import-check"]').click();
+assert.equal(await sheet('[data-import-replace]').isChecked(), true, 'replace is on by default when weeks overlap');
+assert.match(await sheet('.imp-replace').innerText(), /removes 2 planned workouts, from Intervals too/);
+assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Replace 2 with 1');
+await sheet('.imp-replace i').click();
+assert.equal((await sheet('[data-action="pl-import-add"]').innerText()).trim(), 'Add 1 to calendar');
+await sheet('.imp-replace i').click();
+const before9b = events.size;
+await sheet('[data-action="pl-import-add"]').click();
+await page.waitForFunction(() => /1 session added, 2 replaced\. 1 run sent to Intervals/.test(document.body.innerText));
+assert.equal(events.size, before9b - 1, 'two old runs removed, one new run sent');
+assert.ok([...events.values()].some((e) => e.name === 'Tempo 20 min'));
+assert.ok(![...events.values()].some((e) => /5:15-5:00\/km Pace/.test(e.description)), 'old intervals run gone from Intervals');
+
 // 10. Bottom tabs and Overview; press-and-hold drag moves a run and updates Intervals
 assert.equal(await page.locator('nav.tabs .tab').count(), 4);
 assert.equal(await page.locator('nav.tabs').evaluate((n) => getComputedStyle(n).position), 'fixed');
