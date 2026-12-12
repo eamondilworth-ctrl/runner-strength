@@ -5,6 +5,7 @@
 
 import { TEMPLATE_NAMES, NOTES_MAX, validateWorkout } from './runs.js';
 import { weekDates, formatDay, DAY_SHORT, dayIndex, addDays } from './dates.js';
+import { LIBRARY } from '../library.js';
 
 const KINDS = ['easy', 'recovery', 'long', 'intervals', 'tempo', 'strides', 'custom'];
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -62,7 +63,7 @@ Format notes:
     { "name": "Side plank", "sets": 2, "seconds": 30, "eachSide": true, "rest": "45s" }
   ] } }
   Each exercise has "reps" (a number or range) or "seconds" for a hold. "eachSide" is true for one side at a time. "rest" is the rest after each set.
-  The app has demos for: ${STRENGTH_LIBRARY.map((e) => e.name).join(', ')}. Use those names where they fit; other exercises are fine too.`;
+  The app has animated demos for these, so prefer them (with these names) where they fit: ${STRENGTH_LIBRARY.map((e) => e.name).join(', ')}. Other exercises are fine too.`;
 }
 
 // The Monday a dateless plan starts on: today if it is Monday, else next Monday.
@@ -250,21 +251,7 @@ export function replaceable(sessions, items, today) {
 // ---------------------------------------------------------------------------
 // Exercises the app has demos for. A ChatGPT exercise whose name matches one
 // of these gets its animation, pictures and cues; anything else still works.
-export const STRENGTH_LIBRARY = [
-  { id: 'split-squat', name: 'Split squat', aliases: ['split squat', 'bulgarian split squat', 'static lunge'] },
-  { id: 'glute-bridge', name: 'Single-leg glute bridge', aliases: ['glute bridge', 'hip bridge', 'hip thrust'] },
-  { id: 'straight-calf', name: 'Straight-knee calf raise', aliases: ['straight-knee calf raise', 'straight knee calf raise', 'standing calf raise', 'calf raise'] },
-  { id: 'bent-calf', name: 'Bent-knee calf raise', aliases: ['bent-knee calf raise', 'bent knee calf raise', 'soleus raise', 'seated calf raise'] },
-  { id: 'side-leg-raise', name: 'Side-lying leg raise', aliases: ['side-lying leg raise', 'side lying leg raise', 'side leg raise', 'hip abduction'] },
-  { id: 'pushup-a', name: 'Push-up', aliases: ['push-up', 'push up', 'pushup', 'press-up', 'press up'] },
-  { id: 'dead-bug', name: 'Dead bug', aliases: ['dead bug', 'deadbug'] },
-  { id: 'front-plank', name: 'Front plank', aliases: ['front plank', 'forearm plank', 'plank'] },
-  { id: 'reverse-lunge', name: 'Reverse lunge', aliases: ['reverse lunge', 'backward lunge'] },
-  { id: 'hip-hinge', name: 'Single-leg hip hinge', aliases: ['single-leg hip hinge', 'hip hinge', 'single-leg rdl', 'single leg rdl', 'single-leg romanian deadlift', 'single leg deadlift', 'single-leg deadlift'] },
-  { id: 'step-down', name: 'Step-down', aliases: ['step-down', 'step down', 'eccentric step'] },
-  { id: 'side-plank', name: 'Side plank', aliases: ['side plank'] },
-  { id: 'bird-dog', name: 'Bird dog', aliases: ['bird dog', 'bird-dog'] },
-];
+export const STRENGTH_LIBRARY = LIBRARY;
 const LIB_ALIASES = STRENGTH_LIBRARY.flatMap((e) => e.aliases.map((a) => ({ id: e.id, a }))).sort((x, y) => y.a.length - x.a.length);
 const normName = (s) => String(s || '').toLowerCase().replace(/[–—_]/g, '-').replace(/\s+/g, ' ').trim();
 
@@ -273,9 +260,10 @@ const normName = (s) => String(s || '').toLowerCase().replace(/[–—_]/g, '-')
 export function matchExercise(name) {
   const n = normName(name);
   if (!n) return null;
-  if (/copenhagen/.test(n)) return null; // a different exercise despite "plank"
+  if (/copenhagen/.test(n)) return 'copenhagen-plank'; // not a plain side plank
   if (/side plank/.test(n)) return 'side-plank';
-  return LIB_ALIASES.find(({ a }) => new RegExp(`(^|[^a-z])${a.replace(/[-]/g, '[- ]?')}e?s?([^a-z]|$)`).test(n))?.id || null;
+  // Any word may be plural: "step-ups with knee drive".
+  return LIB_ALIASES.find(({ a }) => new RegExp(`(^|[^a-z])${a.replace(/ /g, 'e?s? ').replace(/[-]/g, '[- ]?')}e?s?([^a-z]|$)`).test(n))?.id || null;
 }
 
 const clampInt = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };

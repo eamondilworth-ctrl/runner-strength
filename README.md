@@ -18,6 +18,14 @@ It opens full screen like a normal app and works offline after the first load.
 - **Cycles (week 5 onward, repeating):** three build weeks then one easy week. From cycle 2 each exercise suggests a harder variation, and holds get longer.
 - When both sessions for a week are done, the app offers to move you to the next week.
 
+## Exercise library
+
+Workouts → Strength → **Exercise library** lists 43 runner exercises (legs, hips and
+hamstrings, calves and feet, core, power and drills), each with an animated demo, cues and a
+note on why it helps runners. The list lives in `library.js` (names, aliases, cues) and
+`figure.js` (poses). Strength sessions pasted from ChatGPT are matched to it by name, so
+"Nordic hamstring curls" or "Copenhagen plank" get their demo in the workout.
+
 ## Weekly planner (This week)
 
 The app opens on a Monday–Sunday plan for running and strength (Sydney time).

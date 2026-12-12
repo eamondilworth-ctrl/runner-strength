@@ -1,6 +1,8 @@
 import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
 import { createPlanner } from './planner/ui.js';
 import { createSync, syncProblem } from './planner/sync.js';
+import { LIBRARY, GROUPS, libraryEntry } from './library.js';
+import { matchExercise } from './planner/importer.js';
 import { KG_STEP, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
@@ -35,7 +37,8 @@ const sessionNames = { A: 'Leg strength and stability', B: 'Single-leg control a
 
 // Custom sessions (exercises written by ChatGPT) live on the calendar entry;
 // their key is 'C.<calendar id>'. Exercises the app knows keep their demo.
-const libraryExercise = (id) => [...exercises.A, ...exercises.B].find((e) => e.id === id) || null;
+// Sessions A/B keep their own cues; the rest come from library.js.
+const libraryExercise = (id) => [...exercises.A, ...exercises.B].find((e) => e.id === id) || libraryEntry(id);
 const isCustom = (session) => typeof session === 'string' && session.startsWith('C.');
 const customDef = (session) => (isCustom(session) ? planner.customStrength(session.slice(2)) : null);
 function customExercises(session) {
@@ -43,7 +46,9 @@ function customExercises(session) {
   if (!def) return [];
   const seen = new Map();
   return def.exercises.map((x) => {
-    const lib = x.lib ? libraryExercise(x.lib) : null;
+    // Sessions imported before an exercise joined the library get its demo too.
+    const libId = x.lib || matchExercise(x.name);
+    const lib = libId ? libraryExercise(libId) : null;
     const base = lib ? lib.id : `x-${x.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
     const n = (seen.get(base) || 0) + 1; seen.set(base, n);
     return {
@@ -567,6 +572,7 @@ function renderHome() {
       <h2 class="section-title">Choose a session</h2>
       <div class="session-grid">${cards}</div>
       <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
+      ${libraryCard()}
       <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the Home tab.</p></details>
 
       ${progressSection()}
@@ -575,6 +581,59 @@ function renderHome() {
       ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
 
     </section>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Exercise library: every move with a demo, by group. Tap one for its cues.
+// ---------------------------------------------------------------------------
+const miniDemo = (id, cls = 'lib-demo') => `<span class="${cls}" data-ex="${id}">${figureSvg(id)}</span>`;
+const groupName = (g) => GROUPS.find((x) => x.id === g)?.name || '';
+
+function libraryCard() {
+  const peek = [['goblet-squat', 'legs'], ['nordic-curl', 'hips'], ['pogo-hops', 'calves']];
+  return `<button class="lib-card" type="button" data-action="open-library">
+    <span class="lib-card-text"><strong>Exercise library</strong><span>${LIBRARY.length} exercises with demos</span></span>
+    <span class="lib-peek">${peek.map(([id, g]) => `<span class="lib-peek-box lg-${g}">${miniDemo(id)}</span>`).join('')}</span><span class="lib-chev" aria-hidden="true">›</span>
+  </button>`;
+}
+
+function libraryDetail(id) {
+  const entry = libraryEntry(id);
+  if (!entry) return '';
+  const own = libraryExercise(id);
+  const kind = entry.kind || own?.kind || 'reps';
+  const names = entry.aliases.filter((a) => a.toLowerCase() !== entry.name.toLowerCase()).slice(0, 5);
+  return `<div class="sheet-backdrop" data-action="close-library-item"></div>
+    <div class="sheet themed lib-sheet lg-${entry.group}" role="dialog" aria-modal="true" aria-label="${escHtml(entry.name)}">
+      <div class="sheet-head"><h2>${escHtml(entry.name)}</h2><div class="sheet-head-actions"><button type="button" class="sheet-close" data-action="close-library-item" aria-label="Close">×</button></div></div>
+      <div class="sheet-body">
+        <div class="lib-big">${miniDemo(id, 'lib-demo big')}</div>
+        <div class="lib-tags"><span class="lib-tag">${groupName(entry.group)}</span><span class="lib-tag">${kind === 'hold' ? 'Hold' : 'Reps'}${entry.sides ? ' · each side' : ''}</span>${['A', 'B'].filter((x) => exercises[x].some((e) => e.id === id)).map((x) => `<span class="lib-tag on">In Session ${x}</span>`).join('')}</div>
+        ${own?.cue || entry.cue ? `<p class="exercise-cue">${escHtml(own?.cue || entry.cue)}</p>` : ''}
+        ${own?.tip || entry.tip ? `<p class="form-tip">${escHtml(own?.tip || entry.tip)}</p>` : ''}
+        ${entry.why ? `<p class="lib-why"><b>For runners:</b> ${escHtml(entry.why)}</p>` : ''}
+        ${names.length ? `<p class="sheet-note">ChatGPT plans that say ${names.map((n) => `“${escHtml(n)}”`).join(', ')} get this demo.</p>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderLibrary() {
+  const g = state.libGroup || 'all';
+  const order = (e) => GROUPS.findIndex((x) => x.id === e.group);
+  const list = LIBRARY.filter((e) => g === 'all' || e.group === g).sort((a, b) => order(a) - order(b));
+  const chips = [{ id: 'all', name: 'All' }, ...GROUPS].map((x) => `<button type="button" class="lib-chip ${x.id === 'all' ? '' : `lg-${x.id}`} ${g === x.id ? 'on' : ''}" data-action="library-group" data-group="${x.id}" aria-pressed="${g === x.id}">${x.name}</button>`).join('');
+  const tiles = list.map((e) => `<button type="button" class="lib-tile lg-${e.group}" data-action="open-library-item" data-id="${e.id}">${miniDemo(e.id)}<span class="lib-name">${escHtml(e.name)}</span></button>`).join('');
+  return `<div class="app-shell">
+    <header class="topbar"><button class="back-link" type="button" data-action="close-library"><span aria-hidden="true">←</span> Strength</button><span class="topbar-meta">${list.length} exercises</span></header>
+    ${planner.tabs('strength')}
+    <section class="page lib-page">
+      <h1 class="lib-h1">Exercise library</h1>
+      <div class="lib-chips" role="toolbar" aria-label="Filter by group">${chips}</div>
+      <div class="lib-grid">${tiles}</div>
+      <p class="footer-note">ChatGPT strength sessions that use these exercises get the demo and cues during your workout.</p>
+    </section>
+    ${state.libItem ? libraryDetail(state.libItem) : ''}
   </div>`;
 }
 
@@ -789,10 +848,10 @@ function strengthSettings() {
 
 function render() {
   const app = document.getElementById('app');
-  const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
+  const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : state.view === 'library' ? renderLibrary() : renderHome();
   app.innerHTML = html;
-  document.title = state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `${sessionLabel(state.activeSession)} · Run Studio`;
-  document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home');
+  document.title = state.view === 'library' ? 'Exercise library · Run Studio' : state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `${sessionLabel(state.activeSession)} · Run Studio`;
+  document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home' || state.view === 'library');
   if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());
 }
@@ -817,9 +876,17 @@ function drawNextDemo(now) {
   const id = box.dataset.ex;
   drawFigure(box.querySelector('svg'), id, phase(id, now / 1000));
 }
+// Library thumbnails (Strength page card, library grid and its pop-up).
+function drawLibraryDemos(now) {
+  for (const box of document.querySelectorAll('.lib-demo[data-ex]')) {
+    const id = box.dataset.ex;
+    drawFigure(box.firstElementChild, id, phase(id, now / 1000));
+  }
+}
 function frame(now) {
   if (!state.motionPaused && state.view === 'workout') drawDemo(now);
   if (state.view === 'workout') drawNextDemo(now);
+  if (state.view === 'library' || state.view === 'home') drawLibraryDemos(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -900,6 +967,11 @@ const actions = {
   'go-exercise': (b) => goToExercise(Number(b.dataset.index)),
   'previous-exercise': () => goToExercise(state.exerciseIndex - 1),
   'next-exercise': () => goToExercise(state.exerciseIndex + 1),
+  'open-library': () => { state.view = 'library'; state.libItem = null; window.scrollTo(0, 0); render(); },
+  'close-library': () => { state.view = 'home'; state.libItem = null; window.scrollTo(0, 0); render(); },
+  'library-group': (b) => { state.libGroup = b.dataset.group; render(); },
+  'open-library-item': (b) => { state.libItem = b.dataset.id; render(); },
+  'close-library-item': () => { state.libItem = null; render(); },
   reset: () => { state.confirmReset = true; render(); },
   'reset-cancel': () => { state.confirmReset = false; render(); },
   'reset-confirm': () => {
@@ -982,7 +1054,7 @@ const planner = createPlanner({
 // Reload but come back to the same tab (and scroll position) afterwards.
 const RESUME_KEY = 'rs.resume';
 function reloadKeepingPlace() {
-  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ app: state.view === 'home' ? 'home' : 'planner', ui: planner.viewState(), y: window.scrollY })); } catch { /* reload anyway */ }
+  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ app: state.view === 'home' || state.view === 'library' ? 'home' : 'planner', ui: planner.viewState(), y: window.scrollY })); } catch { /* reload anyway */ }
   window.location.reload();
 }
 let resume = null;
