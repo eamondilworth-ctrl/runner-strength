@@ -215,7 +215,7 @@ test('custom strength sessions from ChatGPT import with exercises, sets, holds a
   assert.equal(c.letter, 'C');
   assert.equal(c.custom.name, 'Hips and calves');
   assert.equal(c.custom.notes, 'Goal: stronger calves for the hills.');
-  assert.deepEqual(c.custom.exercises.map((e) => e.lib), ['split-squat', 'hip-hinge', null, 'straight-calf']);
+  assert.deepEqual(c.custom.exercises.map((e) => e.lib), ['bulgarian-split-squat', 'hip-hinge', 'copenhagen-plank', 'straight-calf']);
   const [ss, rdl, cop, calf] = c.custom.exercises;
   assert.deepEqual([ss.kind, ss.sets, ss.target, ss.rest], ['reps', 3, '8-10 each side', 90]);
   assert.equal(rdl.notes, 'Hinge, don\'t squat.');
@@ -230,6 +230,38 @@ test('matchExercise links ChatGPT names to the app\'s demos', () => {
   assert.equal(matchExercise('Push-ups'), 'pushup-a');
   assert.equal(matchExercise('Bent-knee calf raise'), 'bent-calf');
   assert.equal(matchExercise('Side plank (knees down)'), 'side-plank');
-  assert.equal(matchExercise('Goblet squat'), null);
-  assert.equal(matchExercise('Copenhagen plank'), null);
+  assert.equal(matchExercise('Mystery move'), null);
+});
+
+test('matchExercise knows the wider library; the most specific name wins', () => {
+  const cases = {
+    'Goblet squat (KB)': 'goblet-squat', 'Squats': 'squat', 'Bulgarian split squat': 'bulgarian-split-squat', 'Split squat': 'split-squat',
+    'Split squat jumps': 'split-jump', 'Jump squats': 'jump-squat', 'Single-leg squat to box': 'single-leg-squat',
+    'Copenhagen plank (short lever)': 'copenhagen-plank', 'Copenhagen side plank': 'copenhagen-plank',
+    'Nordic hamstring curl': 'nordic-curl', 'Slider hamstring curl': 'hamstring-bridge', 'Hip thrust': 'hip-thrust',
+    'Single-leg hip thrust': 'hip-thrust', 'Glute bridge': 'bridge', 'Single-leg glute bridge': 'glute-bridge',
+    'Dumbbell RDL': 'rdl', 'Single-leg RDL': 'hip-hinge', 'Kettlebell deadlift': 'rdl', 'KB swing': 'kb-swing',
+    'Walking lunges': 'forward-lunge', 'Reverse lunge': 'reverse-lunge', 'Lateral lunge': 'lateral-lunge',
+    'Step-ups with knee drive': 'step-up', 'Lateral step-down': 'step-down', 'Wall sit': 'wall-sit',
+    'Tibialis raises': 'tibialis-raise', 'Pogo hops': 'pogo-hops', 'Single-leg hops': 'single-leg-hop',
+    'Eccentric heel drops': 'straight-calf', 'Seated calf raise': 'bent-calf', 'Monster walk': 'band-walk',
+    'Clamshells': 'clamshell', 'Hollow body hold': 'hollow-hold', 'Supermans': 'superman', 'Pallof press': 'pallof-press',
+    "Farmer's carry": 'farmer-carry', 'Box jumps': 'box-jump', 'Skater hops': 'skater-hop', 'A-skips': 'a-march',
+    'Mountain climbers': 'mountain-climber', 'Plank': 'front-plank',
+  };
+  for (const [name, id] of Object.entries(cases)) assert.equal(matchExercise(name), id, name);
+});
+
+test('every library exercise has an animation, cues and unique aliases', async () => {
+  const { LIBRARY, GROUPS } = await import('../library.js');
+  const { POSES } = await import('../figure.js');
+  const seen = new Map();
+  for (const e of LIBRARY) {
+    assert.ok(POSES[e.id], `${e.id} has a demo`);
+    assert.ok(GROUPS.some((g) => g.id === e.group), `${e.id} has a group`);
+    if (e.kind) assert.ok(e.cue && e.tip && e.why, `${e.id} has cue, tip and why`);
+    assert.equal(matchExercise(e.name), e.id === 'pushup-a' ? 'pushup-a' : e.id, `${e.name} matches itself`);
+    for (const a of e.aliases) { assert.ok(!seen.has(a), `alias "${a}" used twice`); seen.set(a, e.id); }
+  }
+  assert.ok(LIBRARY.length >= 40);
 });

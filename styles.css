@@ -147,6 +147,8 @@ h3 { margin-bottom: 5px; font-size: 16px; line-height: 1.25; }
 .fig-far polyline { stroke: var(--fig-far); }
 .fig-prop { fill: var(--fig-prop); }
 .fig-ground { stroke: var(--fig-ground); stroke-width: 2; stroke-linecap: round; }
+.fig-load { fill: var(--fig-load, #e0703a); stroke: var(--fig-load, #e0703a); }
+.fig-band { stroke: var(--fig-band, #e8487a); stroke-width: 2.5; stroke-linecap: round; }
 .demo-toggle { position: absolute; right: 10px; bottom: 10px; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--green); font-size: 13px; font-weight: 800; cursor: pointer; }
 .pose-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .pose-pair figure { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
@@ -1299,3 +1301,51 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .no-demo { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; min-height: 180px; padding: 20px; text-align: center; color: var(--muted); }
 .no-demo strong { font-size: 20px; color: var(--ink); }
 .str-plan li span:last-child { color: var(--muted); }
+
+/* Exercise library */
+.lg-legs { --ka: #2f8aa8; --kb: #38b6db; --k: #2f8aa8; }
+.lg-hips { --ka: #7b4fd6; --kb: #b25fe0; --k: #7b4fd6; }
+.lg-calves { --ka: #e0703a; --kb: #f2a23a; --k: #e0703a; }
+.lg-core { --ka: #0b9b63; --kb: #12c7b0; --k: #0b9b63; }
+.lg-power { --ka: #d6336c; --kb: #f0584a; --k: #d6336c; }
+.lib-demo { display: block; }
+.lib-demo .figure { width: 100%; height: 100%; max-height: none; }
+.lib-demo .figure polyline, .lib-demo .figure line[data-part] { stroke-width: 7.5; }
+.lib-card { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border: 0; border-radius: 16px; background: var(--card); color: var(--ink); text-align: left; cursor: pointer; box-shadow: 0 4px 14px rgba(20, 30, 40, .09); outline: 1px solid var(--line); }
+.lib-peek { flex: none; display: flex; gap: 5px; }
+.lib-peek-box { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; background: linear-gradient(135deg, var(--ka), var(--kb)); }
+.lib-peek .lib-demo { width: 36px; height: 32px; }
+.lib-peek .figure polyline, .lib-peek .figure line[data-part] { stroke: #fff !important; stroke-width: 9; }
+.lib-peek .figure .fig-far polyline { stroke: rgba(255,255,255,.55) !important; }
+.lib-peek .figure circle[data-part="head"] { fill: #fff; }
+.lib-peek .fig-ground, .lib-peek .fig-prop { opacity: .35; }
+.lib-card-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.lib-card-text strong { font-size: 16px; }
+.lib-card-text span { color: var(--muted); font-size: 13px; }
+.lib-chev { color: var(--muted); font-size: 24px; }
+.lib-h1 { margin: 0; font-size: 26px; letter-spacing: -.03em; }
+.lib-chips { display: flex; gap: 6px; margin: 10px -16px 0; padding: 0 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.lib-chips::-webkit-scrollbar { display: none; }
+.lib-chip { flex: none; min-height: 34px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--ink); font-size: 13px; font-weight: 700; cursor: pointer; }
+.lib-chip.on { border-color: transparent; background: linear-gradient(120deg, var(--ka, #1d2b24), var(--kb, #3d5247)); color: #fff; }
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.lib-tile { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 0 7px; overflow: hidden; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); text-align: center; cursor: pointer; box-shadow: 0 3px 10px rgba(20, 30, 40, .08); outline: 1px solid var(--line); }
+.lib-tile::before { content: ""; display: block; height: 5px; background: linear-gradient(90deg, var(--ka), var(--kb)); }
+.lib-tile .lib-demo { height: 62px; padding: 2px 4px 0; }
+.lib-tile .figure polyline, .lib-tile .figure line[data-part] { stroke: var(--k); }
+.lib-tile .figure .fig-far polyline { stroke: color-mix(in srgb, var(--k) 40%, var(--card)); }
+.lib-tile .figure circle[data-part="head"] { fill: var(--k); }
+.lib-name { padding: 0 5px; font-size: 12px; font-weight: 700; line-height: 1.2; }
+.lib-big { border-radius: 16px; background: color-mix(in srgb, var(--k) 8%, var(--card)); }
+.lib-big .lib-demo { height: 190px; padding: 8px; }
+.lib-sheet .figure polyline, .lib-sheet .figure line[data-part] { stroke: var(--k); }
+.lib-sheet .figure .fig-far polyline { stroke: color-mix(in srgb, var(--k) 40%, var(--card)); }
+.lib-sheet .figure circle[data-part="head"] { fill: var(--k); }
+.lib-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-tag { padding: 4px 10px; border-radius: 99px; background: var(--track); font-size: 12px; font-weight: 700; }
+.lib-tag.on { background: linear-gradient(120deg, var(--ka), var(--kb)); color: #fff; }
+.lib-why { margin: 12px 0 0; font-size: 14px; line-height: 1.45; }
+@media (prefers-color-scheme: dark) {
+  .lib-tile .figure polyline, .lib-tile .figure line[data-part], .lib-sheet .figure polyline, .lib-sheet .figure line[data-part] { stroke: var(--kb); }
+  .lib-tile .figure circle[data-part="head"], .lib-sheet .figure circle[data-part="head"] { fill: var(--kb); }
+}
