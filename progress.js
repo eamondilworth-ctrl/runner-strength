@@ -1,7 +1,7 @@
 // Strength progression: logged reps and added weight per set, personal
 // bests, and when to step up. Pure functions so they can be tested.
 //
-// setLog: { '<week>-<session>-<exerciseId>': [ { reps, kg, top } | { secs } | null, ... ] }
+// setLog: { '<week>-<session>-<exerciseId>' (session A, B or C.<calendar id> for a custom one): [ { reps, kg, top } | { secs } | null, ... ] }
 // (one entry per set; `top` is the top of the target rep range that week)
 
 export const KG_STEP = 2.5;
@@ -15,7 +15,7 @@ export function targetTop(text) {
 export function exerciseHistory(setLog, exerciseId) {
   return Object.entries(setLog || {})
     .map(([key, sets]) => {
-      const m = key.match(/^(\d+)-([AB])-(.+)$/);
+      const m = key.match(/^(\d+)-([AB]|C\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|C\.[a-z0-9]+-[a-z0-9]+)-(.+)$/);
       return m && m[3] === exerciseId ? { week: Number(m[1]), session: m[2], sets: (sets || []).filter(Boolean) } : null;
     })
     .filter((h) => h && h.sets.length)

@@ -789,5 +789,32 @@ if (process.env.PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); aw
 await page.click('[data-view="week"]');
 await page.screenshot({ path: process.env.SHOT || '/tmp/planner-e2e.png' });
 assert.deepEqual(errors, []);
+// 9c. A strength session written by ChatGPT: custom exercises, demo where the app has one
+await page.click('nav.tabs [data-view="week"]');
+await page.click('[data-action="pl-week-menu"]');
+await page.click('[data-action="pl-import-open"]');
+await sheet('[data-import-text]').fill(JSON.stringify({ runs: [{ date: today, strength: { name: 'Hips and calves', notes: 'Goal: stronger hips.', exercises: [
+  { name: 'Split squats', sets: 1, reps: '8', eachSide: true, rest: 0 },
+  { name: 'Goblet squat', sets: 1, reps: 10, notes: 'Dumbbell at your chest.' },
+] } }] }));
+await sheet('[data-action="pl-import-check"]').click();
+assert.match(await sheet('.imp-row').first().innerText(), /Hips and calves[\s\S]*2 exercises: Split squats, Goblet squat/);
+await sheet('[data-action="pl-import-add"]').click();
+await page.locator('.workout-card', { hasText: 'Hips and calves' }).locator('.wc-main').click();
+assert.match(await sheet('.str-plan').innerText(), /Split squats\s+1 × 8 each side/);
+await sheet('[data-action="pl-start-strength"]').click();
+await page.click('[data-action="begin-workout"] >> nth=0');
+assert.equal(await page.locator('.exercise-title').innerText(), 'Split squats');
+assert.equal(await page.locator('#demo svg').count(), 1, 'known exercise keeps its animated demo');
+await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+await page.click('[data-action="dismiss-rest"]');
+assert.equal(await page.locator('.exercise-title').innerText(), 'Goblet squat');
+assert.equal(await page.locator('.no-demo').count(), 1, 'unknown exercise: no demo, still guided');
+assert.match(await page.locator('.exercise-cue').innerText(), /Dumbbell at your chest/);
+await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+assert.equal(await page.locator('.completion-panel h2').innerText(), 'Hips and calves complete.');
+await page.click('[data-action="exit-session"]');
+assert.match(await page.locator('.workout-card.completed', { hasText: 'Hips and calves' }).innerText(), /2\/2 exercises/);
+
 console.log('e2e: all checks passed');
 await browser.close();

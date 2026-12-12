@@ -42,3 +42,10 @@ test('the logger starts from the last set logged', () => {
   assert.deepEqual(draftFor(log, 'split-squat', '2-A-split-squat', 10), { reps: 10, kg: 0 });
   assert.deepEqual(draftFor(log, 'dead-bug', '1-A-dead-bug', 8), { reps: 8, kg: 0 });
 });
+
+test('history includes custom (ChatGPT) sessions for the same exercise', () => {
+  const log = { '3-A-split-squat': [{ reps: 8, top: 10 }], '4-C.db0a042c-bd48-4e18-b30e-5cdb53b1820e-split-squat': [{ reps: 10, kg: 5, top: 10 }], '5-C.mj3k2-ab12cd-split-squat': [{ reps: 6, top: 10 }] };
+  const h = exerciseHistory(log, 'split-squat');
+  assert.deepEqual(h.map((x) => x.session), ['A', 'C.db0a042c-bd48-4e18-b30e-5cdb53b1820e', 'C.mj3k2-ab12cd']);
+  assert.deepEqual(personalBest(h), { reps: 10, kg: 5, top: 10 });
+});

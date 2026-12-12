@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart, replaceable } from '../planner/importer.js';
+import { parsePlan, parseDuration, parseDistance, parsePaceRange, buildPrompt, planStart, replaceable, matchExercise } from '../planner/importer.js';
 import { intervalsText, validateWorkout, notesForIntervals, INTERVALS_NOTES_MAX } from '../planner/runs.js';
 
 const WEEK = '2026-12-07'; // a Monday
@@ -172,6 +172,7 @@ test('replaceable: planned sessions from today in the weeks the import covers', 
   const withStrength = replaceable(sessions, [...items, { date: '2026-12-18', type: 'strength' }], '2026-12-12');
   assert.deepEqual(withStrength.sessions.map((s) => s.id), ['mon', 'str', 'wk3']);
   assert.equal(replaceable(sessions, items, '2026-12-17').from, '2026-12-17', 'never before today');
+  assert.deepEqual(replaceable(sessions, [{ date: '2026-12-18', type: 'strength' }], '2026-12-12').sessions.map((s) => s.id), ['str'], 'strength-only import keeps runs');
 });
 
 test('long coaching notes import in full, with paragraph breaks', () => {
@@ -195,4 +196,40 @@ test('Intervals gets a shorter copy of long notes; short notes are unchanged', (
   const text = intervalsText({ name: 'Easy', notes: long, steps: [{ id: 'a', type: 'run', label: 'Run', measure: { by: 'time', seconds: 1800 }, pace: null }] });
   assert.ok(text.length < 1300, String(text.length));
   assert.match(text, /- Run 30m/);
+});
+
+test('custom strength sessions from ChatGPT import with exercises, sets, holds and rest', () => {
+  const text = JSON.stringify({ runs: [
+    { date: '2026-12-16', strength: { name: 'Hips and calves', notes: 'Goal: stronger calves for the hills.', exercises: [
+      { name: 'Bulgarian split squat', sets: 3, reps: '8-10', eachSide: true, rest: '90s' },
+      { name: 'Single-leg RDL', sets: 3, reps: 8, eachSide: true, notes: 'Hinge, don\'t squat.' },
+      { name: 'Copenhagen plank', sets: 2, seconds: 20, eachSide: true, rest: 45 },
+      { name: 'Calf raises', sets: 3, reps: '15' },
+      { name: 'Mystery move' },
+    ] } },
+    { date: '2026-12-18', strength: 'B' },
+  ] });
+  const { items } = parsePlan(text, { weekStart: '2026-12-14', today: '2026-12-12' });
+  const [c, b] = items;
+  assert.equal(c.type, 'strength');
+  assert.equal(c.letter, 'C');
+  assert.equal(c.custom.name, 'Hips and calves');
+  assert.equal(c.custom.notes, 'Goal: stronger calves for the hills.');
+  assert.deepEqual(c.custom.exercises.map((e) => e.lib), ['split-squat', 'hip-hinge', null, 'straight-calf']);
+  const [ss, rdl, cop, calf] = c.custom.exercises;
+  assert.deepEqual([ss.kind, ss.sets, ss.target, ss.rest], ['reps', 3, '8-10 each side', 90]);
+  assert.equal(rdl.notes, 'Hinge, don\'t squat.');
+  assert.equal(rdl.rest, null, 'no rest given: the app default is used');
+  assert.deepEqual([cop.kind, cop.seconds, cop.sides, cop.target, cop.rest], ['hold', 20, true, '20 sec each side', 45]);
+  assert.equal(calf.target, '15 reps');
+  assert.deepEqual(c.problems, ['Mystery move: needs "reps" or "seconds".'], 'a bad exercise is flagged');
+  assert.deepEqual(b, { key: 1, date: '2026-12-18', type: 'strength', letter: 'B', problems: [] }, 'A/B still work');
+});
+
+test('matchExercise links ChatGPT names to the app\'s demos', () => {
+  assert.equal(matchExercise('Push-ups'), 'pushup-a');
+  assert.equal(matchExercise('Bent-knee calf raise'), 'bent-calf');
+  assert.equal(matchExercise('Side plank (knees down)'), 'side-plank');
+  assert.equal(matchExercise('Goblet squat'), null);
+  assert.equal(matchExercise('Copenhagen plank'), null);
 });

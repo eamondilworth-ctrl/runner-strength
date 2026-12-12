@@ -122,7 +122,7 @@ export function addSession(planner, data) {
     id, date: data.date, time: data.time || '', type: data.type, status: 'planned', pinned: Boolean(data.pinned),
     order: Date.now(), createdAt: new Date().toISOString(), note: data.note || '',
     run: data.type === 'run' ? cloneWorkout(data.run) : undefined,
-    strength: data.type === 'strength' ? { session: data.strength.session, programWeek: data.strength.programWeek } : undefined,
+    strength: data.type === 'strength' ? { session: data.strength.session, programWeek: data.strength.programWeek, ...(data.strength.custom ? { custom: JSON.parse(JSON.stringify(data.strength.custom)) } : {}) } : undefined,
     result: null, sync: null,
   };
   planner.sessions[id] = session;
@@ -197,8 +197,12 @@ export function sessionMinutes(planner, s) {
   return workoutTotals(s.run, easyPace(planner)).minutes;
 }
 
+// A strength session's key in the strength flow: 'A', 'B', or 'C.<id>' for a
+// custom session (exercises written by ChatGPT, stored on the session).
+export const strengthKey = (s) => (s.strength?.custom ? `C.${s.id}` : s.strength?.session);
+
 export function sessionTitle(s) {
-  if (s.type === 'strength') return `Strength ${s.strength.session}`;
+  if (s.type === 'strength') return s.strength.custom ? s.strength.custom.name || 'Strength' : `Strength ${s.strength.session}`;
   return s.run.name;
 }
 
