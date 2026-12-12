@@ -4,6 +4,7 @@ import { createSync, syncProblem } from './planner/sync.js';
 import { KG_STEP, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SWITCH_SECONDS = 5;
 
 // ---------------------------------------------------------------------------
@@ -31,6 +32,30 @@ const exercises = {
 };
 
 const sessionNames = { A: 'Leg strength and stability', B: 'Single-leg control and core' };
+
+// Custom sessions (exercises written by ChatGPT) live on the calendar entry;
+// their key is 'C.<calendar id>'. Exercises the app knows keep their demo.
+const libraryExercise = (id) => [...exercises.A, ...exercises.B].find((e) => e.id === id) || null;
+const isCustom = (session) => typeof session === 'string' && session.startsWith('C.');
+const customDef = (session) => (isCustom(session) ? planner.customStrength(session.slice(2)) : null);
+function customExercises(session) {
+  const def = customDef(session);
+  if (!def) return [];
+  const seen = new Map();
+  return def.exercises.map((x) => {
+    const lib = x.lib ? libraryExercise(x.lib) : null;
+    const base = lib ? lib.id : `x-${x.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+    const n = (seen.get(base) || 0) + 1; seen.set(base, n);
+    return {
+      id: n > 1 ? `${base}~${n}` : base, fig: lib ? lib.id : null, img: lib?.img || null, name: x.name, kind: x.kind, custom: true,
+      sets: x.sets, target: x.target, seconds: x.seconds, sides: x.kind === 'hold' && x.sides, rest: x.rest,
+      cue: x.notes || lib?.cue || '', tip: x.notes ? (lib?.cue || '') : (lib?.tip || ''),
+    };
+  });
+}
+const exList = (session) => exercises[session] || customExercises(session);
+const sessionLabel = (session) => (isCustom(session) ? customDef(session)?.name || 'Strength' : `Session ${session}`);
+const figId = (e) => (e.custom ? e.fig : e.id);
 
 const warmup = [
   { id: 'march', name: 'March or jog in place', dose: '60 sec', seconds: 60 },
@@ -67,6 +92,7 @@ function mainSetCount(base) {
 }
 
 function setCount(exercise, week) {
+  if (exercise.custom) return exercise.sets;
   const { base } = stage(week);
   if (exercise.category === 'pushupA') return mainSetCount(base);
   if (exercise.category === 'pushupB') return base <= 2 ? 1 : 2;
@@ -74,6 +100,7 @@ function setCount(exercise, week) {
 }
 
 function holdSeconds(exercise, week) {
+  if (exercise.custom) return exercise.seconds || 30;
   const { base, cycle } = stage(week);
   const extra = Math.min(15, Math.max(0, cycle - 1) * 5);
   const table = exercise.category === 'frontPlank' ? [15, 20, 20, 25, 25, 30, 35, 20] : [15, 20, 20, 20, 25, 30, 30, 20];
@@ -81,6 +108,7 @@ function holdSeconds(exercise, week) {
 }
 
 function targetText(exercise, week) {
+  if (exercise.custom) return exercise.target;
   const { base } = stage(week);
   if (exercise.kind === 'hold') return `${holdSeconds(exercise, week)} sec${exercise.sides ? ' each side' : ' hold'}`;
   if (exercise.category === 'pushupA') {
@@ -95,12 +123,14 @@ function targetText(exercise, week) {
 }
 
 function harderVersion(exercise, week) {
+  if (exercise.custom) return '';
   const { cycle, base } = stage(week);
   if (cycle < 2 || base === 8 || !exercise.harder) return '';
   return exercise.harder[Math.min(cycle - 2, exercise.harder.length - 1)];
 }
 
 function weekCue(week, exercise) {
+  if (exercise.custom) return '';
   const { base } = stage(week);
   if (base === 8) return 'Easy week: lighter work, finish feeling fresh.';
   const harder = harderVersion(exercise, week);
@@ -238,30 +268,32 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------------
 // Progress helpers
 // ---------------------------------------------------------------------------
-const exerciseList = (session = state.activeSession) => exercises[session] || [];
-const keyFor = (session, exercise, week = state.week) => `${week}-${session}-${exercise.id}`;
+const exerciseList = (session = state.activeSession) => exList(session);
+// Custom sessions keep their sets under the program week they were planned in.
+const keyFor = (session, exercise, week = state.week) => `${isCustom(session) ? customDef(session)?.week ?? week : week}-${session}-${exercise.id}`;
 
 function setMarks(session, exercise, week = state.week) {
   const prior = state.completed[keyFor(session, exercise, week)];
   return Array.from({ length: setCount(exercise, week) }, (_, i) => Boolean(prior?.[i]));
 }
 const exerciseFinished = (session, exercise, week = state.week) => setMarks(session, exercise, week).every(Boolean);
-const sessionDone = (session = state.activeSession, week = state.week) => exercises[session].every((e) => exerciseFinished(session, e, week));
+const sessionDone = (session = state.activeSession, week = state.week) => exList(session).every((e) => exerciseFinished(session, e, week));
 
 function sessionCounts(session, week = state.week) {
-  const complete = exercises[session].filter((e) => exerciseFinished(session, e, week)).length;
-  return { complete, total: exercises[session].length, done: complete === exercises[session].length };
+  const list = exList(session);
+  const complete = list.filter((e) => exerciseFinished(session, e, week)).length;
+  return { complete, total: list.length, done: list.length > 0 && complete === list.length };
 }
 
 function setTotals(session, week = state.week) {
-  return exercises[session].reduce((sum, e) => {
+  return exList(session).reduce((sum, e) => {
     const m = setMarks(session, e, week);
     return { done: sum.done + m.filter(Boolean).length, total: sum.total + m.length };
   }, { done: 0, total: 0 });
 }
 
 function firstIncomplete(session, start = 0) {
-  const list = exercises[session];
+  const list = exList(session);
   for (let o = 0; o < list.length; o += 1) {
     const i = (start + o) % list.length;
     if (!exerciseFinished(session, list[i])) return i;
@@ -280,7 +312,7 @@ const weekDone = (week = state.week) => sessionDone('A', week) && sessionDone('B
 function logSession(session) {
   let entry = state.log.find((e) => e.week === state.week && e.session === session);
   if (!entry) {
-    entry = { date: new Date().toISOString(), week: state.week, session };
+    entry = { date: new Date().toISOString(), week: state.week, session, ...(isCustom(session) ? { name: sessionLabel(session) } : {}) };
     state.log.push(entry);
   }
   // Tell the weekly planner; it marks the calendar entry done but never edits this log.
@@ -310,10 +342,11 @@ function nextLabelAfter() {
   return `${next.name}${marks.length > 1 ? ` · set ${n}` : ''}`;
 }
 
-function startRest() {
+function startRest(seconds = state.restSeconds) {
   state.restFinished = false;
   const label = nextLabelAfter();
-  state.timer = { mode: 'rest', endsAt: Date.now() + state.restSeconds * 1000, duration: state.restSeconds, nextLabel: label, nextIndex: state.exerciseIndex, paused: false, lastBeep: null };
+  if (!seconds) { state.timer = null; state.restFinished = true; return; }
+  state.timer = { mode: 'rest', endsAt: Date.now() + seconds * 1000, duration: seconds, nextLabel: label, nextIndex: state.exerciseIndex, paused: false, lastBeep: null };
 }
 
 // Add or take time off the rest (never below zero).
@@ -339,7 +372,7 @@ function completeSet(exercise, setIndex) {
     alertEnd('Session complete. Nice work.');
   } else {
     state.exerciseIndex = firstIncomplete(state.activeSession, state.exerciseIndex);
-    startRest();
+    startRest(exercise.custom && exercise.rest != null ? exercise.rest : state.restSeconds);
   }
   persist();
   render();
@@ -462,7 +495,7 @@ function tick() {
       alertEnd('Switch sides.');
       render();
     } else {
-      const exercise = exercises[state.activeSession]?.find((e) => e.id === t.exerciseId);
+      const exercise = exList(state.activeSession).find((e) => e.id === t.exerciseId);
       if (exercise) completeSet(exercise, t.setIndex);
     }
   }
@@ -485,7 +518,7 @@ const brandMark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circ
 
 const topbar = (back) => `<header class="topbar">
   ${back ? `<button class="back-link" type="button" data-action="exit-session"><span aria-hidden="true">←</span> ${state.returnTo === 'planner' ? 'Home' : 'Strength'}</button>` : `<div class="brand"><span class="brand-mark" aria-hidden="true">${brandMark}</span><span>Run Studio</span></div>${planner.cog()}`}
-  ${back ? `<span class="topbar-meta">Week ${state.week} · Session ${state.activeSession}</span>` : ''}
+  ${back ? `<span class="topbar-meta">${isCustom(state.activeSession) ? escHtml(sessionLabel(state.activeSession)) : `Week ${state.week} · Session ${state.activeSession}`}</span>` : ''}
 </header>`;
 
 function formatDate(iso) {
@@ -509,7 +542,7 @@ function renderHome() {
 
   const advance = weekDone() ? `<div class="advance-panel"><div><strong>Week ${state.week} complete.</strong><br/>Both sessions are done. Ready for week ${state.week + 1}?</div><button class="primary-button" type="button" data-action="next-week">Start week ${state.week + 1} <span aria-hidden="true">→</span></button></div>` : '';
 
-  const history = state.log.slice(-8).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>Week ${e.week} · Session ${e.session}</span></li>`).join('');
+  const history = state.log.slice(-8).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>${e.name ? escHtml(e.name) : `Week ${e.week} · Session ${e.session}`}</span></li>`).join('');
 
   return `<div class="app-shell">
     ${topbar(false)}
@@ -588,10 +621,11 @@ function nextUp(index) {
   if (!e) return '';
   const marks = setMarks(state.activeSession, e);
   const n = Math.max(0, marks.findIndex((c) => !c));
-  const pic = hasFigure(e.id)
-    ? `<div class="next-demo" id="next-demo" data-ex="${e.id}">${figureSvg(e.id)}</div>`
-    : `<img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/>`;
-  return `<div class="next-card ${hasFigure(e.id) ? 'with-demo' : ''}"><div class="next-text"><span class="next-kicker">Up next</span><strong>${e.name}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div>${pic}</div>`;
+  const fig = figId(e);
+  const pic = fig && hasFigure(fig)
+    ? `<div class="next-demo" id="next-demo" data-ex="${fig}">${figureSvg(fig)}</div>`
+    : e.img ? `<img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/>` : '';
+  return `<div class="next-card ${fig && hasFigure(fig) ? 'with-demo' : ''}"><div class="next-text"><span class="next-kicker">Up next</span><strong>${escHtml(e.name)}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div>${pic}</div>`;
 }
 
 function restOverlay() {
@@ -631,6 +665,16 @@ function restPanel() {
 }
 
 function renderComplete(session) {
+  if (isCustom(session)) {
+    return `<div class="app-shell">
+    ${topbar(true)}
+    <section class="completion-panel"><div class="completion-mark" aria-hidden="true">✓</div>
+      <h2>${escHtml(sessionLabel(session))} complete.</h2>
+      <p>Nice work. It's ticked off on your calendar.</p>
+      <div class="completion-actions"><button class="primary-button" type="button" data-action="exit-session">${state.returnTo === 'planner' ? 'Back to this week' : 'Back to home'}</button></div>
+    </section>
+  </div>`;
+  }
   const other = session === 'A' ? 'B' : 'A';
   const both = weekDone();
   return `<div class="app-shell">
@@ -668,7 +712,7 @@ function renderWorkout() {
     const current = i === setIndex && !complete;
     const done = complete && logged[i] ? `${setText(logged[i])}${logged[i].pr ? ' <b class="pr-badge">PR</b>' : ''}` : 'Done';
     return `<button class="set-row ${current ? 'current' : ''}" type="button" data-action="toggle-set" data-set="${i}" aria-pressed="${complete}" aria-label="${complete ? 'Uncheck' : 'Complete'} set ${i + 1}">
-      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? done : current ? target : 'Up next'}</span>
+      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? done : current ? escHtml(target) : 'Up next'}</span>
     </button>`;
   }).join('');
 
@@ -686,7 +730,7 @@ function renderWorkout() {
     }
   }
 
-  const dots = list.map((e, i) => `<button type="button" class="ex-dot ${i === state.exerciseIndex ? 'current' : ''} ${exerciseFinished(session, e) ? 'done' : ''}" data-action="go-exercise" data-index="${i}" aria-label="${e.name}"></button>`).join('');
+  const dots = list.map((e, i) => `<button type="button" class="ex-dot ${i === state.exerciseIndex ? 'current' : ''} ${exerciseFinished(session, e) ? 'done' : ''}" data-action="go-exercise" data-index="${i}" aria-label="${escHtml(e.name)}"></button>`).join('');
 
   return `<div class="app-shell">
     ${topbar(true)}
@@ -696,20 +740,20 @@ function renderWorkout() {
       <div class="workout-grid">
         <div class="diagram-column">
           <div class="demo ${state.motionPaused ? 'paused' : ''}" id="demo">
-            ${hasFigure(exercise.id) ? figureSvg(exercise.id) : ''}
-            <button class="demo-toggle" type="button" data-action="toggle-motion" aria-label="${state.motionPaused ? 'Play animation' : 'Pause animation'}">${state.motionPaused ? '▶' : '❚❚'}</button>
+            ${figId(exercise) && hasFigure(figId(exercise)) ? figureSvg(figId(exercise)) : `<div class="no-demo"><strong>${escHtml(exercise.name)}</strong><span>No demo for this one. Follow the cue below.</span></div>`}
+${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" type="button" data-action="toggle-motion" aria-label="${state.motionPaused ? 'Play animation' : 'Pause animation'}">${state.motionPaused ? '▶' : '❚❚'}</button>` : ''}
           </div>
-          <div class="pose-pair">
+          ${exercise.img ? `<div class="pose-pair">
             <figure><img src="./img/${exercise.img}-start.webp" alt="${exercise.name} start position" loading="lazy" width="480" height="360"/><figcaption>Start</figcaption></figure>
             <figure><img src="./img/${exercise.img}-finish.webp" alt="${exercise.name} ${exercise.kind === 'hold' ? 'hold position' : 'working position'}" loading="lazy" width="480" height="360"/><figcaption>${exercise.kind === 'hold' ? 'Hold' : 'Move'}</figcaption></figure>
-          </div>
+          </div>` : ''}
         </div>
         <div class="exercise-copy">
           <div class="exercise-count">Exercise ${state.exerciseIndex + 1} of ${list.length}</div>
-          <h2 class="exercise-title">${exercise.name}</h2>
-          <div class="exercise-dose">${target} · ${marks.length} set${marks.length === 1 ? '' : 's'}</div>
-          <p class="exercise-cue">${exercise.cue}</p>
-          <p class="form-tip">${cue || exercise.tip}</p>
+          <h2 class="exercise-title">${escHtml(exercise.name)}</h2>
+          <div class="exercise-dose">${escHtml(target)} · ${marks.length} set${marks.length === 1 ? '' : 's'}${exercise.custom && exercise.rest != null ? ` · ${exercise.rest}s rest` : ''}</div>
+          ${exercise.cue ? `<p class="exercise-cue">${escHtml(exercise.cue)}</p>` : ''}
+          ${cue || exercise.tip ? `<p class="form-tip">${escHtml(cue || exercise.tip)}</p>` : ''}
           ${stepUp ? `<div class="step-up"><strong>Ready to step up</strong><span>Your last two sessions hit the top of the range on every set. Add ${KG_STEP} kg${nextHarder ? `, or try: ${nextHarder}` : ''}.</span></div>` : ''}
           ${restPanel()}
           ${draft && setAction ? `<div class="set-logger" aria-label="Log set ${setIndex + 1}">
@@ -747,7 +791,7 @@ function render() {
   const app = document.getElementById('app');
   const html = state.view === 'warmup' ? renderWarmup() : state.view === 'workout' ? renderWorkout() : state.view === 'planner' ? planner.render() : renderHome();
   app.innerHTML = html;
-  document.title = state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `Session ${state.activeSession} · Run Studio`;
+  document.title = state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `${sessionLabel(state.activeSession)} · Run Studio`;
   document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home');
   if (state.view === 'planner') planner.attachDrag(app);
   drawDemo(performance.now());
@@ -762,9 +806,9 @@ function drawDemo(now) {
   const svg = document.querySelector('#demo svg');
   if (!svg) return;
   const exercise = exerciseList()[state.exerciseIndex];
-  if (!exercise) return;
+  if (!exercise || !figId(exercise)) return;
   const seconds = state.motionPaused ? pausedAt : (now - animStart) / 1000;
-  drawFigure(svg, exercise.id, phase(exercise.id, seconds));
+  drawFigure(svg, figId(exercise), phase(figId(exercise), seconds));
 }
 // The rest screen previews the next exercise's movement (always playing).
 function drawNextDemo(now) {
@@ -783,10 +827,10 @@ requestAnimationFrame(frame);
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-function startSession(plannedId = null) {
+function startSession(plannedId = null, session = state.selectedSession) {
   state.plannedId = plannedId;
   state.returnTo = plannedId ? 'planner' : 'home';
-  state.activeSession = state.selectedSession;
+  state.activeSession = session;
   state.exerciseIndex = firstIncomplete(state.activeSession);
   state.timer = null; state.restFinished = false;
   const anySets = setTotals(state.activeSession).done > 0;
@@ -918,15 +962,16 @@ const planner = createPlanner({
     stepUps: [...new Set(['A', 'B'].flatMap((session) => exercises[session].filter((e) => e.kind === 'reps' && readyToProgress(exerciseHistory(state.setLog, e.id))).map((e) => e.name)))],
   }),
   strengthStageLabel: (week) => { const st = stage(week); return `${st.label} · ${st.weekIn} of ${st.of}`; },
-  sessionName: (letter) => sessionNames[letter],
+  sessionName: (letter) => (isCustom(letter) ? sessionLabel(letter) : sessionNames[letter] || ''),
   strengthProgress: (letter, week) => sessionCounts(letter, week),
   // What was done in a session: each exercise with its ticked sets (logged reps/kg or hold time).
-  strengthDone: (letter, week) => (exercises[letter] || []).map((e) => {
+  strengthDone: (letter, week) => exList(letter).map((e) => {
     const logged = state.setLog[keyFor(letter, e, week)] || [];
     const sets = setMarks(letter, e, week).map((m, i) => (m ? setText(logged[i]) || 'done' : null)).filter(Boolean);
     return { name: e.name, sets, total: setCount(e, week) };
   }),
   startStrength: (letter, week, plannedId) => {
+    if (isCustom(letter)) { startSession(plannedId, letter); return; }
     state.week = Math.max(1, week);
     state.selectedSession = letter;
     persist();

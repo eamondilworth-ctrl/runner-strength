@@ -7,7 +7,7 @@ import {
 import {
   PLANNER_KEY, loadPlanner, availabilityFor, setDayOverride, UNSET_MINUTES, sessionsOn, sessionsInWeek,
   addSession, updateSession, moveSession, completeStrengthOn, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
-  sessionTitle, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
+  sessionTitle, strengthKey, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
 } from './model.js';
 import {
@@ -139,7 +139,7 @@ export function createPlanner(ctx) {
   const KIND_LABEL = { easy: 'Easy run', recovery: 'Recovery', long: 'Long run', intervals: 'Intervals', tempo: 'Tempo', strides: 'Strides', custom: 'Custom', strength: 'Strength' };
   const kindOf = (s) => (s.type === 'strength' ? 'strength' : (KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'));
   // Colour classes: run types, and Strength A / B with their own colours.
-  const kindCls = (s) => `kind-${kindOf(s)}${s.type === 'strength' ? ` stile-${s.strength.session}` : ''}`;
+  const kindCls = (s) => `kind-${kindOf(s)}${s.type === 'strength' ? ` stile-${s.strength.custom ? 'C' : s.strength.session}` : ''}`;
 
   function cardMeta(s) {
     const time = s.time ? `${s.time} · ` : '';
@@ -147,7 +147,12 @@ export function createPlanner(ctx) {
       const t = workoutTotals(s.run, easyPace());
       return `${time}${t.timeEstimate ? '~' : ''}${minutesText(t.minutes)} · ~${kmText(t.km)} km`;
     }
-    const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
+    const prog = ctx.strengthProgress(strengthKey(s), s.strength.programWeek);
+    if (s.strength.custom) {
+      const n = s.strength.custom.exercises.length;
+      if (s.status === 'completed') return `${time}${prog.complete}/${prog.total} exercises`;
+      return `${time}${n} exercise${n === 1 ? '' : 's'}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}`;
+    }
     // Finished: the actual result line below says the time, so just the program.
     if (s.status === 'completed') return `${time}Week ${s.strength.programWeek} · ${prog.complete}/${prog.total} exercises`;
     return `${time}${STRENGTH_MINUTES} min · week ${s.strength.programWeek}${s.status === 'planned' && prog.complete ? ` · ${prog.complete}/${prog.total} done` : ''}`;
@@ -446,8 +451,8 @@ export function createPlanner(ctx) {
       lastWeek = wk;
       const bad = i.problems.length > 0; const on = !bad && !im.skip.includes(i.key);
       const cls = i.type === 'run' ? `kind-${KIND_LABEL[i.run.kind] ? i.run.kind : 'custom'}` : `kind-strength stile-${i.letter}`;
-      const title = i.type === 'run' ? i.run.name : `Strength ${i.letter}`;
-      const sub = i.type === 'run' ? (i.run.steps.length ? runSummary(i.run) : '') : ctx.sessionName(i.letter);
+      const title = i.type === 'run' ? i.run.name : i.custom ? i.custom.name : `Strength ${i.letter}`;
+      const sub = i.type === 'run' ? (i.run.steps.length ? runSummary(i.run) : '') : i.custom ? `${i.custom.exercises.length} exercises: ${i.custom.exercises.map((e) => e.name).join(', ')}` : ctx.sessionName(i.letter);
       const already = i.date ? sessionsOn(planner, i.date).filter((x) => x.status !== 'skipped' && !(im.replace && replacing.has(x.id))) : [];
       return `${head}<li class="imp-row ${bad ? 'bad' : ''} ${on ? '' : 'off'}">
         <button type="button" class="imp-check" data-action="pl-import-toggle" data-key="${i.key}" role="checkbox" aria-checked="${on}" ${bad ? 'disabled' : ''} aria-label="Include ${esc(title)}">${on ? '✓' : ''}</button>
@@ -526,10 +531,16 @@ export function createPlanner(ctx) {
         ${s.status === 'planned' && (sync === 'sent' || sync === 'update') ? `<p class="sheet-note">${garminNote(s.date)}</p>` : ''}
         ${sync === 'conflict' ? conflictBox(s) : ''}`;
     } else {
-      const prog = ctx.strengthProgress(s.strength.session, s.strength.programWeek);
+      const prog = ctx.strengthProgress(strengthKey(s), s.strength.programWeek);
       const moved = s.status === 'completed' && s.result?.plannedDate && s.result.plannedDate !== s.date ? ` · planned ${formatDay(s.result.plannedDate, { weekday: 'short' })}` : '';
       details = `<p class="sheet-note">${esc(when)}${moved} · ${esc(ctx.sessionName(s.strength.session))} · program week ${s.strength.programWeek} (${esc(ctx.strengthStageLabel(s.strength.programWeek))})${prog.complete ? ` · ${prog.complete} of ${prog.total} exercises done` : ''}</p>
-        ${prog.complete || s.status === 'completed' ? strengthDoneList(s.strength.session, s.strength.programWeek) : ''}`;
+        ${prog.complete || s.status === 'completed' ? strengthDoneList(strengthKey(s), s.strength.programWeek) : ''}`;
+      if (s.strength.custom) {
+        const c = s.strength.custom;
+        details = `<p class="sheet-note">${esc(when)}${moved} · ${c.exercises.length} exercise${c.exercises.length === 1 ? '' : 's'}${prog.complete ? ` · ${prog.complete} of ${prog.total} done` : ''}</p>
+          ${notesBlock(c.notes, s.id)}
+          ${prog.complete || s.status === 'completed' ? strengthDoneList(strengthKey(s), s.strength.programWeek) : `<ul class="str-done str-plan">${c.exercises.map((e) => `<li><span>${esc(e.name)}</span><span>${e.sets} × ${esc(e.target)}</span></li>`).join('')}</ul>`}`;
+      }
     }
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const act = s.status === 'completed' && s.result?.activity;
@@ -541,10 +552,10 @@ export function createPlanner(ctx) {
     const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${watchLine}${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
-      : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(s.strength.session, s.strength.programWeek).complete ? 'Resume' : 'Start'} Strength ${s.strength.session} →</button>` : ''}`;
+      : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(strengthKey(s), s.strength.programWeek).complete ? 'Resume' : 'Start'} ${s.strength.custom ? "session" : `Strength ${s.strength.session}`} →</button>` : ''}`;
     const item = (action, label, extra = '', cls = '') => `<button type="button" class="menu-item ${cls}" role="menuitem" data-action="${action}" data-id="${s.id}" ${extra}>${label}</button>`;
     const menu = [
-      isRun ? item('pl-edit-run', 'Edit run') : item('pl-swap-strength', `Swap to Strength ${s.strength.session === 'A' ? 'B' : 'A'}`),
+      isRun ? item('pl-edit-run', 'Edit run') : s.strength.custom ? '' : item('pl-swap-strength', `Swap to Strength ${s.strength.session === 'A' ? 'B' : 'A'}`),
       isRun ? item('pl-sheet', 'Rename', 'data-kind="rename"') : '',
       item('pl-sheet', 'Move to another day', 'data-kind="move"'),
       item('pl-sheet', 'Duplicate', 'data-kind="duplicate"'),
@@ -2024,7 +2035,7 @@ export function createPlanner(ctx) {
       const toRemove = planner.pendingDeletes.length > removedFromIntervals;
       const added = ready.map((i) => (i.type === 'run'
         ? addSession(planner, { date: i.date, type: 'run', run: i.run })
-        : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek() } })));
+        : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek(), ...(i.custom ? { custom: i.custom } : {}) } })));
       const runs = added.filter((x) => x.type === 'run' && x.date >= today());
       ui.selectedDate = ready.map((i) => i.date).sort()[0]; ui.weekStart = weekStartOf(ui.selectedDate);
       ui.imp = null; ui.sheet = null; ui.view = 'week'; ctx.setView('planner');
@@ -2137,7 +2148,7 @@ export function createPlanner(ctx) {
     'pl-start-strength': (b) => {
       const s = planner.sessions[b.dataset.id];
       ui.sheet = null;
-      ctx.startStrength(s.strength.session, s.strength.programWeek, s.id);
+      ctx.startStrength(strengthKey(s), s.strength.programWeek, s.id);
     },
     'pl-export-run': async (b) => {
       const s = b.dataset.hist ? historySession(b.dataset.hist) : planner.sessions[b.dataset.id];
@@ -2678,6 +2689,7 @@ export function createPlanner(ctx) {
 
   return {
     render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, workoutsSwitch,
+    customStrength: (id) => { const s = planner.sessions[id]; return s?.strength?.custom ? { ...s.strength.custom, week: s.strength.programWeek } : null; },
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', rides: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),
     get planner() { return planner; },

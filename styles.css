@@ -1294,3 +1294,8 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .run-goal.folded .notes-text { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .run-goal .notes-toggle { margin-top: 6px; padding: 0; font-size: 14px; font-weight: 700; color: var(--k, var(--green)); }
 .act-goal { margin-top: 0; }
+/* Custom strength sessions (from ChatGPT) */
+.stile-C { --ka: #7c4dff; --kb: #b04fd6; --k: #7c4dff; }
+.no-demo { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; min-height: 180px; padding: 20px; text-align: center; color: var(--muted); }
+.no-demo strong { font-size: 20px; color: var(--ink); }
+.str-plan li span:last-child { color: var(--muted); }
