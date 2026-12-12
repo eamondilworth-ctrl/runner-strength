@@ -275,7 +275,8 @@ assert.ok([...events.values()].some((e) => /5x/.test(e.description) && /5:15-5:0
 await page.click('[data-view="week"]');
 await page.click('[data-action="pl-week-menu"]');
 await page.click('[data-action="pl-import-open"]');
-await sheet('[data-import-text]').fill('{ "runs": [{ "day": "Wed", "name": "Tempo 20 min", "kind": "tempo", "steps": [{ "type": "run", "duration": "20m", "pace": "5:00-4:50" }] }] }');
+const longNotes = ['Goal: hold threshold without straining.', 'Hold it smooth. '.repeat(200).trim(), 'Last paragraph: easy cool down.'].join('\n\n');
+await sheet('[data-import-text]').fill(JSON.stringify({ runs: [{ day: 'Wed', name: 'Tempo 20 min', kind: 'tempo', notes: longNotes, steps: [{ type: 'run', duration: '20m', pace: '5:00-4:50' }] }] }));
 await sheet('[data-action="pl-import-check"]').click();
 assert.equal(await sheet('[data-import-replace]').isChecked(), true, 'replace is on by default when weeks overlap');
 assert.match(await sheet('.imp-replace').innerText(), /removes 2 planned workouts, from Intervals too/);
@@ -289,6 +290,17 @@ await page.waitForFunction(() => /1 session added, 2 replaced\. 1 run sent to In
 assert.equal(events.size, before9b - 1, 'two old runs removed, one new run sent');
 assert.ok([...events.values()].some((e) => e.name === 'Tempo 20 min'));
 assert.ok(![...events.values()].some((e) => /5:15-5:00\/km Pace/.test(e.description)), 'old intervals run gone from Intervals');
+const tempoEvent = [...events.values()].find((e) => e.name === 'Tempo 20 min');
+assert.match(tempoEvent.description, /full notes in Run Studio\)/, 'Intervals gets a shorter copy');
+assert.ok(tempoEvent.description.length < 1300);
+await page.locator('.workout-card', { hasText: 'Tempo 20 min' }).locator('.wc-main').click();
+assert.equal(await sheet('.run-goal.folded').count(), 1, 'long notes start folded');
+assert.equal((await sheet('.notes-toggle').innerText()).trim(), 'Read more');
+await sheet('.notes-toggle').click();
+assert.equal(await sheet('.run-goal.folded').count(), 0);
+assert.equal((await sheet('.notes-text').textContent()), longNotes, 'full notes shown with paragraph breaks');
+assert.equal((await sheet('.notes-toggle').innerText()).trim(), 'Read less');
+await page.keyboard.press('Escape');
 
 // 10. Bottom tabs and Overview; press-and-hold drag moves a run and updates Intervals
 assert.equal(await page.locator('nav.tabs .tab').count(), 4);

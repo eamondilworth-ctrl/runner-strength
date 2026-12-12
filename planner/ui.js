@@ -12,7 +12,7 @@ import {
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
-  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration,
+  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration, NOTES_MAX,
 } from './runs.js';
 import { buildPrompt, parsePlan, planStart, replaceable } from './importer.js';
 import { syncProblem } from './sync.js';
@@ -164,6 +164,14 @@ export function createPlanner(ctx) {
 
   // A run's notes (e.g. the session goal from ChatGPT) as one plain line.
   const goalText = (notes) => String(notes || '').replace(/\s+/g, ' ').trim();
+  // Full coaching notes with paragraph breaks; long ones fold behind Read more.
+  function notesBlock(notes, key, cls = 'run-goal') {
+    const text = String(notes || '').trim();
+    if (!text) return '';
+    const long = text.length > 320 || text.split('\n').length > 5;
+    const open = ui.notesOpen === key;
+    return `<div class="${cls} ${long && !open ? 'folded' : ''}"><div class="notes-text">${esc(text)}</div>${long ? `<button type="button" class="link-button notes-toggle" data-action="pl-notes-toggle" data-key="${esc(key)}" aria-expanded="${open}">${open ? 'Read less' : 'Read more'}</button>` : ''}</div>`;
+  }
   function sessionCard(s) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
@@ -511,7 +519,7 @@ export function createPlanner(ctx) {
       const t = workoutTotals(s.run, easyPace());
       const sync = syncStatus(planner, s);
       details = `<p class="sheet-note">${esc(when)} · ${t.timeEstimate ? 'about ' : ''}${minutesText(t.minutes)} · about ${kmText(t.km)} km</p>
-        ${s.run.notes ? `<p class="run-goal">${esc(goalText(s.run.notes))}</p>` : ''}
+        ${notesBlock(s.run.notes, s.id)}
         ${stepsPreview(s.run, s.status === 'planned' ? s.id : null)}
         ${NO_PACE_KINDS.includes(s.run.kind) && !hasPaceTarget(s.run) ? '<p class="sheet-note no-pace-note">No pace target · run by feel</p>' : ''}
         <div class="sync-row">${syncPill(s)}${s.sync?.error && sync === 'failed' ? `<span class="sync-error">${esc(s.sync.error)}</span>` : ''}${s.sync?.sentAt && sync !== 'saved' ? `<span class="sync-when">Last sent ${new Date(s.sync.sentAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
@@ -617,7 +625,7 @@ export function createPlanner(ctx) {
     const feelText = { easier: 'easier than expected', expected: 'as expected', harder: 'harder than expected' };
     const fb = s.result;
     const laps = act.laps || [];
-    const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km${s.run?.notes ? `<br/><span class="act-goal">${esc(goalText(s.run.notes))}</span>` : ''}</p>`;
+    const planned = s.unplanned ? '' : `<p class="act-plan">Planned ${minutesText(workoutTotals(s.run, easyPace()).minutes)} · about ${kmText(workoutTotals(s.run, easyPace()).km)} km</p>${notesBlock(s.run?.notes, s.id, 'run-goal act-goal')}`;
     const tab = ui.actTab || 'overview';
     const tabBtn = (id, label) => `<button type="button" class="${tab === id ? 'on' : ''}" data-action="pl-act-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`;
     const overview = `<div class="act-grid">
@@ -1161,7 +1169,7 @@ export function createPlanner(ctx) {
           <label class="field"><span>Start from template</span><select data-builder="template"><option value="">Keep current</option>${TEMPLATE_IDS.map((k) => `<option value="${k}">${esc(TEMPLATE_NAMES[k])}</option>`).join('')}<option value="garmin-test">Garmin integration test (10 min)</option></select></label>
           <label class="field"><span>Fit to total time (min)</span><span class="inline-input">${picker('data-builder="fit" aria-label="Total minutes"', range(10, 300, 5), Math.max(10, Math.round(workoutTotals(w, easyPace()).minutes / 5) * 5), (v) => minutesText(v))}<button type="button" class="quiet-button" data-action="pl-builder-fit">Fit</button></span></label>
         </div>
-        <label class="field"><span>Notes / cues (optional, shown in Intervals)</span><textarea rows="2" maxlength="500" data-builder="notes" placeholder="Relaxed shoulders on the reps">${esc(w.notes || '')}</textarea></label>
+        <label class="field"><span>Notes / cues (optional, shown in Intervals)</span><textarea rows="4" maxlength="${NOTES_MAX}" data-builder="notes" placeholder="Relaxed shoulders on the reps">${esc(w.notes || '')}</textarea></label>
         ${NO_PACE_KINDS.includes(w.kind) ? `<label class="toggle plain"><span>No pace target<small>Run by feel. Removes pace from every step.</small></span><input type="checkbox" data-builder="nopace" ${hasPaceTarget(w) ? '' : 'checked'}/><i aria-hidden="true"></i></label>` : ''}
         <h2 class="section-title">Steps</h2>
         <div class="steps-edit">${steps}</div>
@@ -2001,6 +2009,7 @@ export function createPlanner(ctx) {
       try { await navigator.clipboard.writeText(importPrompt()); ui.imp.copied = true; } catch { notify('Copy failed. Open "Show the prompt" and copy it by hand.', 'warn'); }
       ctx.render();
     },
+    'pl-notes-toggle': (b) => { ui.notesOpen = ui.notesOpen === b.dataset.key ? null : b.dataset.key; ctx.render(); },
     'pl-import-check': () => { importCheck(); ctx.render(); },
     'pl-import-toggle': (b) => {
       const k = Number(b.dataset.key); const sk = ui.imp.skip;
