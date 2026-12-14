@@ -495,9 +495,10 @@ assert.ok(await page.evaluate(() => {
   const y = (sel) => document.querySelector(sel).getBoundingClientRect().top;
   return y('.week-head') < y('.day-heading') && y('.day-heading') < y('.home-overview .overview');
 }), 'This week, then today, then overview');
-assert.equal(await page.locator('.ov-col').count(), 2, 'week and month side by side');
-assert.match(await page.locator('.ov-col').nth(0).innerText(), /THIS WEEK[\s\S]*Runs[\s\S]*Strength[\s\S]*Distance[\s\S]*km/i);
-assert.match(await page.locator('.ov-col').nth(1).innerText(), /(January|February|March|April|May|June|July|August|September|October|November|December)[\s\S]*Runs/i);
+assert.match(await page.locator('.home-overview').innerText(), /Week[\s\S]*Month[\s\S]*km[\s\S]*Runs[\s\S]*Strength[\s\S]*Time/);
+await page.click('[data-action="pl-tot-mode"][data-mode="month"]');
+assert.equal(await page.locator('[data-action="pl-tot-mode"][data-mode="month"]').getAttribute('aria-selected'), 'true', 'Month switch shows the month');
+await page.click('[data-action="pl-tot-mode"][data-mode="week"]');
 
 // 16. Completed runs come in from Intervals, tick off the plan and show the watch numbers
 const todayStr = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }));
@@ -529,7 +530,7 @@ const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.42 km
 const rideCard = page.locator('.workout-card.kind-ride');
 assert.equal(await rideCard.count(), 1);
 assert.match(await rideCard.innerText(), /Evening Ride\s+17:00 · 59 min · 24\.31 km\s+✓ 24\.7 km\/h · 131 bpm · 168 W/);
-assert.match(await page.locator('.ov-line.ride').first().innerText(), /Rides\s+[12] · \d/);
+assert.match(await page.locator('.tot-ride').innerText(), /[12] rides? · \d/);
 if (process.env.RIDE_HOME_SHOT) await page.screenshot({ path: process.env.RIDE_HOME_SHOT });
 await rideCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .ride-box');

@@ -228,20 +228,16 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // This Week
   // -------------------------------------------------------------------------
-  // One column of the Home overview card (week or month). t: weekTotals/monthTotals shape.
-  function ovColumn(title, t, km, rt = null) {
-    const planned = t.run.planned.count + t.strength.planned.count;
-    const done = t.run.completed.count + t.strength.completed.count;
-    const pct = planned ? Math.round((done / planned) * 100) : 0;
-    return `<div class="ov-col">
-      <h4>${esc(title)}</h4>
-      <div class="ov-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <div class="ov-line"><span>Runs</span><strong>${t.run.completed.count}/${t.run.planned.count}</strong></div>
-      <div class="ov-line"><span>Strength</span><strong>${t.strength.completed.count}/${t.strength.planned.count}</strong></div>
-      <div class="ov-line"><span>Distance</span><strong>${t.run.planned.km ? `${km} / ${t.run.planned.km} km` : `${km} km`}</strong></div>
-      <div class="ov-line"><span>Time</span><strong>${minutesText(t.run.completed.minutes)}</strong></div>
-      ${rt ? `<div class="ov-line ride"><span>Rides</span><strong>${rt.n ? `${rt.n} · ${kmText(rt.km)} km` : '–'}</strong></div>` : ''}
-    </div>`;
+  // Home Totals card body for one period (week or month): distance done of
+  // planned with a bar, then runs, strength and time. t: weekTotals/monthTotals shape.
+  const hmShort = (min) => { const m = Math.round(min || 0); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
+  function totalsBody(t, km, rt) {
+    const planned = t.run.planned.km;
+    const pct = planned ? Math.min(100, Math.round((km / planned) * 100)) : 0;
+    const tile = (label, value) => `<div class="tot-tile"><span>${label}</span><strong>${value}</strong></div>`;
+    return `<div class="tot-dist"><strong>${kmText(km)}</strong><span>${planned ? `of ${kmText(planned)} km` : 'km'}</span>${rt?.n ? `<em class="tot-ride">${rt.n} ride${rt.n === 1 ? '' : 's'} · ${kmText(rt.km)} km</em>` : ''}</div>
+      <div class="tot-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <div class="tot-tiles">${tile('Runs', `${t.run.completed.count}/${t.run.planned.count}`)}${tile('Strength', `${t.strength.completed.count}/${t.strength.planned.count}`)}${tile('Time', hmShort(t.run.completed.minutes))}</div>`;
   }
   // Completed run km (watch distance, else the plan's) for one week or month.
   const kmOf = (list) => Math.round(list.filter((s) => s.type === 'run' && s.status === 'completed')
@@ -262,7 +258,7 @@ export function createPlanner(ctx) {
     const t = weekTotals(planner, start);
     const wkRides = rideTotals(ridesBetween(rides, start, addDays(start, 6)));
     const moRides = rideTotals(ridesBetween(rides, `${sel.slice(0, 7)}-01`, `${sel.slice(0, 7)}-31`));
-    const showRides = wkRides.n > 0 || moRides.n > 0;
+    const totMonth = ui.totMode === 'month';
     const kmDone = weekKmDone(start);
 
     const strip = dates.map((date) => {
@@ -309,15 +305,12 @@ export function createPlanner(ctx) {
 
       <div class="home-overview below">
         <div class="overview">
-          <div class="overview-head"><h3>Totals</h3><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></div>
+          <div class="overview-head"><h3>Totals</h3><span class="tot-head-right"><span class="segmented tot-switch" role="tablist">${[['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button type="button" role="tab" class="${(k === 'month') === totMonth ? 'on' : ''}" data-action="pl-tot-mode" data-mode="${k}" aria-selected="${(k === 'month') === totMonth}">${l}</button>`).join('')}</span><button type="button" class="sheet-more small" data-action="pl-week-menu" aria-label="More week options" aria-haspopup="menu" aria-expanded="${ui.weekMenu ? 'true' : 'false'}">⋯</button></span></div>
           ${ui.weekMenu ? `<div class="sheet-menu inline-menu" role="menu">
             <button type="button" class="menu-item" role="menuitem" data-action="pl-suggest-open">Suggest this week</button>
             <button type="button" class="menu-item" role="menuitem" data-action="pl-import-open">Paste a plan from ChatGPT</button>
           </div>` : ''}
-          <div class="ov-cols">
-            ${ovColumn(isThisWeek ? 'This week' : 'Week', t, kmDone, showRides ? wkRides : null)}
-            ${ovColumn(formatDay(`${sel.slice(0, 7)}-01`, { month: 'long' }), monthTotals(planner, sel.slice(0, 7)), monthKm(sel.slice(0, 7)), showRides ? moRides : null)}
-          </div>
+          ${totMonth ? totalsBody(monthTotals(planner, sel.slice(0, 7)), monthKm(sel.slice(0, 7)), moRides) : totalsBody(t, kmDone, wkRides)}
         </div>
       </div>
         ${backupWarning()}
@@ -1348,7 +1341,7 @@ export function createPlanner(ctx) {
       </div>
       <div class="cal-grid">${DAY_SHORT.map((d) => `<span class="cal-name">${d[0]}</span>`).join('')}${cells}</div>
       <p class="cal-legend"><span><i class="dot kind-easy completed"></i> Done</span><span><i class="dot kind-easy planned"></i> Planned</span><span>Colours match your sessions</span></p>
-      <div class="cal-totals">${t.run.completed.count}/${t.run.planned.count} runs · ${t.strength.completed.count}/${t.strength.planned.count} strength · ${monthKm(month)} km · ${minutesText(t.run.completed.minutes)}${(() => { const rt = rideTotals(ridesBetween(rides, `${month}-01`, `${month}-31`)); return rt.n ? ` · ${rt.n} ride${rt.n === 1 ? '' : 's'}, ${kmText(rt.km)} km` : ''; })()}</div>
+      <div class="cal-totals">${t.run.completed.count}/${t.run.planned.count} runs · ${t.strength.completed.count}/${t.strength.planned.count} strength · ${monthKm(month)}${t.run.planned.km ? ` / ${t.run.planned.km}` : ''} km · ${minutesText(t.run.completed.minutes)}${(() => { const rt = rideTotals(ridesBetween(rides, `${month}-01`, `${month}-31`)); return rt.n ? ` · ${rt.n} ride${rt.n === 1 ? '' : 's'}, ${kmText(rt.km)} km` : ''; })()}</div>
     </section>`;
   }
 
@@ -1907,6 +1900,7 @@ export function createPlanner(ctx) {
     'pl-dismiss': () => { ui.notice = null; ctx.render(); },
     'pl-plan-hint': () => { ui.planHint = !ui.planHint; ctx.render(); },
     'pl-week-menu': () => { ui.weekMenu = !ui.weekMenu; ctx.render(); },
+    'pl-tot-mode': (el) => { ui.totMode = el.dataset.mode === 'month' ? 'month' : 'week'; ctx.render(); },
     'pl-week': (b) => {
       const d = Number(b.dataset.delta);
       const next = d === 0 ? weekStartOf(today()) : addDays(ui.weekStart, d);
