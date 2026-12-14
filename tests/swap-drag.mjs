@@ -118,6 +118,50 @@ st = (await stored()).sessions;
 assert.equal(st[done.id].date, sat, 'a done run is never swapped');
 assert.equal(st[done.id].status, 'completed');
 await shot('4-moved-next-to-done');
+await page.waitForFunction(() => /sent to Intervals/.test(document.querySelector('.notice')?.innerText || ''));
+await page.waitForTimeout(300);
+
+// A done run is locked: holding it starts no drag and it stays put.
+{
+  const d = page.locator(`.glance-chip[data-id="${done.id}"]`);
+  await d.scrollIntoViewIfNeeded();
+  const a = await d.boundingBox();
+  const b = await page.locator(`.ov-week li[data-drop-date="${addDays(next, 6)}"]`).boundingBox();
+  const x0 = a.x + a.width / 2, y0 = a.y + a.height / 2;
+  await touch('touchStart', x0, y0);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.drag-ghost').count(), 0, 'no drag on a done run');
+  for (let i = 1; i <= 6; i++) await touch('touchMove', x0, y0 + (b.y + 30 - y0) * i / 6);
+  await touch('touchEnd');
+  await page.waitForTimeout(300);
+  assert.equal((await stored()).sessions[done.id].date, sat, 'done run not moved');
+}
+
+// The app redraws mid-drag (e.g. "Intervals updated" arrives): the dragged
+// copy must still drop and then disappear, not stay stuck on screen.
+{
+  const chip = page.locator(`.glance-chip[data-id="${easy.id}"]`);
+  await chip.scrollIntoViewIfNeeded();
+  const a = await chip.boundingBox();
+  const x0 = a.x + a.width / 2, y0 = a.y + a.height / 2;
+  await touch('touchStart', x0, y0);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.drag-ghost').count(), 1);
+  // Redraw: the card under the finger is replaced by a fresh one.
+  await page.evaluate((id) => { const el = document.querySelector(`.glance-chip[data-id="${id}"]`); el.replaceWith(el.cloneNode(true)); }, easy.id);
+  const b = await page.locator(`.ov-week li[data-drop-date="${addDays(next, 4)}"]`).boundingBox();
+  for (let i = 1; i <= 6; i++) await touch('touchMove', x0 + (b.x + 60 - x0) * i / 6, y0 + (b.y + b.height / 2 - y0) * i / 6);
+  await touch('touchEnd');
+  await page.waitForFunction(([id, d]) => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions[id].date === d, [easy.id, addDays(next, 4)]);
+  assert.equal(await page.locator('.drag-ghost').count(), 0, 'no stuck copy after the drop');
+  // A hold that a redraw interrupts before the copy appears leaves nothing behind either.
+  const c = await page.locator(`.glance-chip[data-id="${easy.id}"]`).boundingBox();
+  await touch('touchStart', c.x + 20, c.y + 20);
+  await page.evaluate((id) => { const el = document.querySelector(`.glance-chip[data-id="${id}"]`); el.replaceWith(el.cloneNode(true)); }, easy.id);
+  await page.waitForTimeout(500);
+  await touch('touchEnd');
+  assert.equal(await page.locator('.drag-ghost').count(), 0, 'no copy from a redrawn card');
+}
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('swap-drag: ok');
