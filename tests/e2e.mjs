@@ -525,7 +525,7 @@ assert.match(await page.locator('.workout-card.kind-strength.completed').first()
 await page.locator('.workout-card.kind-strength.completed .wc-main').click();
 assert.match(await sheet('.result-box').innerText(), /32 min · avg 112 bpm · max 139 · 210 kcal/);
 await sheet('.sheet-close').click();
-const doneCard = page.locator('.workout-card', { hasText: '✓ 33 min · 6.42 km' });
+const doneCard = page.locator('.workout-card', { hasText: '6.42 km · 33 min' });
 // Bike rides are tracked on the day they happened, with no plan and no grading
 const rideCard = page.locator('.workout-card.kind-ride');
 assert.equal(await rideCard.count(), 1);
@@ -563,9 +563,9 @@ await page.waitForSelector('.sheet .run-map.leaflet-container path.leaflet-inter
 assert.match(await sheet('.leaflet-control-attribution').innerText(), /OpenStreetMap/);
 assert.equal(await page.locator('.sheet .act-laps').count(), 0);
 // Last night's sleep, HRV and resting HR, with the 7-day average as plain numbers
-assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6h 05m 7d avg 7h 0\dm HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
+assert.match((await sheet('.well-strip').innerText()).replace(/\s+/g, ' '), /Sleep · score 71 6 h 5 min 7d avg 7 h( \d+ min)? HRV 52 ms 7d avg 61 Resting HR 51 bpm 7d avg 4\d/);
 await page.keyboard.press('Escape');
-assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6h 05m\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*RHR\s+51\s*bpm[\s\S]*Charged\s+58/);
+assert.match(await page.locator('.night-card').innerText(), /Last night[\s\S]*Sleep\s+6\s?h 5\s?min\s+Score 71[\s\S]*HRV\s+52\s*ms[\s\S]*RHR\s+51\s*bpm[\s\S]*Charged\s+58/);
 // A past day keeps the card, with that day's night; a future day hides it
 {
   const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(d);
@@ -592,6 +592,7 @@ await page.click('.night-tile.rhr');
 await page.waitForSelector('.stat-card.rc.rhr');
 await page.click('nav.tabs [data-view="week"]');
 if (process.env.HOME_SHOT) await page.screenshot({ path: process.env.HOME_SHOT });
+if (process.env.CARD_SHOT) { await doneCard.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(150); await page.screenshot({ path: process.env.CARD_SHOT }); }
 await doneCard.locator('.wc-main').click();
 await page.waitForSelector('.sheet .act-box .well-strip');
 if (process.env.ACT_SHOT0) { await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(300); await page.screenshot({ path: process.env.ACT_SHOT0 }); await page.setViewportSize({ width: 390, height: 664 }); }
@@ -706,7 +707,7 @@ await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
 await page.waitForSelector('.stats-page .stat-table');
 assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
-assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6h 05\s+52\s+51\s+58(\s|$)/);
+assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6 h 5 min\s+52\s+51\s+58(\s|$)/);
 assert.equal(await page.locator('.wk-table tbody tr').count(), 7);
 await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
 assert.equal(await page.locator('.mini-chart.bars .hit').count(), 8);
@@ -733,7 +734,7 @@ await page.locator('.wk-list .wk-row').nth(2).click();
 assert.doesNotMatch(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/);
 assert.equal(await page.locator('.wk-list .wk-row.sel').count(), 1);
 await page.click('[data-action="pl-rec-key"][data-key="sleep"]');
-assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last night\s+6h 05m/);
+assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last night\s+6 h 5 min/);
 assert.match(await page.locator('.rc-sentence').innerText(), /usual range|two weeks/);
 await page.click('[data-action="pl-stat-tab"][data-tab="strength"]');
 assert.match(await page.locator('.stat-tiles').innerText(), /All sessions\s+\d+/);
@@ -769,7 +770,7 @@ await page.click('[data-action="pl-stat-metric"][data-chart="runSpan"][data-metr
 // The numbers under the chart follow the chosen measure (an earlier check left Load picked)
 assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+ load[\s\S]*Runs\s+6/);
 await page.click('[data-action="pl-stat-metric"][data-chart="runs"][data-metric="sec"]');
-assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+h \d+m/);
+assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+ h \d+ min/);
 await page.click('[data-action="pl-stat-metric"][data-chart="runs"][data-metric="km"]');
 assert.match(await page.locator('.stat-tiles').innerText(), /12 months\s+\d+(\.\d)? km[\s\S]*Runs\s+6/); // calendar months: last December is outside
 if (process.env.MONTHS_SHOT) await page.screenshot({ path: process.env.MONTHS_SHOT });

@@ -19,9 +19,9 @@ test('merge keeps recent days and drops empty ones', () => {
 test('run day values with plain 7-day averages', () => {
   const w = wellnessFor(mergeWellness({}, days, '2026-12-08'), '2026-12-08');
   assert.deepEqual(w, { sleep: 21900, score: 71, hrv: 52, rhr: 51, avg: { sleep: 25200, hrv: 60, rhr: 48 } });
-  assert.equal(sleepText(21900), '6h 05m');
+  assert.equal(sleepText(21900), '6 h 5 min');
   assert.deepEqual(wellnessLines(w), [
-    '- Sleep last night: 6h 05m, Garmin sleep score 71 (previous 7-day avg 7h 00m)',
+    '- Sleep last night: 6 h 5 min, Garmin sleep score 71 (previous 7-day avg 7 h)',
     '- Overnight HRV (rMSSD): 52 ms (previous 7-day avg 60 ms)',
     '- Resting HR: 51 bpm (previous 7-day avg 48 bpm)',
   ]);

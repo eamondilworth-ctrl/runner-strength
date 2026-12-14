@@ -3,7 +3,7 @@
 // No AI calls happen in the app: this only builds text from data already pulled
 // from Intervals.icu. Kept to short lines and simple tables so it pastes well on iPhone.
 
-import { addDays, formatDay } from './dates.js';
+import { addDays, formatDay, minutesText, secondsText } from './dates.js';
 import { formatPace, normalisePace, workoutTotals, STEP_TYPE_NAMES } from './runs.js';
 import { enrich, stretchGap, steadyRun } from './trace.js';
 import { intervalRows } from './laps.js';
@@ -15,7 +15,7 @@ const clock = (sec) => {
   const s = Math.round(sec); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60;
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`;
 };
-const mins = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}min` : `${m} min`; };
+const mins = secondsText;
 
 // One readable line per planned step (no Garmin syntax).
 function stepText(step) {
@@ -156,7 +156,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
     L.push('', 'PREVIOUS 14 DAYS');
     for (const x of recent) {
       const a = x.result?.activity;
-      const bits = [a?.km != null ? `${Number(a.km).toFixed(2)} km` : x.result?.km ? `${x.result.km} km` : '', a?.seconds ? clock(a.seconds) : x.result?.minutes ? `${x.result.minutes} min` : '', a?.pace ? pace(a.pace) : '', a?.avgHr ? `HR ${a.avgHr}` : ''].filter(Boolean);
+      const bits = [a?.km != null ? `${Number(a.km).toFixed(2)} km` : x.result?.km ? `${x.result.km} km` : '', a?.seconds ? clock(a.seconds) : x.result?.minutes ? minutesText(x.result.minutes) : '', a?.pace ? pace(a.pace) : '', a?.avgHr ? `HR ${a.avgHr}` : ''].filter(Boolean);
       L.push(`- ${formatDay(x.date)}: ${x.unplanned ? (a?.name || 'Unplanned run') : x.run?.name || 'Run'}${bits.length ? `, ${bits.join(', ')}` : ''}`);
     }
     if (strength.length) L.push(`- Strength sessions in the last 7 days: ${strength.length} (${strength.map((x) => formatDay(x.date, { weekday: 'short' })).join(', ')})`);
