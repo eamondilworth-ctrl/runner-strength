@@ -238,13 +238,16 @@ export function createPlanner(ctx) {
       <div class="ov-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <div class="ov-line"><span>Runs</span><strong>${t.run.completed.count}/${t.run.planned.count}</strong></div>
       <div class="ov-line"><span>Strength</span><strong>${t.strength.completed.count}/${t.strength.planned.count}</strong></div>
-      <div class="ov-line"><span>Distance</span><strong>${km} km</strong></div>
+      <div class="ov-line"><span>Distance</span><strong>${t.run.planned.km ? `${km} / ${t.run.planned.km} km` : `${km} km`}</strong></div>
       <div class="ov-line"><span>Time</span><strong>${minutesText(t.run.completed.minutes)}</strong></div>
       ${rt ? `<div class="ov-line ride"><span>Rides</span><strong>${rt.n ? `${rt.n} · ${kmText(rt.km)} km` : '–'}</strong></div>` : ''}
     </div>`;
   }
-  const monthKm = (month) => Math.round(monthSessions(planner, month).filter((s) => s.type === 'run' && s.status === 'completed')
+  // Completed run km (watch distance, else the plan's) for one week or month.
+  const kmOf = (list) => Math.round(list.filter((s) => s.type === 'run' && s.status === 'completed')
     .reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
+  const weekKmDone = (ws) => kmOf(sessionsInWeek(planner, ws));
+  const monthKm = (month) => kmOf(monthSessions(planner, month));
 
   function renderWeek() {
     const start = ui.weekStart;
@@ -260,7 +263,7 @@ export function createPlanner(ctx) {
     const wkRides = rideTotals(ridesBetween(rides, start, addDays(start, 6)));
     const moRides = rideTotals(ridesBetween(rides, `${sel.slice(0, 7)}-01`, `${sel.slice(0, 7)}-31`));
     const showRides = wkRides.n > 0 || moRides.n > 0;
-    const kmDone = Math.round(done.filter((s) => s.type === 'run').reduce((sum, s) => sum + (Number(s.result?.km) || workoutTotals(s.run, easyPace()).km), 0) * 10) / 10;
+    const kmDone = weekKmDone(start);
 
     const strip = dates.map((date) => {
       const list = sessionsOn(planner, date);
@@ -1588,7 +1591,7 @@ export function createPlanner(ctx) {
       const t = weekTotals(planner, ws);
       const label = i === 0 ? 'This week' : i === 1 ? 'Next week' : formatWeekRange(ws);
       return `<section class="ov-week">
-        <div class="ov-head"><h2>${esc(label)}</h2><span>${i < 2 ? `${esc(formatWeekRange(ws))} · ` : ''}${t.run.planned.count} run${t.run.planned.count === 1 ? '' : 's'}${t.run.planned.km ? ` · ${t.run.planned.km} km` : ''} · ${t.strength.planned.count} strength</span></div>
+        <div class="ov-head"><h2>${esc(label)}</h2><span>${i < 2 ? `${esc(formatWeekRange(ws))} · ` : ''}${t.run.planned.count} run${t.run.planned.count === 1 ? '' : 's'}${t.run.planned.km ? ` · ${i === 0 ? `${weekKmDone(ws)} / ` : ''}${t.run.planned.km} km` : ''} · ${t.strength.planned.count} strength</span></div>
         <ul class="glance">${glanceList(ws)}</ul>
       </section>`;
     }).join('');
