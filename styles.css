@@ -749,6 +749,12 @@ body.dragging { overflow: hidden; }
 .act-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
 .act-head strong { font-size: 17px; }
 .act-head span { font-size: 13px; color: var(--muted); }
+.act-head .link-chip { margin-left: auto; flex: none; align-self: center; border: 0; border-radius: 999px; padding: 6px 12px; background: linear-gradient(135deg, var(--ka, #2f6fed), var(--kb, #6a4cf0)); color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }
+.act-head:has(.link-chip) { align-items: center; }
+.link-choice { border-left: 5px solid var(--k, var(--line)); gap: 1px; }
+.link-choice .link-row { display: flex; justify-content: space-between; width: 100%; font-size: 12px; color: var(--muted); font-weight: 700; }
+.link-choice .link-row em { font-style: normal; color: var(--k, var(--ink)); }
+.link-choice .link-name { font-size: 15px; }
 .act-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
 .act-stat span { display: block; font-size: 12px; color: var(--muted); }
 .act-stat strong { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
