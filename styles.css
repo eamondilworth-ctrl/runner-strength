@@ -1371,3 +1371,10 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .tot-tile span { display: block; font-size: 11px; font-weight: 650; color: var(--muted); }
 .tot-tile strong { display: block; margin-top: 1px; font-size: 17px; font-weight: 750; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (prefers-color-scheme: dark) { .tot-ride { color: var(--k-ride-b); } }
+
+/* Finished run card: what was run is the headline, the plan is a small tag */
+.wc-done { font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.wc-planned { margin-top: 2px; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--soft); }
+.workout-card .wc-done { color: #fff; }
+.workout-card .wc-result { font-size: 14px; }
+.workout-card .wc-planned { color: rgba(255,255,255,.78); background: rgba(255,255,255,.16); }

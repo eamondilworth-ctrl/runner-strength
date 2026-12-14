@@ -1,6 +1,8 @@
 // Route map and per-run charts for a completed run, drawn as inline SVG from the
 // thinned points the Worker returns: [{ km, t, hr, v, lat, lng, alt, cad, w, g }].
 
+import { secondsText } from './dates.js';
+
 const W = 320;
 const fmtPace = (sec) => { const s = Math.round(sec); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export const paceOf = (v) => (v != null && v >= 1 ? 1000 / v : null); // m/s → s/km; slower than 16:40/km counts as stopped
@@ -200,7 +202,7 @@ export function routeSvg(points) {
 // GPS points for the street map, [[lat, lng], ...].
 export const routeLatLngs = (points) => (points || []).filter((p) => p.lat != null && p.lng != null).map((p) => [p.lat, p.lng]);
 
-const fmtMin = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+const fmtMin = secondsText;
 
 // Time in each heart-rate zone as one stacked bar plus a labelled row per zone.
 export function zonesHtml(zones) {

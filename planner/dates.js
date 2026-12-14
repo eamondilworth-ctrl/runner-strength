@@ -30,3 +30,12 @@ export function formatWeekRange(start) {
   const b = formatDay(end, { day: 'numeric', month: 'short', year: 'numeric' });
   return `${a} – ${b}`;
 }
+
+// One way to write a duration everywhere in the app: "45 min", "1 h", "1 h 22 min".
+export function minutesText(min) {
+  const m = Math.round(Number(min) || 0);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60); const r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+export const secondsText = (sec) => minutesText((Number(sec) || 0) / 60);

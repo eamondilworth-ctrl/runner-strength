@@ -2,7 +2,7 @@
 // HTML strings with data-action buttons, handled by app.js's click listener.
 
 import {
-  todayInSydney, weekStartOf, weekDates, addDays, formatDay, formatWeekRange, DAY_NAMES, DAY_SHORT, dayIndex, isDate, daysBetween,
+  todayInSydney, weekStartOf, weekDates, addDays, formatDay, formatWeekRange, DAY_NAMES, DAY_SHORT, dayIndex, isDate, daysBetween, minutesText, secondsText,
 } from './dates.js';
 import {
   PLANNER_KEY, loadPlanner, availabilityFor, setDayOverride, UNSET_MINUTES, sessionsOn, sessionsInWeek,
@@ -12,7 +12,7 @@ import {
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
-  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, formatDuration, NOTES_MAX,
+  workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, NOTES_MAX,
 } from './runs.js';
 import { buildPrompt, parsePlan, planStart, replaceable } from './importer.js';
 import { syncProblem } from './sync.js';
@@ -83,7 +83,6 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // Small render helpers
   // -------------------------------------------------------------------------
-  const minutesText = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`);
   const pill = (text, tone = '') => `<span class="pill ${tone}">${esc(text)}</span>`;
   const statusPill = (s) => (s.status === 'completed' ? pill('Completed', 'done') : s.status === 'skipped' ? pill('Skipped', 'skipped') : pill('Planned'));
   function syncPill(s) {
@@ -181,14 +180,17 @@ export function createPlanner(ctx) {
     const m = cardMeta(s);
     const done = s.status === 'completed';
     const w = done && s.type === 'strength' && s.result?.watch;
-    const result = w ? `<span class="wc-result">✓ ${[w.seconds ? minutesText(Math.round(w.seconds / 60)) : '', w.avgHr ? `avg ${w.avgHr} bpm` : '', w.calories ? `${w.calories} kcal` : ''].filter(Boolean).join(' · ')}</span>`
-      : done && s.type === 'run' && s.result && (s.result.minutes || s.result.km)
-      ? `<span class="wc-result">${s.result.activity ? '✓ ' : 'Actual: '}${[s.result.minutes ? `${s.result.minutes} min` : '', s.result.km ? `${s.result.activity ? actKm(s.result.km) : s.result.km} km` : '', s.result.activity?.pace ? `${formatPace(s.result.activity.pace)} /km` : '', s.result.activity?.avgHr ? `${s.result.activity.avgHr} bpm` : '', s.result.effort ? `effort ${s.result.effort}/10` : ''].filter(Boolean).join(' · ')}</span>` : '';
+    // A finished run: what was run is the headline, the plan drops to a small tag.
+    const r = done && s.type === 'run' && s.result && (s.result.minutes || s.result.km) ? s.result : null;
+    const ranHead = r ? [r.km ? `${r.activity ? actKm(r.km) : r.km} km` : '', r.minutes ? minutesText(r.minutes) : ''].filter(Boolean).join(' · ') : '';
+    const ranSub = r ? [r.activity?.pace ? `${formatPace(r.activity.pace)} /km` : '', r.activity?.avgHr ? `${r.activity.avgHr} bpm` : '', r.effort ? `effort ${r.effort}/10` : ''].filter(Boolean).join(' · ') : '';
+    const result = w ? `<span class="wc-result">✓ ${[w.seconds ? secondsText(w.seconds) : '', w.avgHr ? `avg ${w.avgHr} bpm` : '', w.calories ? `${w.calories} kcal` : ''].filter(Boolean).join(' · ')}</span>`
+      : r ? `<span class="wc-done">${esc(ranHead)}</span>${ranSub ? `<span class="wc-result">${esc(ranSub)}</span>` : ''}<span class="wc-planned">Planned ${esc(m)}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', s.status === 'completed' ? '' : syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">
         <span class="wc-title">${esc(sessionTitle(s))}</span>
-        <span class="wc-when">${esc(m)}</span>
+        ${r ? '' : `<span class="wc-when">${esc(m)}</span>`}
         ${!done && s.type === 'run' && s.run?.notes ? `<span class="wc-goal">${esc(goalText(s.run.notes))}</span>` : ''}
         ${result}
         ${pills.trim() ? `<span class="plan-card-pills">${pills}</span>` : ''}
@@ -230,7 +232,7 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   // Home Totals card body for one period (week or month): distance done of
   // planned with a bar, then runs, strength and time. t: weekTotals/monthTotals shape.
-  const hmShort = (min) => { const m = Math.round(min || 0); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
+  const hmShort = minutesText;
   function totalsBody(t, km, rt) {
     const planned = t.run.planned.km;
     const pct = planned ? Math.min(100, Math.round((km / planned) * 100)) : 0;
@@ -546,7 +548,7 @@ export function createPlanner(ctx) {
     if (act && (!st || (st.error && Date.now() - st.at > 30000))) loadStreams(act.id);
     const watch = !isRun && s.status === 'completed' && s.result?.watch;
     const watchLine = watch ? ` · ⌚ ${[watch.seconds ? minutesText(Math.round(watch.seconds / 60)) : '', watch.avgHr ? `avg ${watch.avgHr} bpm` : '', watch.maxHr ? `max ${watch.maxHr}` : '', watch.calories ? `${watch.calories} kcal` : ''].filter(Boolean).join(' · ')}` : '';
-    const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${watchLine}${s.result.minutes ? ` · ${s.result.minutes} min` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
+    const result = act ? actualBox(s, act) : s.result && s.status !== 'planned' ? `<div class="result-box"><strong>${s.status === 'completed' ? 'Completed' : 'Skipped'}</strong>${watchLine}${s.result.minutes ? ` · ${minutesText(s.result.minutes)}` : ''}${s.result.km ? ` · ${s.result.km} km` : ''}${s.result.effort ? ` · effort ${s.result.effort}/10` : ''}${s.result.feel ? ` · ${feelText[s.result.feel]}` : ''}${s.result.note ? `<p>${esc(s.result.note)}</p>` : ''}</div>` : '';
     const primary = isRun
       ? `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-send-one" data-id="${s.id}" ${ui.sending.has(s.id) ? 'disabled' : ''}>${syncStatus(planner, s) === 'sent' ? 'Send again' : syncStatus(planner, s) === 'update' ? 'Send update to Intervals' : 'Send to Intervals'}</button>` : ''}`
       : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(strengthKey(s), s.strength.programWeek).complete ? 'Resume' : 'Start'} ${s.strength.custom ? "session" : `Strength ${s.strength.session}`} →</button>` : ''}`;
@@ -705,11 +707,11 @@ export function createPlanner(ctx) {
       return `<button type="button" class="night-tile ${key}" data-action="pl-open-recovery" data-key="${key}" aria-label="${label} trend"><span class="nt-label"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>${label}</span><strong>${value || '–'}</strong>${rangeMeter(raw, r)}<small>${sub}</small></button>`;
     };
     const usual = (key, f) => { const r = usualRange(planner.wellness, key, date); return r ? `Usual ${f(r.lo)}–${f(r.hi)}` : '&nbsp;'; };
-    const hShort = (v) => `${Math.floor(v / 3600)}h${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
+    const hShort = secondsText;
     return `<section class="night-card" aria-label="${esc(title)}">
       <span class="night-head"><span>${esc(title)}</span><button type="button" class="night-more" data-action="pl-open-recovery">Trends ›</button></span>
       <span class="night-tiles ${w.bb != null ? 'four' : ''}">
-        ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep) : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
+        ${tile('sleep', 'Sleep', w.sleep ? sleepText(w.sleep).replace(/ (h|min)\b/g, '<em>$1</em>') : '', w.score ? `Score ${Math.round(w.score)}` : usual('sleep', hShort))}
         ${tile('hrv', 'HRV', w.hrv ? `${Math.round(w.hrv)}<em>ms</em>` : '', usual('hrv', Math.round))}
         ${tile('rhr', w.bb != null ? 'RHR' : 'Resting HR', w.rhr ? `${Math.round(w.rhr)}<em>bpm</em>` : '', usual('rhr', Math.round))}
         ${w.bb != null ? tile('bb', 'Charged', `${Math.round(w.bb)}`, usual('bb', Math.round)) : ''}
@@ -1040,7 +1042,7 @@ export function createPlanner(ctx) {
     const planned = workoutTotals(s.run, easyPace());
     return sheetWrap('How did it go?', `<p class="sheet-note">Planned ${minutesText(planned.minutes)} · about ${planned.km} km. Actual results are stored separately from the plan.</p>
       <div class="form-grid">
-        <label class="field"><span>Duration (min)</span>${picker('data-fb="minutes"', range(1, 300, 1), r.minutes ?? '', (v) => `${v} min`, `– (planned ${planned.minutes})`)}</label>
+        <label class="field"><span>Duration (min)</span>${picker('data-fb="minutes"', range(1, 300, 1), r.minutes ?? '', (v) => minutesText(v), `– (planned ${minutesText(planned.minutes)})`)}</label>
         <label class="field"><span>Distance (km)</span>${picker('data-fb="km"', KM_VALUES, r.km ?? '', (v) => `${v} km`, `– (planned ${kmText(planned.km)})`)}</label>
         <label class="field"><span>Compared with plan</span><select data-fb="feel"><option value="">–</option>${[['easier', 'Easier than expected'], ['expected', 'As expected'], ['harder', 'Harder than expected']].map(([v, l]) => `<option value="${v}" ${r.feel === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>Effort (1-10)</span><select data-fb="effort"><option value="">–</option>${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}" ${Number(r.effort) === i + 1 ? 'selected' : ''}>${i + 1}${i === 2 ? ' easy' : i === 6 ? ' hard' : i === 9 ? ' max' : ''}</option>`).join('')}</select></label>
@@ -1162,7 +1164,7 @@ export function createPlanner(ctx) {
     const w = ui.builder.workout;
     const t = workoutTotals(w, easyPace());
     const problems = validateWorkout(w);
-    return `<div class="preview-totals"><strong>${t.timeEstimate ? 'About ' : ''}${minutesText(t.minutes)}</strong> <span>(${formatDuration(t.seconds)}) · about ${t.km} km</span></div>
+    return `<div class="preview-totals"><strong>${t.timeEstimate ? 'About ' : ''}${minutesText(t.minutes)}</strong> <span>· about ${t.km} km</span></div>
       <p class="sheet-note">${t.timeEstimate ? 'Estimate: some steps are by distance, so time depends on your pace. ' : ''}Includes warmup, every repetition, every recovery and cooldown.</p>
       ${problems.length ? `<ul class="problems">${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
       ${stepsPreview(w)}
@@ -1373,7 +1375,7 @@ export function createPlanner(ctx) {
   const STAT_TABS = [['summary', 'Summary'], ['recovery', 'Recovery'], ['running', 'Running'], ['strength', 'Strength']];
   const shortDate = (d) => formatDay(d, { day: 'numeric', month: 'short' });
   const weekLabel = (start, i, n) => (i === n - 1 ? 'This wk' : `${Number(start.slice(8))}/${Number(start.slice(5, 7))}`);
-  const hm = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`; };
+  const hm = secondsText;
   const strengthDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : todayInSydney(new Date(iso)));
   const metricSwitch = (chart, list, on) => `<div class="segmented stat-metric ${list.length === 3 ? 'three' : ''}" role="tablist">${list.map(([k, l]) => `<button type="button" role="tab" class="${on === k ? 'on' : ''}" data-action="pl-stat-metric" data-chart="${chart}" data-metric="${k}" aria-selected="${on === k}">${l}</button>`).join('')}</div>`;
   const pick = (chart, n) => { const i = ui.statPick?.[chart]; return Number.isInteger(i) && i >= 0 && i < n ? i : n - 1; };
@@ -1410,7 +1412,7 @@ export function createPlanner(ctx) {
     if (!days.some((d) => planner.wellness?.[d])) return '';
     const cell = (key, d, f) => { const v = planner.wellness?.[d]?.[key]; return `<td class="${key}" data-action="pl-open-recovery" data-key="${key}">${v ? f(v) : '–'}</td>`; };
     const hasBB = Object.values(planner.wellness || {}).some((w) => w?.bb != null);
-    const hm2 = (v) => `${Math.floor(v / 3600)}h ${String(Math.round((v % 3600) / 60) % 60).padStart(2, '0')}`;
+    const hm2 = secondsText;
     return `<section class="stat-card">
         <div class="stat-head"><h2>Last 7 nights</h2><span>Tap a column for its chart</span></div>
         <table class="stat-table wk-table">

@@ -3,7 +3,7 @@
 // Intervals files Garmin's sleep under the morning you woke up, so the run's
 // own date holds the night before it.
 
-import { addDays } from './dates.js';
+import { addDays, secondsText } from './dates.js';
 
 export const WELLNESS_DAYS = 56; // how much the app asks for each time (the Worker allows 62)
 export const KEEP_DAYS = 182; // how much it keeps, for the trends on the Overview tab
@@ -45,7 +45,7 @@ export function wellnessFor(wellness, date) {
   };
 }
 
-export const sleepText = (sec) => { if (!sec) return '–'; const m = Math.round(sec / 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+export const sleepText = (sec) => (sec ? secondsText(sec) : '–');
 
 // Plain-text lines for the run export.
 export function wellnessLines(w) {
