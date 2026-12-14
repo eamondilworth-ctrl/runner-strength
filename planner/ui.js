@@ -1599,7 +1599,7 @@ export function createPlanner(ctx) {
         ${noticeHtml()}
         <h1 class="visually-hidden">Plan</h1>
         <div class="plan-head">${toggle}<button type="button" class="info-button ${ui.planHint ? 'on' : ''}" data-action="pl-plan-hint" aria-label="How to use the plan" aria-expanded="${ui.planHint ? 'true' : 'false'}">i</button></div>
-        ${ui.planHint ? `<p class="hint plan-hint">Tap a day to open it.${mode === 'month' ? '' : ' Hold a session to drag it to another day. Swipe it right to mark it done, or left to delete.'}</p>` : ''}
+        ${ui.planHint ? `<p class="hint plan-hint">Tap a day to open it.${mode === 'month' ? '' : ' Hold a session to drag it to another day, or onto another planned one to swap. Swipe it right to mark it done, or left to delete.'}</p>` : ''}
         ${mode === 'month' ? monthCalendar() : `
         ${weeks}
         <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>`}
@@ -2560,10 +2560,34 @@ export function createPlanner(ctx) {
   // Desktop drag-and-drop between days (mobile uses "Move to another day").
   // Drag a session to another day. Mouse: native drag and drop. Touch: press
   // and hold for a moment, then drag; a quick swipe still scrolls the page.
+  // Dropping a planned workout on a day that already has a planned workout of
+  // the same kind (run on run, strength on strength) swaps their days. Done or
+  // skipped workouts never swap; anything else just moves as before.
+  function swapPartner(s, date) {
+    if (s.status !== 'planned') return null;
+    const same = sessionsOn(planner, date).filter((x) => x.id !== s.id && x.type === s.type);
+    return same.length === 1 && same[0].status === 'planned' ? same[0] : null;
+  }
   function moveByDrag(id, date) {
     const s = planner.sessions[id];
     if (!s || !date || s.date === date) return;
-    actions['pl-move-to']({ dataset: { id, date } });
+    const other = swapPartner(s, date);
+    if (!other) { actions['pl-move-to']({ dataset: { id, date } }); return; }
+    const from = s.date;
+    moveSession(planner, s.id, date);
+    moveSession(planner, other.id, from);
+    ui.selectedDate = date; if (!weekDates(ui.weekStart).includes(date)) ui.weekStart = weekStartOf(date);
+    const sent = [s, other].filter((x) => x.type === 'run' && x.sync?.sentHash);
+    const day = (d) => formatDay(d, { weekday: 'short', day: 'numeric' });
+    const swapped = `Swapped: ${sessionTitle(s)} → ${day(date)}, ${sessionTitle(other)} → ${day(from)}.`;
+    ui.sheet = null;
+    notify(`${swapped}${sent.length && !configured() ? ' Send again to update Intervals.' : sent.length ? ' Updating Intervals…' : ''}`);
+    commit();
+    const toSend = sent.filter((x) => x.status === 'planned' && x.date >= today() && !['sent', 'conflict'].includes(syncStatus(planner, x)));
+    if (!configured() || !toSend.length) return;
+    sendSessions(toSend).then((r) => {
+      notify(`${swapped} ${r.failed || r.conflict ? sendMessage(r) : 'Intervals updated.'}`, r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
+    });
   }
   function attachDrag(root) {
     attachTrace(root);
