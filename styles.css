@@ -1355,3 +1355,19 @@ details.more-options[open] summary { margin-bottom: 6px; }
   .lib-tile .figure polyline, .lib-tile .figure line[data-part], .lib-sheet .figure polyline, .lib-sheet .figure line[data-part] { stroke: var(--kb); }
   .lib-tile .figure circle[data-part="head"], .lib-sheet .figure circle[data-part="head"] { fill: var(--kb); }
 }
+
+/* Home Totals: Week | Month switch, distance done of planned, three tiles. */
+.tot-head-right { display: flex; align-items: center; gap: 8px; }
+.segmented.tot-switch { padding: 3px; border-radius: 10px; }
+.segmented.tot-switch button { min-height: 0; padding: 5px 12px; font-size: 13px; }
+.tot-dist { display: flex; align-items: baseline; gap: 6px; margin: 10px 0 6px; }
+.tot-dist strong { font-size: 28px; font-weight: 780; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tot-dist span { font-size: 15px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tot-ride { margin-left: auto; font-style: normal; font-size: 13px; font-weight: 700; color: var(--k-ride); white-space: nowrap; }
+.tot-bar { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.tot-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--k-easy-a), var(--k-easy-b)); }
+.tot-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.tot-tile { min-width: 0; padding: 7px 10px; border-radius: 12px; background: var(--track); text-align: center; }
+.tot-tile span { display: block; font-size: 11px; font-weight: 650; color: var(--muted); }
+.tot-tile strong { display: block; margin-top: 1px; font-size: 17px; font-weight: 750; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) { .tot-ride { color: var(--k-ride-b); } }

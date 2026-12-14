@@ -1,5 +1,6 @@
-// Browser check: the Plan tab's "This week" header and the Home Totals card
-// show run distance as done / planned (e.g. "21 / 42.4 km"). iPhone size.
+// Browser check: the Plan tab's "This week" header shows run distance as
+// done / planned ("21 / 42.4 km"); the Home Totals card shows one period at a
+// time (Week | Month switch) as "21 of 42.4 km" with a bar. iPhone size.
 // Run: python3 -m http.server 8123 (in repo root), then node tests/week-km.mjs
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -37,11 +38,20 @@ await ctx.addInitScript((planner) => {
 const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
 await page.goto(BASE);
-await page.waitForSelector('.ov-cols');
-const home = await page.locator('.ov-col').first().locator('.ov-line', { hasText: 'Distance' }).innerText();
-assert.match(home.replace(/\s+/g, ' '), new RegExp(`21 / ${planned} km`));
-await page.locator('.home-overview').scrollIntoViewIfNeeded();
-await shot('home-totals');
+await page.waitForSelector('.tot-dist');
+const dist = async () => (await page.locator('.tot-dist').innerText()).replace(/\s+/g, ' ');
+assert.equal(await dist(), `21 of ${planned} km`);
+assert.match((await page.locator('.tot-tiles').innerText()).replace(/\s+/g, ' '), /Runs 2\/5 Strength 0\/1 Time/);
+const box = await page.locator('.tot-dist').boundingBox();
+assert.ok(box.height < 45, 'distance on one line');
+await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+await shot('home-week');
+await page.click('[data-action="pl-tot-mode"][data-mode="month"]');
+assert.equal(await page.locator('[data-action="pl-tot-mode"][data-mode="month"]').getAttribute('aria-selected'), 'true');
+assert.match(await dist(), /^\d+(\.\d)? of [\d.]+ km$/);
+await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+await shot('home-month');
+await page.click('[data-action="pl-tot-mode"][data-mode="week"]');
 
 await page.click('.tab[data-view="plan"]');
 await page.waitForSelector('.ov-week .ov-head');
