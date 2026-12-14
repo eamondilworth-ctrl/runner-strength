@@ -20,7 +20,7 @@ import { testConnection, sendEvents, deleteEvents, getPasscode, setPasscode, fet
 import { mergeWellness, wellnessFor, sleepText, WELLNESS_DAYS } from './wellness.js';
 import { routeSvg, routeLatLngs, chartsHtml, pointAt, readout, enrich, steadyRun } from './trace.js';
 import { loadSummary, loadNote, HISTORY_DAYS } from './load.js';
-import { matchActivities, matchStrength, refreshLinked, slimLaps, slimActivity, dropOldLaps, LAPS_KEEP_DAYS, LOOKBACK_DAYS } from './activities.js';
+import { matchActivities, matchStrength, refreshLinked, slimLaps, slimActivity, dropOldLaps, LAPS_KEEP_DAYS, LOOKBACK_DAYS, linkCandidates, moveActivity, unlinkActivity } from './activities.js';
 import { runReport } from './export.js';
 import { intervalRows, sumLaps, LAP_FILTERS } from './laps.js';
 import { HISTORY_STORE_KEY, readHistory, mergeHistory, nextBackfillWindow, backfillProgress, monthGroups } from './history.js';
@@ -386,6 +386,7 @@ export function createPlanner(ctx) {
           ${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-swap-to" data-id="${s.id}" data-fav="${f.id}">★ ${esc(f.run.name)}</button>`).join('')}</div>`);
       }
       case 'feedback': return sheetFeedback(s);
+      case 'link': return sheetLink(s);
       case 'time': return sheetWrap('Start time', `<p class="sheet-note">Optional. Leave it empty for any time that day.</p>
         <label class="field inline"><span>Start time</span><input type="time" value="${esc(s.time)}" data-session-time="${s.id}"/></label>
         <button type="button" class="primary-button full" data-action="pl-open" data-id="${s.id}">Done</button>`);
@@ -566,7 +567,9 @@ export function createPlanner(ctx) {
       '<hr/>',
       s.status !== 'completed' ? (isRun ? item('pl-sheet', 'Mark completed…', 'data-kind="feedback"') : item('pl-status', 'Mark completed', 'data-status="completed"')) : (isRun ? item('pl-sheet', 'Edit feedback', 'data-kind="feedback"') : ''),
       s.status !== 'skipped' ? item('pl-status', 'Skip', 'data-status="skipped"') : '',
-      s.status !== 'planned' ? item('pl-status', s.result?.activity ? 'Unlink watch run (back to planned)' : 'Back to planned', 'data-status="planned"') : '',
+      act ? item('pl-sheet', s.unplanned ? 'Link to a planned run…' : 'Link to a different planned run…', 'data-kind="link"') : '',
+      act && !s.unplanned ? item('pl-unlink', 'Unlink (keep as unplanned run)') : '',
+      s.status !== 'planned' && !act ? item('pl-status', 'Back to planned', 'data-status="planned"') : '',
       isRun ? item('pl-sheet', 'Copy Intervals text', 'data-kind="text"') : '',
       '<hr/>',
       item('pl-remove', ui.confirmRemove === s.id ? 'Tap again to remove' : 'Remove from plan', '', 'danger'),
@@ -576,6 +579,21 @@ export function createPlanner(ctx) {
     return sheetWrap(sessionTitle(s), `${act ? `${result}<h3 class="sheet-sub">Planned</h3>${details}` : `${details}${result}`}
       ${primary}
       ${!isRun && s.status === 'completed' ? '<p class="sheet-note">Your strength log keeps its own history. Changing this calendar entry never edits it.</p>' : ''}`, false, menuButton, `${isRun ? `themed ${kindCls(s)}` : ''}${act ? ' full' : ''}`);
+  }
+
+  // Pick a planned run for a watch run to fill (a free run that became the long run).
+  function sheetLink(s) {
+    const act = s?.result?.activity;
+    if (!act) return '';
+    const list = linkCandidates(planner, s.id, { pace: easyPace() });
+    const day = (d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => esc(formatDay(d, opts));
+    const sentAny = list.some((c) => planner.sessions[c.id]?.sync?.sentHash);
+    const rows = list.map((c) => `<button type="button" class="choice link-choice kind-${esc(c.kind || 'easy')}" data-action="pl-link-to" data-id="${s.id}" data-to="${c.id}">
+        <span class="link-row"><span>${day(c.date)}${c.date === act.date ? ' · same day' : ''}</span>${c.best ? '<em>Closest</em>' : ''}</span>
+        <span class="link-name">${esc(c.name)}</span>
+        <small>Planned about ${kmText(c.km)} km · ${minutesText(c.minutes)}</small></button>`).join('');
+    return sheetWrap('Link to a planned run', `<p class="sheet-note">Your ${act.km != null ? `${actKm(act.km)} km ` : ''}run on ${day(act.date, { weekday: 'long' })} fills the run you pick, which moves to ${day(act.date, { weekday: 'short' })} and is marked done.${sentAny ? ' Its planned workout comes off Intervals and your watch.' : ''}</p>
+      ${list.length ? `<div class="choice-list">${rows}</div>` : '<p class="sheet-note"><strong>No planned runs within a week of this run.</strong></p>'}`);
   }
 
   // An older run from the history list: same pop-up as a planned run's watch
@@ -657,7 +675,7 @@ export function createPlanner(ctx) {
         : (s.hist ? ui.histLaps.get(act.id) === 'loading' : ui.lapsLoading.has(s.id)) ? '<p class="sheet-note">Loading splits…</p>' : '<p class="sheet-note">No splits from the watch for this run.</p>';
     return `<div class="act-box" data-act="${esc(act.id)}">
       <div class="segmented three act-tabs" role="tablist">${tabBtn('overview', 'Overview')}${tabBtn('splits', 'Splits')}${tabBtn('charts', 'Charts')}</div>
-      <div class="act-head"><strong>${s.hist ? 'Completed' : s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}</span></div>
+      <div class="act-head"><strong>${s.hist ? 'Completed' : s.unplanned ? 'Unplanned run' : 'Completed'}</strong><span>${esc(act.device || 'From your watch')}${when ? ` · ${esc(when)}` : ''}${!s.hist && s.result?.plannedDate && s.result.plannedDate !== s.date ? ` · planned ${esc(formatDay(s.result.plannedDate, { weekday: 'short' }))}` : ''}</span>${!s.hist && s.unplanned ? `<button type="button" class="link-chip" data-action="pl-sheet" data-kind="link" data-id="${s.id}">Link to plan</button>` : ''}</div>
       ${tab === 'overview' ? overview : tab === 'splits' ? splits : traceBlock(act, 'charts', s)}
       <div class="act-actions">
         <button type="button" class="quiet-button small" data-action="pl-export-run" ${s.hist ? `data-hist="${esc(act.id)}"` : `data-id="${s.id}"`}>Export run</button>
@@ -2121,6 +2139,34 @@ export function createPlanner(ctx) {
     },
     'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
+    'pl-link-to': async (b) => {
+      const from = planner.sessions[b.dataset.id];
+      const restore = from && !from.unplanned ? from.id : null;
+      const r = moveActivity(planner, b.dataset.id, b.dataset.to);
+      if (!r) { notify('Could not link that run.', 'warn'); ctx.render(); return; }
+      const t = r.session;
+      ui.menu = false; ui.actTab = 'overview'; ui.selectedDate = t.date;
+      if (!weekDates(ui.weekStart).includes(t.date)) ui.weekStart = weekStartOf(t.date);
+      ui.sheet = { kind: 'session', id: t.id };
+      const moved = t.result.plannedDate ? ` Moved from ${formatDay(t.result.plannedDate, { weekday: 'long' })}.` : '';
+      notify(`Linked to ${t.run.name}.${moved}`);
+      commit();
+      if (restore) autoSend(restore);
+      if (r.removedEvent && configured()) {
+        const d = await processDeletes();
+        notify(d.ok ? `Linked to ${t.run.name}.${moved} Planned workout removed from Intervals.` : `Linked to ${t.run.name}. The planned workout is still on Intervals (${d.error}). Use “Remove now” on Home to retry.`, d.ok ? 'ok' : 'warn');
+        ctx.render();
+      }
+    },
+    'pl-unlink': (b) => {
+      const s = planner.sessions[b.dataset.id];
+      const u = unlinkActivity(planner, b.dataset.id);
+      if (!u) return;
+      ui.menu = false; ui.sheet = { kind: 'session', id: u.id };
+      notify(`Unlinked. ${s.run.name} is back to planned on ${formatDay(s.date, { weekday: 'long' })}.`);
+      commit();
+      autoSend(s.id);
+    },
     'pl-status': (b) => {
       setStatus(planner, b.dataset.id, b.dataset.status);
       ui.menu = false; commit();

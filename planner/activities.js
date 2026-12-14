@@ -9,7 +9,7 @@
 // Runs the person unlinked or removed are remembered in planner.ignoredActivities
 // so they are never matched again.
 
-import { addSession, sessionsOn } from './model.js';
+import { addSession, sessionsOn, externalId } from './model.js';
 import { workoutTotals } from './runs.js';
 import { addDays } from './dates.js';
 
@@ -141,18 +141,100 @@ export function matchActivities(planner, activities, { today, addUnplanned = tru
       continue;
     }
     if (!addUnplanned || !act.date) continue;
-    const minutes = Math.max(1, Math.round((act.seconds || 60) / 60));
-    const added = addSession(planner, {
-      date: act.date,
-      time: String(act.start || '').slice(11, 16),
-      type: 'run',
-      run: { name: act.name, kind: 'easy', notes: '', steps: [{ id: `u${act.id}`, type: 'run', label: 'Run', measure: { by: 'time', seconds: minutes * 60 }, pace: null }] },
-    });
-    added.unplanned = true;
-    linkActivity(planner, added.id, act);
+    const added = addUnplannedRun(planner, act);
     out.added.push({ id: added.id, activityId: act.id });
   }
   return out;
+}
+
+// A watch run with no plan behind it gets its own completed calendar entry.
+function addUnplannedRun(planner, act, result) {
+  const minutes = Math.max(1, Math.round((act.seconds || 60) / 60));
+  const added = addSession(planner, {
+    date: act.date,
+    time: String(act.start || '').slice(11, 16),
+    type: 'run',
+    run: { name: act.name, kind: 'easy', notes: '', steps: [{ id: `u${act.id}`, type: 'run', label: 'Run', measure: { by: 'time', seconds: minutes * 60 }, pace: null }] },
+  });
+  added.unplanned = true;
+  linkActivity(planner, added.id, act);
+  if (result) for (const k of ['effort', 'feel', 'note']) if (result[k] != null) added.result[k] = result[k];
+  return added;
+}
+
+// ---------------------------------------------------------------------------
+// Linking by hand: a watch run can be moved onto a planned run (a free run that
+// turned into the week's long run), moved to another one, or unlinked again.
+// ---------------------------------------------------------------------------
+export const LINK_WINDOW_DAYS = 7;
+
+// Planned runs a watch run could fill: still planned, not linked, within a
+// week either side of the run. Nearest in distance first is marked best.
+export function linkCandidates(planner, fromId, { days = LINK_WINDOW_DAYS, pace } = {}) {
+  const from = planner.sessions[fromId];
+  const act = from?.result?.activity;
+  if (!act?.date) return [];
+  const lo = addDays(act.date, -days); const hi = addDays(act.date, days);
+  const list = Object.values(planner.sessions)
+    .filter((s) => s.id !== fromId && s.type === 'run' && !s.unplanned && s.status === 'planned' && !linkedActivityId(s) && s.date >= lo && s.date <= hi)
+    .map((s) => ({ s, totals: workoutTotals(s.run, pace) }))
+    .sort((a, b) => String(a.s.date).localeCompare(String(b.s.date)) || String(a.s.time || '').localeCompare(String(b.s.time || '')));
+  if (act.km != null && list.length) {
+    const best = list.reduce((m, c) => (Math.abs(c.totals.km - act.km) < Math.abs(m.totals.km - act.km) ? c : m));
+    best.best = true;
+  }
+  return list.map(({ s, totals, best }) => ({ id: s.id, date: s.date, name: s.run.name, kind: s.run.kind, km: totals.km, minutes: totals.minutes, best: Boolean(best) }));
+}
+
+// Put a session the watch run filled back to how it was planned.
+function backToPlanned(planner, s) {
+  const plannedDate = s.result?.plannedDate;
+  if (plannedDate) s.date = plannedDate;
+  s.status = 'planned';
+  s.result = null;
+}
+
+// Move the watch run on session fromId onto planned session toId. The run's
+// own feedback (effort, feel, note) goes with it. The planned run moves to the
+// day it was actually run (result.plannedDate keeps the planned day). If the
+// planned run was on Intervals, its event is queued for removal so it doesn't
+// stay on the watch calendar: the watch run is already there.
+// Returns { session, removedEvent } or null.
+export function moveActivity(planner, fromId, toId) {
+  const from = planner.sessions[fromId];
+  const to = planner.sessions[toId];
+  const act = from?.result?.activity;
+  if (!act || !to || to.type !== 'run' || fromId === toId || linkedActivityId(to)) return null;
+  const feedback = {};
+  for (const k of ['effort', 'feel', 'note']) if (from.result[k] != null) feedback[k] = from.result[k];
+  if (from.unplanned) delete planner.sessions[fromId];
+  else backToPlanned(planner, from);
+
+  let removedEvent = false;
+  if (to.sync?.sentHash || to.sync?.attempted) {
+    planner.pendingDeletes.push({ externalId: externalId(to), eventId: to.sync.eventId || null, name: to.run.name, date: to.date });
+    to.sync = null;
+    removedEvent = true;
+  }
+  const plannedDate = to.date;
+  if (act.date && act.date !== to.date) to.date = act.date;
+  linkActivity(planner, toId, act);
+  Object.assign(to.result, feedback);
+  if (plannedDate !== to.date) to.result.plannedDate = plannedDate;
+  else delete to.result.plannedDate;
+  return { session: to, removedEvent };
+}
+
+// Take the watch run off a planned session: the session goes back to planned
+// (on its planned day) and the run stays as an unplanned run.
+// Returns the unplanned session, or null.
+export function unlinkActivity(planner, id) {
+  const s = planner.sessions[id];
+  const act = s?.result?.activity;
+  if (!act || s.unplanned) return null;
+  const result = s.result;
+  backToPlanned(planner, s);
+  return addUnplannedRun(planner, act, result);
 }
 
 // Watch strength workouts (Garmin "Strength" -> Intervals WeightTraining) are

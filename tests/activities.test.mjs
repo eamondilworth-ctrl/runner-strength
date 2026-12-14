@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPlanner, addSession, setStatus, removeSession, sessionsOn } from '../planner/model.js';
-import { matchActivities, matchStrength, slimActivity, slimLaps, dropOldLaps } from '../planner/activities.js';
+import { matchActivities, matchStrength, slimActivity, slimLaps, dropOldLaps, linkCandidates, moveActivity, unlinkActivity } from '../planner/activities.js';
 import { makeTemplate } from '../planner/runs.js';
 
 const act = (id, start, minutes, km, extra = {}) => ({ id, type: 'Run', name: 'Morning Run', start_date_local: start, moving_time: minutes * 60, distance: km * 1000, average_heartrate: 150.4, max_heartrate: 172, ...extra });
@@ -158,4 +158,61 @@ test('watch strength workout links to the finished strength session that day', (
   assert.equal(Object.keys(q.sessions).length, 1);
   // Runs never pick up strength workouts
   assert.deepEqual(matchActivities(q, [w], { today: '2026-12-10' }), { matched: [], added: [] });
+});
+
+test('a free run can be linked to a planned run later in the week, and unlinked again', () => {
+  const p = emptyPlanner();
+  const easy = addSession(p, { date: '2026-12-17', type: 'run', run: makeTemplate('easy') });
+  const long = addSession(p, { date: '2026-12-20', type: 'run', run: makeTemplate('long') });
+  long.sync = { sentHash: 'h', eventId: 99 };
+  addSession(p, { date: '2026-12-30', type: 'run', run: makeTemplate('long') }); // too far away
+  const r = matchActivities(p, [act('free', '2026-12-15T06:00:00', 110, 18.2)], { today: '2026-12-15' });
+  const freeId = r.added[0].id;
+  p.sessions[freeId].result.effort = 6;
+
+  const list = linkCandidates(p, freeId);
+  assert.deepEqual(list.map((c) => c.id), [easy.id, long.id]);
+  assert.equal(list.find((c) => c.best).id, long.id); // closest in distance
+
+  const m = moveActivity(p, freeId, long.id);
+  assert.equal(m.removedEvent, true);
+  assert.equal(p.sessions[freeId], undefined); // the unplanned entry is gone
+  const s = p.sessions[long.id];
+  assert.equal(s.status, 'completed');
+  assert.equal(s.date, '2026-12-15');
+  assert.equal(s.result.plannedDate, '2026-12-20');
+  assert.equal(s.result.activity.id, 'free');
+  assert.equal(s.result.km, 18.2);
+  assert.equal(s.result.effort, 6);
+  assert.equal(s.sync, null);
+  assert.deepEqual(p.pendingDeletes.map((d) => d.eventId), [99]);
+  assert.ok(!p.ignoredActivities.includes('free'));
+  // The next check for runs leaves it where it is.
+  assert.deepEqual(matchActivities(p, [act('free', '2026-12-15T06:00:00', 110, 18.2)], { today: '2026-12-15' }), { matched: [], added: [] });
+
+  const u = unlinkActivity(p, long.id);
+  assert.equal(p.sessions[long.id].status, 'planned');
+  assert.equal(p.sessions[long.id].date, '2026-12-20');
+  assert.equal(p.sessions[long.id].result, null);
+  assert.equal(u.unplanned, true);
+  assert.equal(u.date, '2026-12-15');
+  assert.equal(u.result.activity.id, 'free');
+  assert.equal(u.result.effort, 6);
+});
+
+test('a run matched to the wrong planned run can move to another one', () => {
+  const p = emptyPlanner();
+  const easy = addSession(p, { date: '2026-12-15', type: 'run', run: makeTemplate('easy') });
+  const long = addSession(p, { date: '2026-12-20', type: 'run', run: makeTemplate('long') });
+  matchActivities(p, [act('x', '2026-12-15T06:00:00', 110, 18.2)], { today: '2026-12-15' });
+  assert.equal(p.sessions[easy.id].status, 'completed');
+  const m = moveActivity(p, easy.id, long.id);
+  assert.equal(m.removedEvent, false);
+  assert.equal(p.sessions[easy.id].status, 'planned');
+  assert.equal(p.sessions[easy.id].date, '2026-12-15');
+  assert.equal(p.sessions[long.id].result.activity.id, 'x');
+  assert.equal(p.pendingDeletes.length, 0);
+  // Already linked runs and the run's own session are never offered.
+  assert.deepEqual(linkCandidates(p, long.id).map((c) => c.id), [easy.id]);
+  assert.equal(moveActivity(p, long.id, long.id), null);
 });

@@ -627,12 +627,17 @@ const exported = await page.evaluate(() => window.__shared.text);
 for (const want of ['ACTUAL', '- Distance: 6.42 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
 assert.equal(exported.includes('HR DRIFT'), ['easy', 'long', 'recovery', 'unplanned'].includes(linkedKind), 'export drift matches the charts');
 if (process.env.EXPORT_TEXT) (await import('node:fs')).writeFileSync(process.env.EXPORT_TEXT, exported);
-// unlinking puts it back to planned for good
+// unlinking puts the plan back and keeps the run as an unplanned run; removing that forgets it for good
+if (linkedKind !== 'unplanned') {
+  await sheet('.sheet-more').click();
+  await sheet('[data-action="pl-unlink"]').click();
+  await page.waitForSelector('.sheet .link-chip');
+}
 await sheet('.sheet-more').click();
-await sheet('[data-action="pl-status"][data-status="planned"]').click();
-assert.equal(await page.locator('.sheet .act-box').count(), 0);
+await sheet('[data-action="pl-remove"]').click();
+await sheet('[data-action="pl-remove"]').click();
+await page.waitForFunction(() => !document.querySelector('.sheet .act-box'));
 assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-planner-v1')).ignoredActivities.includes('i777')));
-await sheet('.sheet-close').click();
 
 // 18. Swipe right marks a workout done, with Undo (Overview pill and Home card)
 await page.click('nav.tabs [data-view="plan"]');
