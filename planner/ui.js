@@ -1599,7 +1599,7 @@ export function createPlanner(ctx) {
         ${noticeHtml()}
         <h1 class="visually-hidden">Plan</h1>
         <div class="plan-head">${toggle}<button type="button" class="info-button ${ui.planHint ? 'on' : ''}" data-action="pl-plan-hint" aria-label="How to use the plan" aria-expanded="${ui.planHint ? 'true' : 'false'}">i</button></div>
-        ${ui.planHint ? `<p class="hint plan-hint">Tap a day to open it.${mode === 'month' ? '' : ' Hold a session to drag it to another day, or onto another planned one to swap. Swipe it right to mark it done, or left to delete.'}</p>` : ''}
+        ${ui.planHint ? `<p class="hint plan-hint">Tap a day to open it.${mode === 'month' ? '' : ' Hold a planned session to drag it to another day, or onto another planned one to swap. Swipe it right to mark it done, or left to delete.'}</p>` : ''}
         ${mode === 'month' ? monthCalendar() : `
         ${weeks}
         <button type="button" class="quiet-button full" data-action="pl-more-weeks">Show 4 more weeks</button>`}
@@ -2570,7 +2570,7 @@ export function createPlanner(ctx) {
   }
   function moveByDrag(id, date) {
     const s = planner.sessions[id];
-    if (!s || !date || s.date === date) return;
+    if (!s || !date || s.date === date || s.status === 'completed') return;
     const other = swapPartner(s, date);
     if (!other) { actions['pl-move-to']({ dataset: { id, date } }); return; }
     const from = s.date;
@@ -2593,7 +2593,7 @@ export function createPlanner(ctx) {
     attachTrace(root);
     if (window.matchMedia?.('(pointer: fine)')?.matches) {
       root.querySelectorAll('[data-drag-id]').forEach((el) => {
-        el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', el.dataset.dragId); e.dataTransfer.effectAllowed = 'move'; });
+        el.addEventListener('dragstart', (e) => { if (planner.sessions[el.dataset.dragId]?.status === 'completed') { e.preventDefault(); return; } e.dataTransfer.setData('text/plain', el.dataset.dragId); e.dataTransfer.effectAllowed = 'move'; });
       });
       root.querySelectorAll('[data-drop-date]').forEach((el) => {
         el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop-over'); });
@@ -2606,22 +2606,36 @@ export function createPlanner(ctx) {
     let press = null; // { el, id, x, y, timer, ghost, over }
     const HOLD_MS = 380;
     const targetAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-drop-date]');
+    // Touch events keep going to the element the finger first touched, even
+    // after a re-render takes it off the page (e.g. "Intervals updated"
+    // arriving mid-drag), and then never bubble up to root. So the move/end
+    // listeners go on that element itself.
     const clear = () => {
+      document.querySelectorAll('.drag-ghost').forEach((g) => g.remove());
       if (!press) return;
       clearTimeout(press.timer);
-      press.ghost?.remove();
+      press.target.removeEventListener('touchmove', onMove);
+      press.target.removeEventListener('touchend', onEnd);
+      press.target.removeEventListener('touchcancel', clear);
       press.over?.classList.remove('drop-over');
       press.el.classList.remove('drag-source');
       document.body.classList.remove('dragging');
       press = null;
     };
     root.addEventListener('touchstart', (e) => {
+      clear();
       const el = e.target.closest('[data-drag-id]');
       if (!el || e.touches.length > 1) return;
       const t = e.touches[0];
-      press = { el, id: el.dataset.dragId, x: t.clientX, y: t.clientY, ghost: null, over: null, swipe: false };
+      press = { el, target: e.target, id: el.dataset.dragId, x: t.clientX, y: t.clientY, ghost: null, over: null, swipe: false };
+      press.target.addEventListener('touchmove', onMove, { passive: false });
+      press.target.addEventListener('touchend', onEnd, { passive: false });
+      press.target.addEventListener('touchcancel', clear);
       press.timer = setTimeout(() => {
         if (!press) return;
+        // The card was redrawn while the finger was held: start over.
+        // Done workouts are locked to the day they were done.
+        if (!el.isConnected || planner.sessions[press.id]?.status === 'completed') { clear(); return; }
         const r = el.getBoundingClientRect();
         const ghost = el.cloneNode(true);
         ghost.classList.add('drag-ghost');
@@ -2635,7 +2649,7 @@ export function createPlanner(ctx) {
         navigator.vibrate?.(15);
       }, HOLD_MS);
     }, { passive: true });
-    root.addEventListener('touchmove', (e) => {
+    function onMove(e) {
       if (!press) return;
       const t = e.touches[0];
       if (!press.ghost) {
@@ -2666,8 +2680,8 @@ export function createPlanner(ctx) {
       press.ghost.style.top = `${t.clientY - press.dy}px`;
       const over = targetAt(t.clientX, t.clientY);
       if (over !== press.over) { press.over?.classList.remove('drop-over'); over?.classList.add('drop-over'); press.over = over; }
-    }, { passive: false });
-    root.addEventListener('touchend', (e) => {
+    }
+    function onEnd(e) {
       if (!press) return;
       if (press.swipe) {
         e.preventDefault();
@@ -2685,7 +2699,7 @@ export function createPlanner(ctx) {
       const { id, over } = press;
       clear();
       moveByDrag(id, over?.dataset.dropDate);
-    }, { passive: false });
+    }
     root.addEventListener('touchcancel', () => { clear(); weekSwipe = null; });
 
     // Swipe across the week strip on Home: left for next week, right for previous.
