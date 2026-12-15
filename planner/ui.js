@@ -185,7 +185,7 @@ export function createPlanner(ctx) {
     const ranHead = r ? [r.km ? `${r.activity ? actKm(r.km) : r.km} km` : '', r.minutes ? minutesText(r.minutes) : ''].filter(Boolean).join(' · ') : '';
     const ranSub = r ? [r.activity?.pace ? `${formatPace(r.activity.pace)} /km` : '', r.activity?.avgHr ? `${r.activity.avgHr} bpm` : '', r.effort ? `effort ${r.effort}/10` : ''].filter(Boolean).join(' · ') : '';
     const result = w ? `<span class="wc-result">✓ ${[w.seconds ? secondsText(w.seconds) : '', w.avgHr ? `avg ${w.avgHr} bpm` : '', w.calories ? `${w.calories} kcal` : ''].filter(Boolean).join(' · ')}</span>`
-      : r ? `<span class="wc-done">${esc(ranHead)}</span>${ranSub ? `<span class="wc-result">${esc(ranSub)}</span>` : ''}<span class="wc-planned">Planned ${esc(m)}</span>` : '';
+      : r ? `<span class="wc-done"><span class="wc-line"><span class="wc-head">${esc(ranHead)}</span>${ranSub ? `<em class="wc-sub">${esc(ranSub)}</em>` : ''}</span></span><span class="wc-planned">Planned ${esc(m)}</span>` : '';
     const pills = [s.status === 'skipped' ? pill('Skipped', 'skipped') : '', s.status === 'completed' ? '' : syncPill(s), s.pinned ? pill('Pinned') : ''].join('');
     return `<article class="workout-card ${kindCls(s)} ${s.status}" draggable="true" data-drag-id="${s.id}">
       <button type="button" class="wc-main" data-action="pl-open" data-id="${s.id}">

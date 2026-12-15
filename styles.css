@@ -1373,7 +1373,13 @@ details.more-options[open] summary { margin-bottom: 6px; }
 @media (prefers-color-scheme: dark) { .tot-ride { color: var(--k-ride-b); } }
 
 /* Finished run card: what was run is the headline, the plan is a small tag */
-.wc-done { font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+/* Finished run line: km · time, then pace · HR in italics. If it wraps, the
+   "·" at the start of the new line sits in the clipped margin and vanishes. */
+.wc-done { display: block; overflow: hidden; padding-right: 2px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.wc-done .wc-line { display: flex; flex-wrap: wrap; align-items: baseline; margin-left: -.8em; }
+.wc-done .wc-head, .wc-done .wc-sub { white-space: nowrap; }
+.wc-done .wc-head::before, .wc-done .wc-sub::before { content: '·'; display: inline-block; width: .8em; text-align: center; font-style: normal; }
+.wc-done .wc-sub { font-style: italic; font-weight: 600; font-size: 15px; letter-spacing: 0; opacity: .92; }
 .wc-planned { margin-top: 2px; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--soft); }
 .workout-card .wc-done { color: #fff; }
 .workout-card .wc-result { font-size: 14px; }
