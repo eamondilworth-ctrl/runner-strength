@@ -38,9 +38,9 @@ test('ready to step up after two sessions at the top of the range', () => {
 });
 
 test('the logger starts from the last set logged', () => {
-  assert.deepEqual(draftFor(log, 'split-squat', '4-A-split-squat', 10), { reps: 7, kg: 2.5 });
-  assert.deepEqual(draftFor(log, 'split-squat', '2-A-split-squat', 10), { reps: 10, kg: 0 });
-  assert.deepEqual(draftFor(log, 'dead-bug', '1-A-dead-bug', 8), { reps: 8, kg: 0 });
+  assert.deepEqual(draftFor(log, 'split-squat', '4-A-split-squat', 10), { reps: 7, kg: 2.5, pair: false });
+  assert.deepEqual(draftFor(log, 'split-squat', '2-A-split-squat', 10), { reps: 10, kg: 0, pair: false });
+  assert.deepEqual(draftFor(log, 'dead-bug', '1-A-dead-bug', 8), { reps: 8, kg: 0, pair: false });
 });
 
 test('history includes custom (ChatGPT) sessions for the same exercise', () => {
@@ -48,4 +48,10 @@ test('history includes custom (ChatGPT) sessions for the same exercise', () => {
   const h = exerciseHistory(log, 'split-squat');
   assert.deepEqual(h.map((x) => x.session), ['A', 'C.db0a042c-bd48-4e18-b30e-5cdb53b1820e', 'C.mj3k2-ab12cd']);
   assert.deepEqual(personalBest(h), { reps: 10, kg: 5, top: 10 });
+});
+
+test('a pair of dumbbells shows as 2 × kg and counts both hands for bests', () => {
+  assert.equal(setText({ reps: 10, kg: 4, pair: true }), '10 reps · 2 × 4 kg');
+  assert.deepEqual(personalBest([{ sets: [{ reps: 10, kg: 5 }, { reps: 8, kg: 4, pair: true }] }]), { reps: 8, kg: 4, pair: true });
+  assert.deepEqual(draftFor({ '1-A-x': [{ reps: 9, kg: 4, pair: true }] }, 'x', '2-A-x', 10), { reps: 9, kg: 4, pair: true });
 });

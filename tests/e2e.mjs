@@ -817,14 +817,15 @@ assert.equal(await page.locator('#demo svg').count(), 1, 'known exercise keeps i
 await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
 await page.click('[data-action="dismiss-rest"]');
 assert.equal(await page.locator('.exercise-title').innerText(), 'Goblet squat');
+assert.equal(await page.locator('[data-action="finish-set"]').count(), 1, 'Start next set starts the set straight away');
 assert.equal(await page.locator('#demo svg').count(), 1, 'library exercise gets its animated demo');
 assert.match(await page.locator('.exercise-cue').innerText(), /Dumbbell at your chest/);
 if (process.env.LIB_SHOT) { await page.waitForTimeout(900); await page.screenshot({ path: process.env.LIB_SHOT }); }
-await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+await page.click('[data-action="finish-set"]');
 await page.click('[data-action="dismiss-rest"]');
 assert.equal(await page.locator('.exercise-title').innerText(), 'Hip airplane');
 assert.equal(await page.locator('.no-demo').count(), 1, 'unknown exercise: no demo, still guided');
-await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+await page.click('[data-action="finish-set"]');
 assert.equal(await page.locator('.completion-panel h2').innerText(), 'Hips and calves complete.');
 await page.click('[data-action="exit-session"]');
 assert.match(await page.locator('.workout-card.completed', { hasText: 'Hips and calves' }).innerText(), /3\/3 exercises/);

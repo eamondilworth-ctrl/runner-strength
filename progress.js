@@ -1,10 +1,21 @@
 // Strength progression: logged reps and added weight per set, personal
 // bests, and when to step up. Pure functions so they can be tested.
 //
-// setLog: { '<week>-<session>-<exerciseId>' (session A, B or C.<calendar id> for a custom one): [ { reps, kg, top } | { secs } | null, ... ] }
-// (one entry per set; `top` is the top of the target rep range that week)
+// setLog: { '<week>-<session>-<exerciseId>' (session A, B or C.<calendar id> for a custom one): [ { reps, kg, pair, top } | { secs } | null, ... ] }
+// (one entry per set; `top` is the top of the target rep range that week;
+// `pair` means two weights of `kg` each, one in each hand: "2 × 4 kg")
 
-export const KG_STEP = 2.5;
+// The logger moves in 1 kg steps so light dumbbells (3, 4, 6 kg) fit.
+export const KG_STEP = 1;
+
+// Total weight lifted in a set, counting both hands for a pair.
+export const totalKg = (set) => (Number(set?.kg) || 0) * (set?.pair ? 2 : 1);
+
+// "+5 kg", or "2 × 4 kg" for a pair; '' when no weight.
+export function kgText(set) {
+  if (!set?.kg) return '';
+  return set.pair ? `2 × ${set.kg} kg` : `+${set.kg} kg`;
+}
 
 // "8-10 each side" -> 10, "12 each side" -> 12, "6-8 reps, high incline" -> 8.
 export function targetTop(text) {
@@ -25,7 +36,7 @@ export function exerciseHistory(setLog, exerciseId) {
 const better = (a, b) => {
   if (!b) return true;
   if (a.secs != null || b.secs != null) return (a.secs || 0) > (b.secs || 0);
-  if ((a.kg || 0) !== (b.kg || 0)) return (a.kg || 0) > (b.kg || 0);
+  if (totalKg(a) !== totalKg(b)) return totalKg(a) > totalKg(b);
   return (a.reps || 0) > (b.reps || 0);
 };
 
@@ -45,7 +56,7 @@ export function readyToProgress(history) {
 export function setText(set) {
   if (!set) return '';
   if (set.secs != null) return `${set.secs} sec`;
-  return `${set.reps} rep${set.reps === 1 ? '' : 's'}${set.kg ? ` · +${set.kg} kg` : ''}`;
+  return `${set.reps} rep${set.reps === 1 ? '' : 's'}${set.kg ? ` · ${kgText(set)}` : ''}`;
 }
 
 // What to put in the logger for the next set: the last set logged for this
@@ -53,5 +64,5 @@ export function setText(set) {
 export function draftFor(setLog, exerciseId, key, top) {
   const here = (setLog?.[key] || []).filter(Boolean);
   const last = here[here.length - 1] || exerciseHistory(setLog, exerciseId).filter((h) => `${h.week}-${h.session}-${exerciseId}` !== key).pop()?.sets.slice(-1)[0];
-  return { reps: last?.reps ?? top ?? 10, kg: last?.kg ?? 0 };
+  return { reps: last?.reps ?? top ?? 10, kg: last?.kg ?? 0, pair: Boolean(last?.pair) };
 }
