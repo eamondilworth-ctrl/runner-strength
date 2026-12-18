@@ -853,7 +853,28 @@ function render() {
   document.title = state.view === 'library' ? 'Exercise library · Run Studio' : state.view === 'home' ? 'Strength · Run Studio' : state.view === 'planner' ? `${planner.title()} · Run Studio` : `${sessionLabel(state.activeSession)} · Run Studio`;
   document.body.classList.toggle('planner-bg', state.view === 'planner' || state.view === 'home' || state.view === 'library');
   if (state.view === 'planner') planner.attachDrag(app);
+  syncScrollLock();
   drawDemo(performance.now());
+}
+
+// While a pop-up is open the page behind it must not scroll. iPhone Safari
+// ignores overflow: hidden on body, so pin the body in place and put the
+// reader back where they were when the pop-up closes.
+let lockedScrollY = null;
+let lockedPage = '';
+const pageKey = () => `${state.view}|${state.view === 'planner' ? planner.title() : ''}`;
+function syncScrollLock() {
+  const open = !!document.querySelector('.sheet');
+  const b = document.body.style;
+  if (open && lockedScrollY === null) {
+    lockedScrollY = window.scrollY; lockedPage = pageKey();
+    Object.assign(b, { position: 'fixed', top: `-${lockedScrollY}px`, left: '0', right: '0', width: '100%' });
+  } else if (!open && lockedScrollY !== null) {
+    Object.assign(b, { position: '', top: '', left: '', right: '', width: '' });
+    // Back to the same spot, unless the pop-up led to another page.
+    window.scrollTo(0, pageKey() === lockedPage ? lockedScrollY : 0);
+    lockedScrollY = null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1054,7 +1075,7 @@ const planner = createPlanner({
 // Reload but come back to the same tab (and scroll position) afterwards.
 const RESUME_KEY = 'rs.resume';
 function reloadKeepingPlace() {
-  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ app: state.view === 'home' || state.view === 'library' ? 'home' : 'planner', ui: planner.viewState(), y: window.scrollY })); } catch { /* reload anyway */ }
+  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ app: state.view === 'home' || state.view === 'library' ? 'home' : 'planner', ui: planner.viewState(), y: lockedScrollY ?? window.scrollY })); } catch { /* reload anyway */ }
   window.location.reload();
 }
 let resume = null;
