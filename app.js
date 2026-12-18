@@ -984,7 +984,13 @@ const actions = {
   'cancel-timer': () => { state.timer = null; state.restFinished = false; render(); },
   'rest-adjust': (b) => { adjustRest(Number(b.dataset.delta)); render(); },
   'skip-rest': () => { state.timer = null; state.restFinished = false; render(); },
-  'dismiss-rest': () => { state.restFinished = false; render(); },
+  // "Start next set" after a rest starts it straight away (no second Start tap).
+  'dismiss-rest': () => {
+    state.restFinished = false; state.timer = null;
+    const e = exerciseList()[state.exerciseIndex];
+    if (state.view !== 'workout' || !e || sessionDone()) { render(); return; }
+    if (e.kind === 'hold') startHold(e); else startRepSet(e);
+  },
   'toggle-motion': () => {
     if (state.motionPaused) { animStart = performance.now() - pausedAt * 1000; state.motionPaused = false; }
     else { pausedAt = (performance.now() - animStart) / 1000; state.motionPaused = true; }
