@@ -9,6 +9,7 @@ import {
   addSession, updateSession, moveSession, completeStrengthOn, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, strengthKey, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
+  retargetStrength,
 } from './model.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
@@ -2772,6 +2773,9 @@ export function createPlanner(ctx) {
 
   return {
     render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, workoutsSwitch,
+    // Point planned A/B sessions at the current program week (see retargetStrength).
+    retargetStrength(week, keep) { const n = retargetStrength(planner, week, today(), keep); if (n) save(); return n; },
+    setStrengthWeek(id, week) { const s = planner.sessions[id]; if (s?.strength) { updateSession(planner, id, { strength: { programWeek: week } }); save(); } },
     customStrength: (id) => { const s = planner.sessions[id]; return s?.strength?.custom ? { ...s.strength.custom, week: s.strength.programWeek } : null; },
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', rides: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),

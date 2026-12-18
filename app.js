@@ -3,7 +3,9 @@ import { createPlanner } from './planner/ui.js';
 import { createSync, syncProblem } from './planner/sync.js';
 import { LIBRARY, GROUPS, libraryEntry } from './library.js';
 import { matchExercise } from './planner/importer.js';
-import { KG_STEP, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
+import { strengthWeekFor } from './planner/model.js';
+import { todayInSydney } from './planner/dates.js';
+import { KG_STEP, kgText, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -394,7 +396,7 @@ function recordSet(exercise, setIndex) {
   const prior = personalBest(exerciseHistory(state.setLog, exercise.id));
   let entry;
   if (exercise.kind === 'hold') entry = { secs: holdSeconds(exercise, state.week) };
-  else { const d = currentDraft(exercise); entry = { reps: d.reps, kg: d.kg, top: targetTop(targetText(exercise, state.week)) }; }
+  else { const d = currentDraft(exercise); entry = { reps: d.reps, kg: d.kg, ...(d.pair && d.kg ? { pair: true } : {}), top: targetTop(targetText(exercise, state.week)) }; }
   const best = personalBest([...(prior ? [{ sets: [prior] }] : []), { sets: [entry] }]); // a tie keeps the old best
   if (prior && best === entry) entry.pr = true;
   const list = (state.setLog[key] || []).slice();
@@ -644,7 +646,7 @@ function progressSection() {
     if (!history.length) return '';
     const last = history[history.length - 1];
     const ready = e.kind === 'reps' && readyToProgress(history);
-    return `<li><span class="pg-name">${e.name}${ready ? ' <b class="step-chip">Step up</b>' : ''}</span><span class="pg-best">Best ${setText(personalBest(history))}</span><span class="pg-last">Last (week ${last.week}): ${last.sets.map((x) => (x.secs != null ? `${x.secs}s` : `${x.reps}${x.kg ? `@+${x.kg}` : ''}`)).join(', ')}</span></li>`;
+    return `<li><span class="pg-name">${e.name}${ready ? ' <b class="step-chip">Step up</b>' : ''}</span><span class="pg-best">Best ${setText(personalBest(history))}</span><span class="pg-last">Last (week ${last.week}): ${last.sets.map((x) => (x.secs != null ? `${x.secs}s` : `${x.reps}${x.kg ? ` @ ${kgText(x)}` : ''}`)).join(', ')}</span></li>`;
   })).join('');
   return rows ? `<h2 class="section-title">Progress</h2><ul class="progress-list">${rows}</ul>` : '';
 }
@@ -813,11 +815,12 @@ ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" t
           <div class="exercise-dose">${escHtml(target)} · ${marks.length} set${marks.length === 1 ? '' : 's'}${exercise.custom && exercise.rest != null ? ` · ${exercise.rest}s rest` : ''}</div>
           ${exercise.cue ? `<p class="exercise-cue">${escHtml(exercise.cue)}</p>` : ''}
           ${cue || exercise.tip ? `<p class="form-tip">${escHtml(cue || exercise.tip)}</p>` : ''}
-          ${stepUp ? `<div class="step-up"><strong>Ready to step up</strong><span>Your last two sessions hit the top of the range on every set. Add ${KG_STEP} kg${nextHarder ? `, or try: ${nextHarder}` : ''}.</span></div>` : ''}
+          ${stepUp ? `<div class="step-up"><strong>Ready to step up</strong><span>Your last two sessions hit the top of the range on every set. Add a little weight${nextHarder ? `, or try: ${nextHarder}` : ''}.</span></div>` : ''}
           ${restPanel()}
           ${draft && setAction ? `<div class="set-logger" aria-label="Log set ${setIndex + 1}">
             <div class="logger-field"><span>Reps</span><button type="button" data-action="log-adjust" data-field="reps" data-delta="-1" aria-label="One fewer rep">−</button><strong>${draft.reps}</strong><button type="button" data-action="log-adjust" data-field="reps" data-delta="1" aria-label="One more rep">+</button></div>
-            <div class="logger-field"><span>Added kg</span><button type="button" data-action="log-adjust" data-field="kg" data-delta="-${KG_STEP}" aria-label="Less weight">−</button><strong>${draft.kg ? `+${draft.kg}` : '0'}</strong><button type="button" data-action="log-adjust" data-field="kg" data-delta="${KG_STEP}" aria-label="More weight">+</button></div>
+            <div class="logger-field"><span>${draft.pair ? 'kg each hand' : 'Added kg'}</span><button type="button" data-action="log-adjust" data-field="kg" data-delta="-${KG_STEP}" aria-label="Less weight">−</button><strong>${draft.kg ? (draft.pair ? `2 × ${draft.kg}` : `+${draft.kg}`) : '0'}</strong><button type="button" data-action="log-adjust" data-field="kg" data-delta="${KG_STEP}" aria-label="More weight">+</button></div>
+            <button type="button" class="pair-toggle" data-action="log-pair" aria-pressed="${Boolean(draft.pair)}"><span class="pair-box" aria-hidden="true">✓</span>Two weights, one in each hand</button>
           </div>${best ? `<p class="best-line">Best: ${setText(best)}</p>` : ''}` : ''}
           ${setAction}
           <div class="sets-heading"><h3>Sets</h3><span>Tap to tick off or undo</span></div>
@@ -950,6 +953,7 @@ const actions = {
   'next-week': () => {
     state.week += 1;
     state.selectedSession = 'A';
+    planner.retargetStrength(state.week, (letter, pw) => !sessionDone(letter, pw) && sessionCounts(letter, pw).complete > 0);
     if (state.view !== 'home') exitSession(); else { persist(); render(); }
     window.scrollTo(0, 0);
   },
@@ -972,6 +976,7 @@ const actions = {
     d[f] = f === 'reps' ? Math.max(0, Math.min(99, d.reps + step)) : Math.max(0, Math.min(200, Math.round((d.kg + step) * 10) / 10));
     render();
   },
+  'log-pair': () => { const d = currentDraft(exerciseList()[state.exerciseIndex]); d.pair = !d.pair; render(); },
   'finish-set': () => { const e = exerciseList()[state.exerciseIndex]; completeSet(e, currentSetIndex(e)); },
   'start-hold': () => startHold(exerciseList()[state.exerciseIndex]),
   'pause-timer': pauseTimer,
@@ -1065,6 +1070,14 @@ const planner = createPlanner({
   }),
   startStrength: (letter, week, plannedId) => {
     if (isCustom(letter)) { startSession(plannedId, letter); return; }
+    // A planned session never opens on a session already finished in that
+    // program week: move it to the first week where this letter is still to do.
+    const s = plannedId ? planner.planner.sessions[plannedId] : null;
+    if (s?.status === 'planned' && sessionDone(letter, week)) {
+      let w = Math.max(week + 1, state.week);
+      while (sessionDone(letter, w)) w += 1;
+      planner.setStrengthWeek(plannedId, w); week = w;
+    }
     state.week = Math.max(1, week);
     state.selectedSession = letter;
     persist();
@@ -1096,13 +1109,26 @@ sync = createSync({
   },
 });
 
+// Program week follows the calendar (strengthWeekFor), and planned sessions follow it.
+function alignStrengthWeek() {
+  if (state.view === 'workout' || state.view === 'warmup') return;
+  const w = strengthWeekFor(state.log, state.week, todayInSydney());
+  if (w !== state.week) { state.week = w; state.selectedSession = 'A'; persist(); }
+  planner.retargetStrength(state.week, (letter, pw) => !sessionDone(letter, pw) && sessionCounts(letter, pw).complete > 0);
+}
+alignStrengthWeek();
 render();
 if (resume?.y) window.scrollTo(0, resume.y);
 setInterval(tick, 250);
 // Sync first, then look for completed runs so both devices agree on what's linked.
 const refresh = () => Promise.resolve(sync.syncNow()).catch(() => {}).then(() => planner.pullActivities());
 refresh();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  alignStrengthWeek();
+  if (state.view === 'planner' || state.view === 'home') render();
+  refresh();
+});
 window.addEventListener('online', () => sync.syncNow());
 
 // Updates: check for a new version whenever the app comes to the front, and

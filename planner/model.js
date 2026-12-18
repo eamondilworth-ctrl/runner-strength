@@ -10,7 +10,7 @@
 // The strength log in the strength store is the history of finished strength
 // sessions; planner changes never touch it.
 
-import { addDays, dayIndex, isDate, weekDates, daysBetween, todayInSydney } from './dates.js';
+import { addDays, dayIndex, isDate, weekDates, weekStartOf, daysBetween, todayInSydney } from './dates.js';
 import {
   DEFAULT_PACES, cloneWorkout, fitToMinutes, intervalsText, makeTemplate, workoutTotals, hasPaceTarget, TEMPLATE_NAMES, applyPacePref,
 } from './runs.js';
@@ -84,6 +84,37 @@ export function completeStrengthOn(planner, id, day, result) {
   const plannedDate = s.result?.plannedDate || s.date;
   if (s.date !== day) s.date = day;
   return setStatus(planner, id, 'completed', { ...result, ...(plannedDate !== day ? { plannedDate } : {}) });
+}
+
+// The strength program week moves on by itself once a calendar week in which
+// it was trained is over: a Session A or B logged under the current program
+// week in an earlier Mon-Sun week means that program week is used up.
+// Without this the week only changed by pressing "Start week N+1", so a missed
+// week left a new Session B pointing at last week's finished one.
+export function strengthWeekFor(log, week, today) {
+  const thisWeek = weekStartOf(today);
+  const usedBefore = (w) => (log || []).some((e) => e && (e.session === 'A' || e.session === 'B') && e.week === w
+    && !e.name && (doneDay(e.date) || thisWeek) < thisWeek);
+  let w = Math.max(1, Math.floor(Number(week)) || 1);
+  while (usedBefore(w)) w += 1;
+  return w;
+}
+
+// Planned A/B strength sessions from this week on that still point at an
+// older program week move to the current one, unless they were started
+// (some sets ticked but not finished). keep(letter, programWeek) says so.
+// Returns how many changed.
+export function retargetStrength(planner, week, today, keep = () => false) {
+  const from = weekStartOf(today);
+  let changed = 0;
+  for (const s of Object.values(planner.sessions)) {
+    if (s.type !== 'strength' || s.status !== 'planned' || s.strength?.custom || s.date < from) continue;
+    const pw = s.strength.programWeek;
+    if (!(pw < week) || keep(s.strength.session, pw)) continue;
+    s.strength.programWeek = week;
+    changed += 1;
+  }
+  return changed;
 }
 
 // ---------------------------------------------------------------------------
