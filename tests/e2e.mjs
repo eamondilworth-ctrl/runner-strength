@@ -192,7 +192,16 @@ await pick(today);
 await day.locator('.workout-card.kind-strength .wc-main').click();
 await sheet('[data-action="pl-start-strength"]').click();
 await page.waitForSelector('.exercise-title >> text=Front plank');
+// Front plank: hold length can be changed before the hold
+assert.match(await page.locator('.hold-logger').innerText(), /Hold seconds/);
+const holdBefore = Number(await page.locator('.hold-logger strong').innerText());
+await page.click('[data-action="hold-adjust"][data-delta="5"]');
+assert.equal(Number(await page.locator('.hold-logger strong').innerText()), holdBefore + 5);
+assert.match(await page.locator('[data-action="start-hold"]').innerText(), new RegExp(`Start ${holdBefore + 5} sec`));
+// Ticking the last set does not end the workout; Finish workout does
 await page.click('[data-action="toggle-set"][data-set="1"]');
+assert.equal(await page.locator('.completion-panel').count(), 0, 'last set tap does not finish');
+await page.click('[data-action="finish-workout"]');
 await page.waitForSelector('.completion-panel');
 await page.click('.completion-panel [data-action="exit-session"]');
 await pick(today);
@@ -682,6 +691,15 @@ if (await page.locator('[data-action="finish-set"]').count()) {
   assert.match(await page.locator('.next-card').innerText(), /Up next[\s\S]*Set \d of \d/i);
   await page.click('[data-action="skip-rest"]');
   assert.equal(await page.locator('.rest-overlay').count(), 0);
+  // When the rest runs out, the next set's screen shows by itself, ready for Start.
+  await page.click('[data-action="start-set"], [data-action="start-hold"]');
+  if (await page.locator('[data-action="finish-set"]').count()) {
+    await page.click('[data-action="finish-set"]');
+    await page.waitForSelector('.rest-overlay');
+    for (let i = 0; i < 10 && await page.locator('[data-action="rest-adjust"][data-delta="-15"]').count(); i += 1) await page.click('[data-action="rest-adjust"][data-delta="-15"]');
+    await page.waitForSelector('.rest-overlay', { state: 'detached', timeout: 5000 });
+    assert.equal(await page.locator('[data-action="start-set"], [data-action="start-hold"]').count(), 1, 'next set screen with Start');
+  }
 }
 await page.click('[data-action="exit-session"]');
 
@@ -815,17 +833,17 @@ await page.click('[data-action="begin-workout"] >> nth=0');
 assert.equal(await page.locator('.exercise-title').innerText(), 'Split squats');
 assert.equal(await page.locator('#demo svg').count(), 1, 'known exercise keeps its animated demo');
 await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
-await page.click('[data-action="dismiss-rest"]');
-assert.equal(await page.locator('.exercise-title').innerText(), 'Goblet squat');
-assert.equal(await page.locator('[data-action="finish-set"]').count(), 1, 'Start next set starts the set straight away');
+assert.equal(await page.locator('.exercise-title').innerText(), 'Goblet squat', 'no rest: straight to the next exercise');
+assert.equal(await page.locator('.rest-overlay').count(), 0);
+await page.click('[data-action="start-set"]');
 assert.equal(await page.locator('#demo svg').count(), 1, 'library exercise gets its animated demo');
 assert.match(await page.locator('.exercise-cue').innerText(), /Dumbbell at your chest/);
 if (process.env.LIB_SHOT) { await page.waitForTimeout(900); await page.screenshot({ path: process.env.LIB_SHOT }); }
 await page.click('[data-action="finish-set"]');
-await page.click('[data-action="dismiss-rest"]');
 assert.equal(await page.locator('.exercise-title').innerText(), 'Hip airplane');
 assert.equal(await page.locator('.no-demo').count(), 1, 'unknown exercise: no demo, still guided');
-await page.click('[data-action="finish-set"]');
+await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+await page.click('[data-action="finish-workout"]');
 assert.equal(await page.locator('.completion-panel h2').innerText(), 'Hips and calves complete.');
 await page.click('[data-action="exit-session"]');
 assert.match(await page.locator('.workout-card.completed', { hasText: 'Hips and calves' }).innerText(), /3\/3 exercises/);

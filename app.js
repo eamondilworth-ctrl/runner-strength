@@ -316,8 +316,18 @@ function currentSetIndex(exercise) {
 
 const weekDone = (week = state.week) => sessionDone('A', week) && sessionDone('B', week);
 
+const loggedEntry = (session) => state.log.find((e) => e.week === state.week && e.session === session);
+function finishWorkout() {
+  const session = state.activeSession;
+  if (!session || !sessionDone(session)) return;
+  state.timer = null; state.restFinished = false;
+  logSession(session);
+  alertEnd('Session complete. Nice work.');
+  persist(); render();
+}
+
 function logSession(session) {
-  let entry = state.log.find((e) => e.week === state.week && e.session === session);
+  let entry = loggedEntry(session);
   if (!entry) {
     entry = { date: new Date().toISOString(), week: state.week, session, ...(isCustom(session) ? { name: sessionLabel(session) } : {}) };
     state.log.push(entry);
@@ -352,7 +362,7 @@ function nextLabelAfter() {
 function startRest(seconds = state.restSeconds) {
   state.restFinished = false;
   const label = nextLabelAfter();
-  if (!seconds) { state.timer = null; state.restFinished = true; return; }
+  if (!seconds) { state.timer = null; return; } // no rest: straight to the next set's screen
   state.timer = { mode: 'rest', endsAt: Date.now() + seconds * 1000, duration: seconds, nextLabel: label, nextIndex: state.exerciseIndex, paused: false, lastBeep: null };
 }
 
@@ -375,8 +385,8 @@ function completeSet(exercise, setIndex) {
   state.timer = null;
   state.restFinished = false;
   if (sessionDone()) {
-    logSession(state.activeSession);
-    alertEnd('Session complete. Nice work.');
+    // Every set ticked: the "Finish workout" button ends it, never a set tap.
+    alertEnd('All sets done. Tap Finish workout.');
   } else {
     state.exerciseIndex = firstIncomplete(state.activeSession, state.exerciseIndex);
     startRest(exercise.custom && exercise.rest != null ? exercise.rest : state.restSeconds);
@@ -391,11 +401,21 @@ function currentDraft(exercise) {
   if (state.draft?.key !== key) state.draft = { key, ...draftFor(state.setLog, exercise.id, key, targetTop(targetText(exercise, state.week))) };
   return state.draft;
 }
+// Hold length for the next hold set: what was last held this session, else
+// the week's target. The +/- buttons change it before the hold starts.
+function holdDraft(exercise) {
+  const key = keyFor(state.activeSession, exercise);
+  if (state.holdDraft?.key !== key) {
+    const last = (state.setLog[key] || []).filter((x) => x?.secs).pop();
+    state.holdDraft = { key, secs: last?.secs || holdSeconds(exercise, state.week) };
+  }
+  return state.holdDraft.secs;
+}
 function recordSet(exercise, setIndex) {
   const key = keyFor(state.activeSession, exercise);
   const prior = personalBest(exerciseHistory(state.setLog, exercise.id));
   let entry;
-  if (exercise.kind === 'hold') entry = { secs: holdSeconds(exercise, state.week) };
+  if (exercise.kind === 'hold') entry = { secs: state.timer?.mode === 'hold' && state.timer.exerciseId === exercise.id ? state.timer.duration : holdDraft(exercise) };
   else { const d = currentDraft(exercise); entry = { reps: d.reps, kg: d.kg, ...(d.pair && d.kg ? { pair: true } : {}), top: targetTop(targetText(exercise, state.week)) }; }
   const best = personalBest([...(prior ? [{ sets: [prior] }] : []), { sets: [entry] }]); // a tie keeps the old best
   if (prior && best === entry) entry.pr = true;
@@ -419,7 +439,7 @@ function toggleSet(exercise, setIndex) {
 }
 
 function startHold(exercise) {
-  const seconds = holdSeconds(exercise, state.week);
+  const seconds = holdDraft(exercise);
   state.timer = {
     mode: 'hold', exerciseId: exercise.id, setIndex: currentSetIndex(exercise), duration: seconds,
     sides: exercise.sides ? ['Left side', 'Right side'] : null, sideIndex: 0, switching: false,
@@ -486,8 +506,9 @@ function tick() {
   if (remaining > 0) return;
 
   if (t.mode === 'rest') {
+    // Rest over: go to the next set's screen by itself; Start is tapped there.
     state.timer = null;
-    state.restFinished = true;
+    state.restFinished = false;
     alertEnd(`Rest over. Next: ${t.nextLabel}.`);
     render();
   } else if (t.mode === 'hold') {
@@ -753,7 +774,8 @@ function renderComplete(session) {
 
 function renderWorkout() {
   const session = state.activeSession;
-  if (sessionDone(session)) return renderComplete(session);
+  if (sessionDone(session) && loggedEntry(session)) return renderComplete(session);
+  const allDone = sessionDone(session);
   const list = exerciseList(session);
   const exercise = list[state.exerciseIndex];
   const marks = setMarks(session, exercise);
@@ -773,16 +795,20 @@ function renderWorkout() {
     const current = i === setIndex && !complete;
     const done = complete && logged[i] ? `${setText(logged[i])}${logged[i].pr ? ' <b class="pr-badge">PR</b>' : ''}` : 'Done';
     return `<button class="set-row ${current ? 'current' : ''}" type="button" data-action="toggle-set" data-set="${i}" aria-pressed="${complete}" aria-label="${complete ? 'Uncheck' : 'Complete'} set ${i + 1}">
-      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? done : current ? escHtml(target) : 'Up next'}</span>
+      <span class="set-check" aria-hidden="true">✓</span><span class="set-label">Set ${i + 1}</span><span class="set-status">${complete ? done : current ? escHtml(exercise.kind === 'hold' ? `${holdDraft(exercise)} sec${exercise.sides ? ' each side' : ''}` : target) : 'Up next'}</span>
     </button>`;
   }).join('');
 
   const repRunning = t?.mode === 'set' && t.exerciseId === exercise.id;
   const holdRunning = t?.mode === 'hold' && t.exerciseId === exercise.id;
   let setAction = '';
-  if (!holdRunning && !(t?.mode === 'rest' || state.restFinished)) {
+  if (allDone) {
+    setAction = `<button class="primary-button full set-action finish-workout" type="button" data-action="finish-workout">Finish workout ✓</button>`;
+  } else if (!holdRunning && !(t?.mode === 'rest' || state.restFinished)) {
     if (exercise.kind === 'hold') {
-      setAction = `<button class="primary-button full set-action" type="button" data-action="start-hold">Start ${holdSeconds(exercise, state.week)} sec hold${exercise.sides ? ' (left side first)' : ''}</button>`;
+      const secs = holdDraft(exercise);
+      setAction = `<div class="set-logger hold-logger" aria-label="Hold length"><div class="logger-field"><span>Hold seconds${exercise.sides ? ' each side' : ''}</span><button type="button" data-action="hold-adjust" data-delta="-5" aria-label="5 seconds shorter">−</button><strong>${secs}</strong><button type="button" data-action="hold-adjust" data-delta="5" aria-label="5 seconds longer">+</button></div></div>
+        <button class="primary-button full set-action" type="button" data-action="start-hold">Start ${secs} sec hold${exercise.sides ? ' (left side first)' : ''}</button>`;
     } else if (repRunning) {
       setAction = `<div class="active-clock"><span class="active-clock-label">Set ${setIndex + 1}</span><span class="clock-digits" data-clock="active">${formatClock(timerSeconds(t))}</span></div>
         <button class="primary-button full set-action" type="button" data-action="finish-set">Done with set ${setIndex + 1} ✓</button>`;
@@ -933,6 +959,7 @@ function startSession(plannedId = null, session = state.selectedSession) {
 }
 
 function exitSession() {
+  if (state.activeSession && sessionDone(state.activeSession) && !loggedEntry(state.activeSession)) logSession(state.activeSession);
   if (window.pendingUpdate) { persist(); window.location.reload(); return; }
   state.view = state.returnTo === 'planner' ? 'planner' : 'home'; state.plannedId = null; state.activeSession = null; state.timer = null; state.restFinished = false; state.warmTimer = null;
   keepAwake(false);
@@ -978,7 +1005,13 @@ const actions = {
   },
   'log-pair': () => { const d = currentDraft(exerciseList()[state.exerciseIndex]); d.pair = !d.pair; render(); },
   'finish-set': () => { const e = exerciseList()[state.exerciseIndex]; completeSet(e, currentSetIndex(e)); },
+  'finish-workout': finishWorkout,
   'start-hold': () => startHold(exerciseList()[state.exerciseIndex]),
+  'hold-adjust': (b) => {
+    const e = exerciseList()[state.exerciseIndex]; holdDraft(e);
+    state.holdDraft.secs = Math.max(5, Math.min(300, state.holdDraft.secs + Number(b.dataset.delta)));
+    render();
+  },
   'pause-timer': pauseTimer,
   'resume-timer': resumeTimer,
   'cancel-timer': () => { state.timer = null; state.restFinished = false; render(); },
