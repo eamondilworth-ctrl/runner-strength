@@ -352,7 +352,7 @@ function nextLabelAfter() {
 function startRest(seconds = state.restSeconds) {
   state.restFinished = false;
   const label = nextLabelAfter();
-  if (!seconds) { state.timer = null; state.restFinished = true; return; }
+  if (!seconds) { state.timer = null; return; } // no rest: straight to the next set's screen
   state.timer = { mode: 'rest', endsAt: Date.now() + seconds * 1000, duration: seconds, nextLabel: label, nextIndex: state.exerciseIndex, paused: false, lastBeep: null };
 }
 
@@ -486,8 +486,9 @@ function tick() {
   if (remaining > 0) return;
 
   if (t.mode === 'rest') {
+    // Rest over: go to the next set's screen by itself; Start is tapped there.
     state.timer = null;
-    state.restFinished = true;
+    state.restFinished = false;
     alertEnd(`Rest over. Next: ${t.nextLabel}.`);
     render();
   } else if (t.mode === 'hold') {
