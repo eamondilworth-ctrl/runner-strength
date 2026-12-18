@@ -192,7 +192,16 @@ await pick(today);
 await day.locator('.workout-card.kind-strength .wc-main').click();
 await sheet('[data-action="pl-start-strength"]').click();
 await page.waitForSelector('.exercise-title >> text=Front plank');
+// Front plank: hold length can be changed before the hold
+assert.match(await page.locator('.hold-logger').innerText(), /Hold seconds/);
+const holdBefore = Number(await page.locator('.hold-logger strong').innerText());
+await page.click('[data-action="hold-adjust"][data-delta="5"]');
+assert.equal(Number(await page.locator('.hold-logger strong').innerText()), holdBefore + 5);
+assert.match(await page.locator('[data-action="start-hold"]').innerText(), new RegExp(`Start ${holdBefore + 5} sec`));
+// Ticking the last set does not end the workout; Finish workout does
 await page.click('[data-action="toggle-set"][data-set="1"]');
+assert.equal(await page.locator('.completion-panel').count(), 0, 'last set tap does not finish');
+await page.click('[data-action="finish-workout"]');
 await page.waitForSelector('.completion-panel');
 await page.click('.completion-panel [data-action="exit-session"]');
 await pick(today);
@@ -834,6 +843,7 @@ await page.click('[data-action="finish-set"]');
 assert.equal(await page.locator('.exercise-title').innerText(), 'Hip airplane');
 assert.equal(await page.locator('.no-demo').count(), 1, 'unknown exercise: no demo, still guided');
 await page.click('[data-action="start-set"]'); await page.click('[data-action="finish-set"]');
+await page.click('[data-action="finish-workout"]');
 assert.equal(await page.locator('.completion-panel h2').innerText(), 'Hips and calves complete.');
 await page.click('[data-action="exit-session"]');
 assert.match(await page.locator('.workout-card.completed', { hasText: 'Hips and calves' }).innerText(), /3\/3 exercises/);

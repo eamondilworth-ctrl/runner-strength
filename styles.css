@@ -1387,3 +1387,4 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .workout-card .wc-done { color: #fff; }
 .workout-card .wc-result { font-size: 14px; }
 .workout-card .wc-planned { color: rgba(255,255,255,.78); background: rgba(255,255,255,.16); }
+.hold-logger { grid-template-columns: 1fr; }
