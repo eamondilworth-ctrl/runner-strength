@@ -115,6 +115,20 @@ export function createPlanner(ctx) {
   // are picked, never typed. The current value is always kept as an option.
   const range = (from, to, step) => { const out = []; for (let v = from; v <= to + 1e-9; v += step) out.push(Math.round(v * 100) / 100); return out; };
   const KM_VALUES = [...range(0.1, 3, 0.1), ...range(3.5, 60, 0.5)];
+  // Switch a step between time and distance, keeping roughly the same
+  // effort: converts with the step's own pace (or easy pace) and snaps to
+  // the values the pickers offer.
+  function switchMeasure(step, by) {
+    if (step.measure.by === by) return step.measure;
+    const pace = step.pace ? (step.pace.slow + step.pace.fast) / 2 : easyPace();
+    if (by === 'distance') {
+      const km = (step.measure.seconds || 300) / pace;
+      const snap = KM_VALUES.reduce((a, v) => (Math.abs(v - km) < Math.abs(a - km) ? v : a), KM_VALUES[0]);
+      return { by: 'distance', km: Math.round(snap * 10) / 10 };
+    }
+    const sec = (step.measure.km || 1) * pace;
+    return { by: 'time', seconds: Math.max(10, Math.round(sec / (sec >= 600 ? 60 : 10)) * (sec >= 600 ? 60 : 10)) };
+  }
   const PACE_VALUES = range(150, 720, 5);
   function picker(attrs, values, current, label = String, blank = null) {
     const list = [...values];
@@ -1104,7 +1118,8 @@ export function createPlanner(ctx) {
     const off = noPace ? 'disabled' : '';
     const paceRow = shown
       ? `<div class="se-row se-pace ${noPace ? 'off' : ''}" ${noPace ? 'aria-disabled="true"' : ''}>${pacePicker(`data-se="slow" ${c} aria-label="Slowest pace" ${off}`, p?.slow ?? null, 'none')}<span class="unit">to</span>${pacePicker(`data-se="fast" ${c} aria-label="Fastest pace" ${off}`, p?.fast ?? null, 'none')}<span class="unit">/km</span></div>` : '';
-    return `<div class="se-row">${amountRow}</div>${paceRow}`;
+    const byTool = st.type === 'repeat' ? '' : `<div class="segmented se-by" role="group" aria-label="Measure by">${['time', 'distance'].map((by) => `<button type="button" class="${st.measure.by === by ? 'on' : ''}" aria-pressed="${st.measure.by === by}" data-action="pl-se-by" data-by="${by}" data-child="${child}">${by === 'time' ? 'Time' : 'Distance'}</button>`).join('')}</div>`;
+    return `${byTool}<div class="se-row">${amountRow}</div>${paceRow}`;
   }
   function sheetStep() {
     const se = ui.se; const s = planner.sessions[se.id];
@@ -2082,6 +2097,12 @@ export function createPlanner(ctx) {
       };
       openOver({ kind: 'step', id: s.id }); ctx.render();
     },
+    'pl-se-by': (b) => {
+      const top = ui.se?.step; if (!top) return;
+      const st = b.dataset.child === '' ? top : top.steps[Number(b.dataset.child)];
+      if (!st) return;
+      st.measure = switchMeasure(st, b.dataset.by); ctx.render();
+    },
     'pl-se-save': () => {
       const se = ui.se; const s = planner.sessions[se.id];
       if (!s) return;
@@ -2505,10 +2526,7 @@ export function createPlanner(ctx) {
       }
       if (holder && t.dataset.stepField === 'by') {
         const { step } = stepAt(holder.dataset.stepPath);
-        const pace = (step.pace ? (step.pace.slow + step.pace.fast) / 2 : easyPace());
-        step.measure = t.value === 'distance'
-          ? { by: 'distance', km: Math.max(0.1, Math.round(((step.measure.seconds || 300) / pace) * 10) / 10) }
-          : { by: 'time', seconds: Math.max(10, Math.round(((step.measure.km || 1) * pace) / 10) * 10) };
+        step.measure = switchMeasure(step, t.value);
         ctx.render(); return true;
       }
       if (holder) { ctx.render(); return true; }

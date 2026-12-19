@@ -680,6 +680,9 @@ body.dragging { overflow: hidden; }
 .step-sheet .se-row .picker { flex: 1; min-width: 0; }
 .step-sheet .se-row .unit { color: var(--muted); font-size: 13px; }
 .step-sheet .se-child { margin-top: 14px; }
+.step-sheet .se-by { margin: 10px 0 0; }
+.step-sheet .se-child .se-by { margin-top: 8px; }
+.step-sheet .se-by button { min-height: 34px; }
 .step-sheet .se-child .chip { display: inline-block; }
 .step-sheet .primary-button { margin-top: 12px; }
 
