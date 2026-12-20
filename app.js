@@ -1,4 +1,4 @@
-import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
+import { figureSvg, drawFigure, phase, hasFigure, cueAt } from './figure.js';
 import { createPlanner } from './planner/ui.js';
 import { createSync, syncProblem } from './planner/sync.js';
 import { LIBRARY, GROUPS, libraryEntry } from './library.js';
@@ -610,7 +610,10 @@ function renderHome() {
 // ---------------------------------------------------------------------------
 // Exercise library: every move with a demo, by group. Tap one for its cues.
 // ---------------------------------------------------------------------------
-const miniDemo = (id, cls = 'lib-demo') => `<span class="${cls}" data-ex="${id}">${figureSvg(id)}</span>`;
+// Small tiles show the moving body only; the big pop-up adds the coaching layer.
+const miniDemo = (id, cls = 'lib-demo') => `<span class="${cls}" data-ex="${id}">${figureSvg(id, { coach: cls.includes('big') })}</span>`;
+// Group colour class for a demo (legs blue, hips purple, ...).
+const demoGroup = (id) => { const g = libraryEntry(id)?.group; return g ? `lg-${g}` : ''; };
 const groupName = (g) => GROUPS.find((x) => x.id === g)?.name || '';
 
 function libraryCard() {
@@ -631,7 +634,7 @@ function libraryDetail(id) {
     <div class="sheet themed lib-sheet lg-${entry.group}" role="dialog" aria-modal="true" aria-label="${escHtml(entry.name)}">
       <div class="sheet-head"><h2>${escHtml(entry.name)}</h2><div class="sheet-head-actions"><button type="button" class="sheet-close" data-action="close-library-item" aria-label="Close">×</button></div></div>
       <div class="sheet-body">
-        <div class="lib-big">${miniDemo(id, 'lib-demo big')}</div>
+        <div class="lib-big"><span class="fig-cue" data-cue="${id}"></span>${miniDemo(id, 'lib-demo big')}</div>
         <div class="lib-tags"><span class="lib-tag">${groupName(entry.group)}</span><span class="lib-tag">${kind === 'hold' ? 'Hold' : 'Reps'}${entry.sides ? ' · each side' : ''}</span>${['A', 'B'].filter((x) => exercises[x].some((e) => e.id === id)).map((x) => `<span class="lib-tag on">In Session ${x}</span>`).join('')}</div>
         ${own?.cue || entry.cue ? `<p class="exercise-cue">${escHtml(own?.cue || entry.cue)}</p>` : ''}
         ${own?.tip || entry.tip ? `<p class="form-tip">${escHtml(own?.tip || entry.tip)}</p>` : ''}
@@ -705,7 +708,7 @@ function nextUp(index) {
   const n = Math.max(0, marks.findIndex((c) => !c));
   const fig = figId(e);
   const pic = fig && hasFigure(fig)
-    ? `<div class="next-demo" id="next-demo" data-ex="${fig}">${figureSvg(fig)}</div>`
+    ? `<div class="next-demo ${demoGroup(fig)}" id="next-demo" data-ex="${fig}">${figureSvg(fig)}</div>`
     : e.img ? `<img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/>` : '';
   return `<div class="next-card ${fig && hasFigure(fig) ? 'with-demo' : ''}"><div class="next-text"><span class="next-kicker">Up next</span><strong>${escHtml(e.name)}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div>${pic}</div>`;
 }
@@ -826,8 +829,8 @@ function renderWorkout() {
       <div class="ex-dots">${dots}</div>
       <div class="workout-grid">
         <div class="diagram-column">
-          <div class="demo ${state.motionPaused ? 'paused' : ''}" id="demo">
-            ${figId(exercise) && hasFigure(figId(exercise)) ? figureSvg(figId(exercise)) : `<div class="no-demo"><strong>${escHtml(exercise.name)}</strong><span>No demo for this one. Follow the cue below.</span></div>`}
+          <div class="demo ${demoGroup(figId(exercise))} ${state.motionPaused ? 'paused' : ''}" id="demo">
+            ${figId(exercise) && hasFigure(figId(exercise)) ? `<span class="fig-cue" id="demo-cue"></span>${figureSvg(figId(exercise))}` : `<div class="no-demo"><strong>${escHtml(exercise.name)}</strong><span>No demo for this one. Follow the cue below.</span></div>`}
 ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" type="button" data-action="toggle-motion" aria-label="${state.motionPaused ? 'Play animation' : 'Pause animation'}">${state.motionPaused ? '▶' : '❚❚'}</button>` : ''}
           </div>
           ${exercise.img ? `<div class="pose-pair">
@@ -917,20 +920,26 @@ function drawDemo(now) {
   const exercise = exerciseList()[state.exerciseIndex];
   if (!exercise || !figId(exercise)) return;
   const seconds = state.motionPaused ? pausedAt : (now - animStart) / 1000;
-  drawFigure(svg, figId(exercise), phase(figId(exercise), seconds));
+  drawFigure(svg, figId(exercise), phase(figId(exercise), seconds), seconds);
+  const cue = document.getElementById('demo-cue');
+  if (cue) { const text = cueAt(figId(exercise), seconds); if (cue.textContent !== text) cue.textContent = text; }
 }
 // The rest screen previews the next exercise's movement (always playing).
 function drawNextDemo(now) {
   const box = document.getElementById('next-demo');
   if (!box) return;
   const id = box.dataset.ex;
-  drawFigure(box.querySelector('svg'), id, phase(id, now / 1000));
+  drawFigure(box.querySelector('svg'), id, phase(id, now / 1000), now / 1000);
 }
 // Library thumbnails (Strength page card, library grid and its pop-up).
 function drawLibraryDemos(now) {
   for (const box of document.querySelectorAll('.lib-demo[data-ex]')) {
     const id = box.dataset.ex;
-    drawFigure(box.firstElementChild, id, phase(id, now / 1000));
+    drawFigure(box.firstElementChild, id, phase(id, now / 1000), now / 1000);
+  }
+  for (const cue of document.querySelectorAll('.fig-cue[data-cue]')) {
+    const text = cueAt(cue.dataset.cue, now / 1000);
+    if (cue.textContent !== text) cue.textContent = text;
   }
 }
 function frame(now) {
