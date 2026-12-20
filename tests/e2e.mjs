@@ -56,7 +56,7 @@ const page = await ctx.newPage();
 const openWorkouts = async (sub) => {
   await page.click('nav.tabs [data-view="workouts"]');
   await page.click(`.workouts-switch [data-view="${sub}"]`);
-  await page.waitForSelector(sub === 'strength' ? '.session-card' : '.tile');
+  await page.waitForSelector(sub === 'strength' ? '.sw-list' : '.tile');
 };
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -100,7 +100,7 @@ await page.selectOption('[data-builder="template"]', 'garmin-test');
 assert.match(await page.locator('.preview-totals').innerText(), /10 min/);
 await page.click('[data-action="pl-builder-save"]');
 await page.click('.add-circle');
-await sheet('[data-letter="A"]').click();
+await sheet('[data-workout="w-a"]').click();
 await page.reload(); await page.waitForSelector('.strip-day');
 await pick(today);
 assert.equal(await day.locator('.workout-card').count(), 2);
@@ -184,7 +184,8 @@ await page.evaluate(() => {
   const key = 'runner-strength-progress-v1';
   const s = JSON.parse(localStorage.getItem(key) || '{}');
   const ids = ['split-squat', 'glute-bridge', 'straight-calf', 'side-leg-raise', 'pushup-a', 'dead-bug', 'front-plank'];
-  s.week = 1; s.completed = Object.fromEntries(ids.map((id) => [`1-A-${id}`, id === 'front-plank' ? [true, false] : [true, true]]));
+  const sid = Object.values(JSON.parse(localStorage.getItem('runner-strength-planner-v1')).sessions).find((x) => x.type === 'strength').id;
+  s.week = 1; s.completed = Object.fromEntries(ids.map((id) => [`1-C.${sid}-${id}`, id === 'front-plank' ? [true, true, false] : [true, true, true]]));
   localStorage.setItem(key, JSON.stringify(s));
 });
 await page.reload(); await page.waitForSelector('.strip-day');
@@ -199,7 +200,7 @@ await page.click('[data-action="hold-adjust"][data-delta="5"]');
 assert.equal(Number(await page.locator('.hold-logger strong').innerText()), holdBefore + 5);
 assert.match(await page.locator('[data-action="start-hold"]').innerText(), new RegExp(`Start ${holdBefore + 5} sec`));
 // Ticking the last set does not end the workout; Finish workout does
-await page.click('[data-action="toggle-set"][data-set="1"]');
+await page.click('[data-action="toggle-set"][data-set="2"]');
 assert.equal(await page.locator('.completion-panel').count(), 0, 'last set tap does not finish');
 await page.click('[data-action="finish-workout"]');
 await page.waitForSelector('.completion-panel');
@@ -207,16 +208,16 @@ await page.click('.completion-panel [data-action="exit-session"]');
 await pick(today);
 await day.locator('.workout-card.kind-strength.completed').waitFor();
 const log = await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-progress-v1')).log);
-assert.equal(log.length, 1); assert.equal(log[0].session, 'A');
+assert.equal(log.length, 1); assert.match(log[0].session, /^C\./); assert.equal(log[0].name, 'Legs & stability');
 // Tapping the finished session lists what was done
 await day.locator('.workout-card.kind-strength.completed .wc-main').click();
 assert.equal(await sheet('.str-done li').count(), 7);
-assert.match(await sheet('.str-done').innerText(), /Split squat\s+2 sets/);
+assert.match(await sheet('.str-done').innerText(), /Split squat\s+3 sets/);
 await sheet('.sheet-close').click();
 // Strength tab still works
 await openWorkouts('strength');
-await page.waitForSelector('.session-card');
-assert.match(await page.locator('.history').innerText(), /Week 1 · Session A/);
+await page.waitForSelector('.sw-list');
+assert.match(await page.locator('.history').innerText(), /Legs & stability/);
 
 // 7. Quick create from Runs: pick distance, add and send in one tap
 await openWorkouts('runs');
@@ -530,7 +531,7 @@ await page.click('nav.tabs [data-view="week"]');
 if (await page.locator('[data-action="pl-week"][data-delta="0"]').count()) await page.click('[data-action="pl-week"][data-delta="0"]');
 await page.click(`.strip-day[data-date="${todayStr}"]`);
 // The watch strength workout shows on the app's finished strength session
-assert.match(await page.locator('.workout-card.kind-strength.completed').first().innerText(), /Week 1 · 7\/7 exercises[\s\S]*✓ 32 min · avg 112 bpm · 210 kcal/);
+assert.match(await page.locator('.workout-card.kind-strength.completed').first().innerText(), /7\/7 exercises[\s\S]*✓ 32 min · avg 112 bpm · 210 kcal/);
 await page.locator('.workout-card.kind-strength.completed .wc-main').click();
 assert.match(await sheet('.result-box').innerText(), /32 min · avg 112 bpm · max 139 · 210 kcal/);
 await sheet('.sheet-close').click();
@@ -554,7 +555,7 @@ assert.match(await page.locator('.hist-total').innerText(), /2 rides · 42\.3 km
 if (process.env.RIDES_SHOT) await page.screenshot({ path: process.env.RIDES_SHOT });
 await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
-assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /CYCLING[\s\S]*Distance[\s\S]*Rides/i);
+assert.match(await page.locator('.stat-table:not(.sw-table)').innerText(), /CYCLING[\s\S]*Distance[\s\S]*Rides/i);
 if (process.env.RIDE_SUMMARY_SHOT) await page.screenshot({ path: process.env.RIDE_SUMMARY_SHOT, fullPage: true });
 if (process.env.RIDE_PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); await page.waitForTimeout(200); await page.screenshot({ path: process.env.RIDE_PLAN_SHOT }); }
 await page.click('nav.tabs [data-view="week"]');
@@ -678,8 +679,8 @@ await page.click('[data-action="pl-undo-done"]');
 
 // 17. Strength rest timer: full screen, +15 s, next exercise, skip
 await openWorkouts('strength');
-await page.click('[data-action="select-session"][data-session="B"]');
-await page.click('[data-action="start-session"]');
+await page.locator('[data-action="sw-open"]').nth(1).click();
+await page.click('[data-action="sw-start"]');
 if (await page.locator('[data-action="begin-workout"]').count()) await page.locator('[data-action="begin-workout"]').first().click();
 await page.click('[data-action="start-set"], [data-action="start-hold"]');
 if (await page.locator('[data-action="finish-set"]').count()) {
@@ -724,9 +725,9 @@ await page.click('[data-action="pl-ov-mode"][data-mode="weeks"]');
 await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
 await page.waitForSelector('.stats-page .stat-table');
-assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
-assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6 h 5 min\s+52\s+51\s+58(\s|$)/);
-assert.equal(await page.locator('.wk-table tbody tr').count(), 7);
+assert.match(await page.locator('.stat-table:not(.sw-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
+assert.match(await page.locator('.sw-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6 h 5 min\s+52\s+51\s+58(\s|$)/);
+assert.equal(await page.locator('.sw-table tbody tr').count(), 7);
 await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
 assert.equal(await page.locator('.mini-chart.bars .hit').count(), 8);
 assert.match(await page.locator('.stat-readout').innerText(), /This week · [\d.]+ km/);
@@ -746,11 +747,11 @@ await page.click('[data-action="pl-rec-days"][data-days="84"]');
 assert.equal(await page.locator('.stat-card.hrv .hit').count(), 84);
 assert.match(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/, 'switching range goes back to last night');
 // Last 7 days list under the chart, newest first; tapping a day marks it on the chart
-assert.equal(await page.locator('.wk-list .wk-row').count(), 7);
-assert.match(await page.locator('.wk-list .wk-row').first().innerText(), /Last night[\s\S]*52 ms/);
-await page.locator('.wk-list .wk-row').nth(2).click();
+assert.equal(await page.locator('.sw-list .sw-row').count(), 7);
+assert.match(await page.locator('.sw-list .sw-row').first().innerText(), /Last night[\s\S]*52 ms/);
+await page.locator('.sw-list .sw-row').nth(2).click();
 assert.doesNotMatch(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/);
-assert.equal(await page.locator('.wk-list .wk-row.sel').count(), 1);
+assert.equal(await page.locator('.sw-list .sw-row.sel').count(), 1);
 await page.click('[data-action="pl-rec-key"][data-key="sleep"]');
 assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last night\s+6 h 5 min/);
 assert.match(await page.locator('.rc-sentence').innerText(), /usual range|two weeks/);
@@ -796,7 +797,7 @@ if (process.env.MONTHS_SHOT) await page.screenshot({ path: process.env.MONTHS_SH
 await openWorkouts('strength');
 await page.click('nav.tabs [data-view="week"]');
 await page.click('nav.tabs [data-view="workouts"]');
-await page.waitForSelector('.session-card');
+await page.waitForSelector('.sw-list');
 
 // Checking for runs when nothing changed doesn't count as a change to back up
 // (it used to upload the backup on every open and reload other devices).
@@ -859,7 +860,7 @@ assert.match(await page.locator('.lib-sheet').innerText(), /lift your toes[\s\S]
 await page.click('.lib-sheet .sheet-close');
 assert.equal(await page.locator('.lib-sheet').count(), 0);
 await page.click('[data-action="close-library"]');
-await page.waitForSelector('.session-card');
+await page.waitForSelector('.sw-list');
 assert.deepEqual(errors, []);
 
 console.log('e2e: all checks passed');

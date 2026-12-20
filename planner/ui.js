@@ -9,8 +9,9 @@ import {
   addSession, updateSession, moveSession, completeStrengthOn, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, strengthKey, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
-  retargetStrength,
+  retargetStrength, lastUsedWorkouts,
 } from './model.js';
+import { customCopy, toneFor } from '../workouts.js';
 import {
   TEMPLATE_IDS, TEMPLATE_NAMES, STEP_TYPES, STEP_TYPE_NAMES, PACE_NAMES, makeTemplate, garminTestWorkout, intervalsText,
   workoutTotals, validateWorkout, fitToMinutes, fitToKm, NO_PACE_KINDS, withoutPace, withPace, applyPacePref, hasPaceTarget, formatPace, parsePace, timeStep, repeat, cloneWorkout, NOTES_MAX,
@@ -153,7 +154,7 @@ export function createPlanner(ctx) {
   const KIND_LABEL = { easy: 'Easy run', recovery: 'Recovery', long: 'Long run', intervals: 'Intervals', tempo: 'Tempo', strides: 'Strides', custom: 'Custom', strength: 'Strength' };
   const kindOf = (s) => (s.type === 'strength' ? 'strength' : (KIND_LABEL[s.run.kind] ? s.run.kind : 'custom'));
   // Colour classes: run types, and Strength A / B with their own colours.
-  const kindCls = (s) => `kind-${kindOf(s)}${s.type === 'strength' ? ` stile-${s.strength.custom ? 'C' : s.strength.session}` : ''}`;
+  const kindCls = (s) => `kind-${kindOf(s)}${s.type === 'strength' ? ` stile-${s.strength.custom ? s.strength.custom.tone || 'C' : s.strength.session}` : ''}`;
 
   function cardMeta(s) {
     const time = s.time ? `${s.time} · ` : '';
@@ -383,6 +384,7 @@ export function createPlanner(ctx) {
       case 'history': return sheetHistory(sh.act);
       case 'ride': return sheetRide(sh.ride);
       case 'move': return sheetWrap(`Move ${sessionTitle(s)}`, `<p class="sheet-note">Currently ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${s.type === 'run' && s.sync?.sentHash ? ' Intervals will update the same workout when you send again.' : ''}</p>${dayPicker('pl-move-to', s.id, s.date)}`);
+      case 'workout': return sheetWrap('Change workout', `<p class="sheet-note">Pick a saved workout for ${formatDay(s.date, { weekday: 'long' })}. Create or edit workouts in Workouts › Strength.</p>${workoutTiles('pl-change-workout', `data-id="${s.id}"`, [], s.strength.workoutId)}`);
       case 'duplicate': return sheetWrap(`Duplicate ${sessionTitle(s)}`, `<p class="sheet-note">Pick the day for the copy. The copy is a new workout on Intervals.</p>${dayPicker('pl-duplicate-to', s.id, null)}`);
       case 'shorten': {
         const m = sessionMinutes(planner, s);
@@ -427,15 +429,25 @@ export function createPlanner(ctx) {
       <button type="button" class="primary-button full" data-action="pl-send-week-confirm" ${list.length || planner.pendingDeletes.length ? '' : 'disabled'}>Send ${list.length} run${list.length === 1 ? '' : 's'}</button>`);
   }
 
+  // A tile for each saved strength workout.
+  function workoutTiles(action, attrs, plannedIds = [], current = null) {
+    const list = planner.strengthWorkouts || [];
+    if (!list.length) return '<p class="sheet-note">No saved workouts yet. Create one in Workouts › Strength.</p>';
+    return `<div class="tiles">${list.map((w) => `<button type="button" class="tile stile-${w.tone || 'C'}" data-action="${action}" ${attrs} data-workout="${esc(w.id)}" ${w.id === current ? 'aria-pressed="true"' : ''}><span>${esc(w.name)}</span><small>${w.exercises.length} moves${plannedIds.includes(w.id) ? ' · planned' : ''}${w.id === current ? ' · now' : ''}</small></button>`).join('')}</div>`;
+  }
+  const workoutById = (id) => (planner.strengthWorkouts || []).find((w) => w.id === id) || null;
+  function addStrength(date, w) {
+    return addSession(planner, { date, type: 'strength', strength: { session: 'C', programWeek: ctx.strengthWeek(), custom: customCopy(w), workoutId: w.id } });
+  }
+
   function sheetAdd(date) {
-    const week = ctx.strengthWeek();
-    const plannedLetters = sessionsInWeek(planner, ui.weekStart).filter((s) => s.type === 'strength').map((s) => s.strength.session);
+    const plannedIds = sessionsInWeek(planner, ui.weekStart).filter((s) => s.type === 'strength').map((s) => s.strength.workoutId);
     return sheetWrap(`Add to ${formatDay(date, { weekday: 'long', day: 'numeric', month: 'short' })}`, `
       <h3 class="sheet-sub">Run</h3>
       ${tiles('pl-new-run', `data-date="${date}"`)}
       ${planner.favourites.length ? `<h3 class="sheet-sub">Favourites</h3><div class="choice-list">${planner.favourites.map((f) => `<button type="button" class="choice" data-action="pl-new-run" data-date="${date}" data-fav="${f.id}">★ ${esc(f.run.name)} <small>${esc(runSummary(f.run))}</small></button>`).join('')}</div>` : ''}
-      <h3 class="sheet-sub">Strength · week ${week} (${esc(ctx.strengthStageLabel(week))})</h3>
-      <div class="tiles">${['A', 'B'].map((l) => `<button type="button" class="tile stile-${l}" data-action="pl-new-strength" data-date="${date}" data-letter="${l}"><span>Strength ${l}</span><small>${esc(ctx.sessionName(l))}${plannedLetters.includes(l) ? ' · planned' : ''}</small></button>`).join('')}</div>
+      <h3 class="sheet-sub">Strength</h3>
+      ${workoutTiles('pl-new-strength', `data-date="${date}"`, plannedIds)}
       <h3 class="sheet-sub">Add a plan from ChatGPT</h3>
       <button type="button" class="import-entry" data-action="pl-import-open"><strong>Paste a plan from ChatGPT</strong><small>One workout or several weeks: copy a prompt, paste the reply, add it all</small></button>`);
   }
@@ -452,6 +464,23 @@ export function createPlanner(ctx) {
   const importReady = () => (ui.imp.result?.items || []).filter((i) => !i.problems.length && !ui.imp.skip.includes(i.key));
   // What's already planned in the weeks the import covers (from today on).
   const importOverlap = () => replaceable(Object.values(planner.sessions), importReady(), today());
+  // A ChatGPT strength session also lands in My workouts (once per name and
+  // moves); "Session A/B" from an old prompt becomes the matching saved one.
+  function importStrength(i) {
+    if (!i.custom) {
+      const list = planner.strengthWorkouts || [];
+      const w = workoutById(i.letter === 'B' ? 'w-b' : 'w-a') || list[i.letter === 'B' ? 1 : 0] || list[0];
+      return w ? addStrength(i.date, w) : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek() } });
+    }
+    const sig = (x) => `${x.name.toLowerCase()}|${x.exercises.map((e) => `${e.name}:${e.sets}:${e.target}`).join(',')}`;
+    let w = (planner.strengthWorkouts || []).find((x) => sig(x) === sig(i.custom));
+    if (!w) {
+      w = { id: `w-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: i.custom.name, tone: toneFor(i.custom.exercises), notes: i.custom.notes || '', exercises: JSON.parse(JSON.stringify(i.custom.exercises)), from: 'chatgpt' };
+      planner.strengthWorkouts = [...(planner.strengthWorkouts || []), w];
+    }
+    return addStrength(i.date, w);
+  }
+
   function sheetImport() {
     const im = ui.imp;
     const overlap = importOverlap();
@@ -569,7 +598,7 @@ export function createPlanner(ctx) {
       : `${s.status === 'planned' ? `<button type="button" class="primary-button full" data-action="pl-start-strength" data-id="${s.id}">${ctx.strengthProgress(strengthKey(s), s.strength.programWeek).complete ? 'Resume' : 'Start'} ${s.strength.custom ? "session" : `Strength ${s.strength.session}`} →</button>` : ''}`;
     const item = (action, label, extra = '', cls = '') => `<button type="button" class="menu-item ${cls}" role="menuitem" data-action="${action}" data-id="${s.id}" ${extra}>${label}</button>`;
     const menu = [
-      isRun ? item('pl-edit-run', 'Edit run') : s.strength.custom ? '' : item('pl-swap-strength', `Swap to Strength ${s.strength.session === 'A' ? 'B' : 'A'}`),
+      isRun ? item('pl-edit-run', 'Edit run') : s.status === 'planned' && !ctx.strengthProgress(strengthKey(s), s.strength.programWeek).complete ? item('pl-sheet', 'Change workout', 'data-kind="workout"') : '',
       isRun ? item('pl-sheet', 'Rename', 'data-kind="rename"') : '',
       item('pl-sheet', 'Move to another day', 'data-kind="move"'),
       item('pl-sheet', 'Duplicate', 'data-kind="duplicate"'),
@@ -1268,7 +1297,7 @@ export function createPlanner(ctx) {
       ${sg.conflicts.length ? `<div class="notice warn"><span><strong>Not everything fits.</strong>${sg.conflicts.map((c) => `<br/>${esc(c.reason)}<br/><small>Options: ${c.fixes.map(esc).join(' Or: ')}</small>`).join('')}</span>
         <span class="button-row">${sg.conflicts.filter((c) => c.adjust).map((c) => `<button type="button" class="quiet-button small" data-action="pl-suggest-adjust" data-key="${Object.keys(c.adjust)[0]}" data-value="${Object.values(c.adjust)[0]}">Use ${Object.values(c.adjust)[0]} ${Object.keys(c.adjust)[0] === 'runs' ? 'runs' : 'strength'}</button>`).join('')}<button type="button" class="quiet-button small" data-action="pl-times-edit">Change times</button></span></div>` : ''}
       ${sg.proposals.length ? `<p class="sheet-note">Untick anything you don't want, or change its day.</p><div class="proposal-list">${sg.proposals.map((p, i) => `<div class="proposal ${p.excluded ? 'excluded' : ''}">
-          <label class="proposal-check"><input type="checkbox" data-prop-include="${i}" ${p.excluded ? '' : 'checked'}/><span>Add <strong>${esc(p.type === 'run' ? p.run.name : `Strength ${p.strength.session}`)}</strong> · ${minutesText(p.minutes)}</span></label>
+          <label class="proposal-check"><input type="checkbox" data-prop-include="${i}" ${p.excluded ? '' : 'checked'}/><span>Add <strong>${esc(p.type === 'run' ? p.run.name : p.strength.custom?.name || `Strength ${p.strength.session}`)}</strong> · ${minutesText(p.minutes)}</span></label>
           <select data-prop-date="${i}" aria-label="Day">${weekDates(start).map((d) => `<option value="${d}" ${d === p.date ? 'selected' : ''}>${formatDay(d, { weekday: 'short', day: 'numeric' })}</option>`).join('')}</select>
           <p class="proposal-why">${esc(p.reason)}</p></div>`).join('')}</div>` : '<p class="empty-hint">Nothing new to add: your week already has what you asked for.</p>'}
       ${replacing.length ? `<p class="sheet-note">Will remove: ${replacing.map((s) => `${DAY_SHORT[dayIndex(s.date)]} ${esc(sessionTitle(s))}`).join(', ')}.</p>` : ''}
@@ -2068,7 +2097,7 @@ export function createPlanner(ctx) {
       const toRemove = planner.pendingDeletes.length > removedFromIntervals;
       const added = ready.map((i) => (i.type === 'run'
         ? addSession(planner, { date: i.date, type: 'run', run: i.run })
-        : addSession(planner, { date: i.date, type: 'strength', strength: { session: i.letter, programWeek: ctx.strengthWeek(), ...(i.custom ? { custom: i.custom } : {}) } })));
+        : importStrength(i)));
       const runs = added.filter((x) => x.type === 'run' && x.date >= today());
       ui.selectedDate = ready.map((i) => i.date).sort()[0]; ui.weekStart = weekStartOf(ui.selectedDate);
       ui.imp = null; ui.sheet = null; ui.view = 'week'; ctx.setView('planner');
@@ -2116,8 +2145,16 @@ export function createPlanner(ctx) {
       autoSend(s.id);
     },
     'pl-new-strength': (b) => {
-      const s = addSession(planner, { date: b.dataset.date, type: 'strength', strength: { session: b.dataset.letter, programWeek: ctx.strengthWeek() } });
-      ui.sheet = null; notify(`Strength ${s.strength.session} added to ${formatDay(s.date)}.`); commit();
+      const w = workoutById(b.dataset.workout);
+      if (!w) return;
+      const s = addStrength(b.dataset.date, w);
+      ui.sheet = null; notify(`${w.name} added to ${formatDay(s.date)}.`); commit();
+    },
+    'pl-change-workout': (b) => {
+      const s = planner.sessions[b.dataset.id]; const w = workoutById(b.dataset.workout);
+      if (!s || !w) return;
+      updateSession(planner, s.id, { strength: { session: 'C', custom: customCopy(w), workoutId: w.id } });
+      ui.sheet = ui.sheet?.back || null; notify(`Changed to ${w.name}.`); commit();
     },
     'pl-edit-run': (b) => { const s = planner.sessions[b.dataset.id]; openBuilder({ workout: s.run, date: s.date, time: s.time, sessionId: s.id }); },
     'pl-move-to': (b) => {
@@ -2152,11 +2189,6 @@ export function createPlanner(ctx) {
       if (!b.dataset.fav) run = applyPacePref(fitToMinutes(run, minutes, easyPace()), planner.prefs);
       updateSession(planner, s.id, { run: cloneWorkout(run) });
       backToSession(s.id); commit();
-    },
-    'pl-swap-strength': (b) => {
-      const s = planner.sessions[b.dataset.id];
-      updateSession(planner, s.id, { strength: { session: s.strength.session === 'A' ? 'B' : 'A' } });
-      ui.menu = false; commit();
     },
     'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
@@ -2794,6 +2826,40 @@ export function createPlanner(ctx) {
     // Point planned A/B sessions at the current program week (see retargetStrength).
     retargetStrength(week, keep) { const n = retargetStrength(planner, week, today(), keep); if (n) save(); return n; },
     setStrengthWeek(id, week) { const s = planner.sessions[id]; if (s?.strength) { updateSession(planner, id, { strength: { programWeek: week } }); save(); } },
+    workouts: () => planner.strengthWorkouts || [],
+    saveWorkouts(list) { planner.strengthWorkouts = list; save(); },
+    buildPrefs: () => planner.build,
+    setBuildPrefs(b) { planner.build = b; save({ quiet: true }); },
+    lastUsedWorkouts: () => lastUsedWorkouts(planner),
+    // Today's strength session of a saved workout, planned now if there isn't one.
+    strengthToday(workoutId) {
+      const w = workoutById(workoutId);
+      if (!w) return null;
+      const s = sessionsOn(planner, today()).find((x) => x.type === 'strength' && x.status === 'planned' && x.strength.workoutId === w.id) || addStrength(today(), w);
+      save(); return s.id;
+    },
+    // Planned strength sessions, soonest first.
+    plannedStrength: () => Object.values(planner.sessions).filter((x) => x.type === 'strength' && x.status === 'planned' && x.date >= today()).sort((a, b) => a.date.localeCompare(b.date)),
+    // Swap one move in a calendar session's own copy (not the saved workout).
+    setStrengthExercises(id, exercises) {
+      const s = planner.sessions[id];
+      if (!s?.strength?.custom) return;
+      updateSession(planner, id, { strength: { custom: { ...s.strength.custom, exercises: JSON.parse(JSON.stringify(exercises)) } } });
+      save();
+    },
+    // Planned A/B sessions not yet started become copies of the saved workouts.
+    migrateAB(started) {
+      let n = 0;
+      for (const s of Object.values(planner.sessions)) {
+        if (s.type !== 'strength' || s.status !== 'planned' || s.strength.custom || started(s.strength.session, s.strength.programWeek)) continue;
+        const w = workoutById(s.strength.session === 'B' ? 'w-b' : 'w-a');
+        if (!w) continue;
+        updateSession(planner, s.id, { strength: { session: 'C', custom: customCopy(w), workoutId: w.id } });
+        n += 1;
+      }
+      if (n) save();
+      return n;
+    },
     customStrength: (id) => { const s = planner.sessions[id]; return s?.strength?.custom ? { ...s.strength.custom, week: s.strength.programWeek } : null; },
     refreshSyncBox() { const el = document.querySelector('.sync-box'); if (el) el.outerHTML = syncBox(); },
     title: () => ({ week: 'Home', builder: 'Run builder', suggest: 'Suggest this week', availability: 'Availability', runs: 'Workouts', rides: 'Workouts', plan: 'Plan', overview: 'Overview', intervals: 'Settings' }[ui.view] || 'Home'),

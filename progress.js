@@ -23,10 +23,22 @@ export function targetTop(text) {
   return m ? Number(m[2] || m[1]) : null;
 }
 
+const KEY_RE = /^(\d+)-([AB]|C\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|C\.[a-z0-9]+-[a-z0-9]+)-(.+)$/;
+
+// Every exercise id with at least one logged set.
+export function loggedExerciseIds(setLog) {
+  const ids = new Set();
+  for (const [key, sets] of Object.entries(setLog || {})) {
+    const m = key.match(KEY_RE);
+    if (m && (sets || []).some(Boolean)) ids.add(m[3]);
+  }
+  return [...ids];
+}
+
 export function exerciseHistory(setLog, exerciseId) {
   return Object.entries(setLog || {})
     .map(([key, sets]) => {
-      const m = key.match(/^(\d+)-([AB]|C\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|C\.[a-z0-9]+-[a-z0-9]+)-(.+)$/);
+      const m = key.match(KEY_RE);
       return m && m[3] === exerciseId ? { week: Number(m[1]), session: m[2], sets: (sets || []).filter(Boolean) } : null;
     })
     .filter((h) => h && h.sets.length)
