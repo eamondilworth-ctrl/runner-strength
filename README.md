@@ -11,12 +11,14 @@ Open the GitHub Pages link in Safari (iPhone) or Chrome (Android), then:
 
 It opens full screen like a normal app and works offline after the first load.
 
-## The plan
+## Strength workouts
 
-- Two sessions a week (A and B), about 25 minutes each, with an easy day between them.
-- **Foundation (weeks 1-4):** learn the moves, then add a third set.
-- **Cycles (week 5 onward, repeating):** three build weeks then one easy week. From cycle 2 each exercise suggests a harder variation, and holds get longer.
-- When both sessions for a week are done, the app offers to move you to the next week.
+- No fixed program. **Workouts › Strength** lists your saved workouts (a new phone starts with *Legs & stability* and *Single-leg & core*, the old Sessions A and B), plus suggested ones you can add.
+- **+ Create workout**: **Build for me** picks moves from the library for the time, focus (legs, hips, calves, core, power) and kit (dumbbells, band) you choose, or add moves one at a time. Change sets, swap or remove any move.
+- **Swap a move** during a workout (before its first set): just today, or always for that saved workout.
+- **Start now** puts the workout on today in the plan. On the Plan, **+** and **Suggest this week** use your saved workouts, taking turns (the one done longest ago comes next).
+- Each move steps up on its own: when your last two sessions hit the top of the rep range on every set, the app says so.
+- ChatGPT strength sessions you import are saved to your workouts too. The choices live in `workouts.js`.
 
 ## Exercise library
 

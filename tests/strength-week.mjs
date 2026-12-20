@@ -1,7 +1,7 @@
 // Browser check: Session B finished last week, nothing advanced the program
 // week, and this week's Session B is planned for today. Tapping Start must
-// open the warm-up (a fresh session in the next program week), not
-// "Session B complete". Run: python3 -m http.server 8123, then node tests/strength-week.mjs
+// open the warm-up of a fresh session, not "Session B complete" (it is now
+// a copy of the saved "Single-leg & core" workout). Run: python3 -m http.server 8123, then node tests/strength-week.mjs
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { emptyPlanner, addSession, setStatus } from '../planner/model.js';
@@ -48,7 +48,9 @@ await page.click(`[data-action="pl-start-strength"][data-id="${plannedB.id}"]`);
 await page.waitForTimeout(300);
 const text = await page.locator('body').innerText();
 assert.ok(!/Session B complete/.test(text), 'not shown as complete');
-assert.ok(/Week 6/.test(text), 'opens week 6');
+// Not started yet, so it became a copy of the saved "Single-leg & core" workout.
+assert.ok(/Single-leg & core/.test(text), 'opens the saved workout');
+assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('runner-strength-planner-v1')))).sessions[plannedB.id].strength.workoutId, 'w-b');
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/start.png` });
 // Weights: two 4 kg dumbbells
 await page.click('[data-action="begin-workout"]');

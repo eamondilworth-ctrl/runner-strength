@@ -5,7 +5,8 @@ import { LIBRARY, GROUPS, libraryEntry } from './library.js';
 import { matchExercise } from './planner/importer.js';
 import { strengthWeekFor } from './planner/model.js';
 import { todayInSydney } from './planner/dates.js';
-import { KG_STEP, kgText, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor } from './progress.js';
+import { KG_STEP, kgText, targetTop, exerciseHistory, personalBest, readyToProgress, setText, draftFor, loggedExerciseIds } from './progress.js';
+import { STARTERS, BUILD_MINUTES, DEFAULT_BUILD, KITS, fromStarter, buildWorkout, alternatives, swapExercise, exerciseFor, estimateMinutes, toneFor } from './workouts.js';
 
 const STORAGE_KEY = 'runner-strength-progress-v1';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -178,6 +179,10 @@ const state = {
   motionPaused: prefersReducedMotion,
   confirmReset: false,
   warmTimer: null,
+  wk: null, // Strength tab pop-up: { id } saved workout or { key } suggestion
+  edit: null, // workout being created or edited
+  addMove: null, // { group } library picker while editing
+  swap: null, // { from: 'edit' | 'session', index, pick }
 };
 
 function persist() {
@@ -553,24 +558,61 @@ function formatDate(iso) {
   try { return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); } catch { return ''; }
 }
 
+// ---------------------------------------------------------------------------
+// Strength tab: what's planned next, saved workouts, Create, suggestions.
+// No fixed program: each move steps up on its own from the logged sets.
+// ---------------------------------------------------------------------------
+const doseText = (x) => `${x.sets} × ${x.target}`;
+const movesText = (list) => `${list.length} move${list.length === 1 ? '' : 's'} · about ${estimateMinutes(list, state.restSeconds)} min`;
+const workoutById = (id) => planner.workouts().find((w) => w.id === id) || null;
+const firstDemo = (list) => list.map((x) => x.lib).find((id) => id && hasFigure(id));
+const exRow = (x, right = '') => {
+  const g = libraryEntry(x.lib)?.group || 'core';
+  return `<div class="wk-ex lg-${g}"><span class="wk-mini">${x.lib && hasFigure(x.lib) ? miniDemo(x.lib) : ''}</span><span class="wk-ex-text"><b>${escHtml(x.name)}</b><span>${escHtml(doseText(x))}</span></span>${right}</div>`;
+};
+
+// Last day each saved workout was finished.
+function lastDone() {
+  const out = {};
+  for (const x of Object.values(planner.planner.sessions)) {
+    const id = x.type === 'strength' && x.status === 'completed' ? x.strength?.workoutId : null;
+    if (id && (!out[id] || x.date > out[id])) out[id] = x.date;
+  }
+  return out;
+}
+const dayText = (date) => { try { return new Date(`${date}T12:00:00`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); } catch { return date; } };
+
+function nextCard() {
+  const s = planner.plannedStrength()[0];
+  if (!s) return '';
+  const c = s.strength.custom;
+  const key = c ? `C.${s.id}` : s.strength.session;
+  const list = exList(key);
+  const today = todayInSydney();
+  const prog = sessionCounts(key, s.strength.programWeek);
+  const started = setTotals(key, s.strength.programWeek).done > 0;
+  const demo = c ? firstDemo(c.exercises) : list[0]?.id;
+  return `<div class="wk-next stile-${c ? c.tone || 'C' : s.strength.session}">
+    <span class="wk-next-fig">${demo ? miniDemo(demo) : ''}</span>
+    <span class="wk-next-text"><small>${s.date === today ? 'Planned today' : `Next · ${escHtml(dayText(s.date))}`}</small><b>${escHtml(c ? c.name : `Session ${s.strength.session}`)}</b><span>${prog.complete ? `${prog.complete} of ${prog.total} moves done` : c ? movesText(c.exercises) : `${list.length} moves`}</span></span>
+    <button type="button" class="wk-go" data-action="wk-start-planned" data-id="${s.id}">${started ? 'Resume' : 'Start'}</button>
+  </div>`;
+}
+
 function renderHome() {
-  const st = stage(state.week);
-  const bars = Array.from({ length: st.of }, (_, i) => `<span class="${i + 1 < st.weekIn ? 'past' : ''} ${i + 1 === st.weekIn ? 'current' : ''}" aria-hidden="true"></span>`).join('');
-  const cards = ['A', 'B'].map((session) => {
-    const { complete, total, done } = sessionCounts(session);
-    const selected = state.selectedSession === session;
-    return `<button class="session-card stile-${session} ${selected ? 'selected' : ''}" type="button" data-action="select-session" data-session="${session}" aria-pressed="${selected}">
-      <span class="session-card-top"><span class="session-letter">Session ${session}</span><span class="selection-dot ${done ? 'done' : ''}" aria-hidden="true">✓</span></span>
-      <span class="session-name">${sessionNames[session]}</span>
-      <span class="session-progress"><span>${done ? 'Done this week' : `${complete} of ${total} exercises`}</span><span class="mini-progress" aria-hidden="true"><i style="width:${Math.round((complete / total) * 100)}%"></i></span></span>
-    </button>`;
+  const done = lastDone();
+  const saved = planner.workouts();
+  const rows = saved.map((w) => `<button type="button" class="wk-row stile-${w.tone || 'C'}" data-action="wk-open" data-id="${escHtml(w.id)}">
+      <span class="wk-bar" aria-hidden="true"></span>
+      <span class="wk-row-text"><b>${escHtml(w.name)}${w.from === 'chatgpt' ? ' <i class="wk-badge">ChatGPT</i>' : ''}</b><span>${escHtml(w.exercises.slice(0, 3).map((x) => x.name).join(', '))}${w.exercises.length > 3 ? ` +${w.exercises.length - 3}` : ''}${done[w.id] ? ` · last done ${escHtml(dayText(done[w.id]))}` : ''}</span></span>
+      <span class="lib-chev" aria-hidden="true">›</span>
+    </button>`).join('');
+  const have = new Set(saved.map((w) => w.from));
+  const suggestions = STARTERS.filter((t) => !have.has(t.key)).map((t) => {
+    const w = fromStarter(t.key, 'preview');
+    return `<button type="button" class="wk-sug stile-${w.tone}" data-action="wk-starter" data-key="${t.key}"><b>${escHtml(w.name)}</b><span>${w.exercises.length} moves</span><span>about ${estimateMinutes(w.exercises, state.restSeconds)} min</span></button>`;
   }).join('');
-  const count = sessionCounts(state.selectedSession);
-  const buttonLabel = count.done ? `Review Session ${state.selectedSession}` : count.complete ? `Resume Session ${state.selectedSession}` : `Start Session ${state.selectedSession}`;
-
-  const advance = weekDone() ? `<div class="advance-panel"><div><strong>Week ${state.week} complete.</strong><br/>Both sessions are done. Ready for week ${state.week + 1}?</div><button class="primary-button" type="button" data-action="next-week">Start week ${state.week + 1} <span aria-hidden="true">→</span></button></div>` : '';
-
-  const history = state.log.slice(-8).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>${e.name ? escHtml(e.name) : `Week ${e.week} · Session ${e.session}`}</span></li>`).join('');
+  const history = state.log.slice(-5).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>${e.name ? escHtml(e.name) : `Session ${e.session}`}</span></li>`).join('');
 
   return `<div class="app-shell">
     ${topbar(false)}
@@ -578,33 +620,126 @@ function renderHome() {
     <section class="page">
       <h1 class="visually-hidden">Workouts</h1>
       ${planner.workoutsSwitch('strength')}
-      <p class="lede">Twice a week: 25 min + 5 min warm-up.</p>
-
-      <div class="week-panel" aria-label="Choose training week">
-        <button class="week-step" type="button" data-action="change-week" data-delta="-1" aria-label="Previous week" ${state.week === 1 ? 'disabled' : ''}>‹</button>
-        <div class="week-info">
-          <div class="week-label-row"><span class="week-name">Week ${state.week}</span><span class="week-focus">${st.label} · ${st.weekIn} of ${st.of}</span></div>
-          <div class="week-track">${bars}</div>
-          <div class="week-sub">${weekFocus(state.week)}</div>
-        </div>
-        <button class="week-step" type="button" data-action="change-week" data-delta="1" aria-label="Next week">›</button>
-      </div>
-
-      ${advance}
-
-      <h2 class="section-title">Choose a session</h2>
-      <div class="session-grid">${cards}</div>
-      <div class="start-row"><button class="primary-button full" type="button" data-action="start-session">${buttonLabel}<span aria-hidden="true">→</span></button></div>
+      ${nextCard()}
+      <h2 class="section-title">My workouts</h2>
+      <div class="wk-list">${rows || '<p class="empty-hint">No saved workouts yet.</p>'}</div>
+      <button type="button" class="wk-create" data-action="wk-create">+ Create workout</button>
+      ${suggestions ? `<h2 class="section-title">Suggested</h2><div class="wk-sugs">${suggestions}</div>` : ''}
       ${libraryCard()}
-      <details class="tip"><summary>How to fit it into your week</summary><p>Do Session A and Session B once each week, with at least one easy run or rest day between them. Every fourth week is an easy week. Add them to your calendar from the Home tab.</p></details>
-
       ${progressSection()}
-
       <h2 class="section-title">Recent sessions</h2>
-      ${history ? `<ul class="history">${history}</ul><p class="footer-note">${state.log.length} session${state.log.length === 1 ? '' : 's'} logged in total.</p>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
-
+      ${history ? `<ul class="history">${history}</ul>` : '<p class="empty-hint">Finished sessions will show up here with the date.</p>'}
     </section>
+    ${state.view === 'home' ? strengthSheets() : ''}
   </div>`;
+}
+
+// Pop-ups on the Strength tab (and the swap pop-up during a workout).
+function strengthSheets() {
+  return `${state.wk ? workoutSheet() : ''}${state.edit ? editSheet() : ''}${state.addMove ? addMoveSheet() : ''}${state.swap ? swapSheet() : ''}`;
+}
+const sheetHead = (title, close) => `<div class="sheet-head"><h2>${escHtml(title)}</h2><div class="sheet-head-actions"><button type="button" class="sheet-close" data-action="${close}" aria-label="Close">×</button></div></div>`;
+
+// A saved workout, or a suggested one, before starting it.
+function workoutSheet() {
+  const starter = state.wk.key ? fromStarter(state.wk.key, 'preview') : null;
+  const w = starter || workoutById(state.wk.id);
+  if (!w) return '';
+  const done = !starter && lastDone()[w.id];
+  return `<div class="sheet-backdrop" data-action="wk-close"></div>
+    <div class="sheet themed wk-sheet stile-${w.tone || 'C'}" role="dialog" aria-modal="true" aria-label="${escHtml(w.name)}">
+      ${sheetHead(w.name, 'wk-close')}
+      <div class="sheet-body">
+        <p class="sheet-note">${movesText(w.exercises)}${done ? ` · last done ${escHtml(dayText(done))}` : ''}${starter ? ' · suggested' : ''}</p>
+        ${w.notes ? `<p class="wk-notes">${escHtml(w.notes)}</p>` : ''}
+        <div class="wk-exlist">${w.exercises.map((x) => exRow(x)).join('')}</div>
+        ${starter
+    ? `<button type="button" class="primary-button full" data-action="wk-starter-save" data-start="1">Add to my workouts &amp; start</button>
+           <button type="button" class="quiet-button full" data-action="wk-starter-save">Add to my workouts</button>`
+    : `<button type="button" class="primary-button full" data-action="wk-start" data-id="${escHtml(w.id)}">Start now</button>
+           <button type="button" class="quiet-button full" data-action="wk-edit" data-id="${escHtml(w.id)}">Edit or swap moves</button>`}
+        <p class="sheet-note">${starter ? 'Saved workouts can be edited, and any move swapped.' : 'Starting puts it on today in your plan. To plan it on another day, use + on Home or the Plan tab.'}</p>
+      </div>
+    </div>`;
+}
+
+// Create or edit a workout. "Build for me" fills the list from the library.
+function editSheet() {
+  const e = state.edit;
+  const b = e.build;
+  const chip = (action, value, on, label) => `<button type="button" class="wk-chip ${on ? 'on' : ''}" data-action="${action}" data-value="${value}" aria-pressed="${on}">${label}</button>`;
+  const builder = `<div class="wk-build">
+      <div class="wk-build-row"><span>How long</span>${BUILD_MINUTES.map((m) => chip('wk-build-min', m, b.minutes === m, `${m} min`)).join('')}</div>
+      <div class="wk-build-row"><span>Focus</span>${GROUPS.map((g) => chip('wk-build-focus', g.id, b.focus.includes(g.id), escHtml(g.id === 'hips' ? 'Hips' : g.id === 'calves' ? 'Calves' : g.id === 'power' ? 'Power' : g.name))).join('')}</div>
+      <div class="wk-build-row"><span>Kit</span>${KITS.map((k) => chip('wk-build-kit', k.id, b.kit.includes(k.id), k.name)).join('')}</div>
+      <button type="button" class="primary-button full" data-action="wk-build">${e.exercises.length ? '🔀 Build again' : 'Build it for me'}</button>
+    </div>`;
+  const rows = e.exercises.map((x, i) => exRow(x, `<span class="wk-ex-tools">
+      <span class="wk-sets"><button type="button" data-action="wk-sets" data-index="${i}" data-delta="-1" aria-label="One set fewer">−</button><button type="button" data-action="wk-sets" data-index="${i}" data-delta="1" aria-label="One set more">+</button></span>
+      <button type="button" class="wk-tool" data-action="wk-swap-open" data-index="${i}" aria-label="Swap ${escHtml(x.name)}">⇄</button>
+      <button type="button" class="wk-tool" data-action="wk-remove" data-index="${i}" aria-label="Remove ${escHtml(x.name)}">×</button>
+    </span>`)).join('');
+  return `<div class="sheet-backdrop" data-action="wk-edit-close"></div>
+    <div class="sheet wk-sheet wk-edit" role="dialog" aria-modal="true" aria-label="${e.id ? 'Edit workout' : 'New workout'}">
+      ${sheetHead(e.id ? 'Edit workout' : 'New workout', 'wk-edit-close')}
+      <div class="sheet-body">
+        <label class="wk-name"><span>Name</span><input type="text" data-wk-name maxlength="60" value="${escHtml(e.name)}" placeholder="e.g. Legs & hips"/></label>
+        ${e.exercises.length && !e.showBuild
+    ? `<div class="wk-build-bar"><button type="button" class="quiet-button" data-action="wk-build">🔀 Build again</button><button type="button" class="quiet-button" data-action="wk-build-show"><span>Options ›</span><small>${b.minutes} min · ${escHtml(GROUPS.filter((g) => b.focus.includes(g.id)).map((g) => g.id).join(', '))}</small></button></div>`
+    : `<h3 class="sheet-sub">Build for me</h3>${builder}`}
+        <h3 class="sheet-sub">Moves${e.exercises.length ? ` · ${movesText(e.exercises)}` : ''}</h3>
+        <div class="wk-exlist">${rows || '<p class="sheet-note">Build it for you above, or add moves one at a time.</p>'}</div>
+        <button type="button" class="wk-create" data-action="wk-add-open">+ Add a move</button>
+        ${e.error ? `<p class="wk-error">${escHtml(e.error)}</p>` : ''}
+        <button type="button" class="primary-button full" data-action="wk-save">Save</button>
+        <button type="button" class="quiet-button full" data-action="wk-save" data-start="1">Save &amp; start now</button>
+        ${e.id ? (e.confirmDelete
+    ? '<div class="reset-row"><span>Delete this workout? Sessions already planned or done stay.</span><button class="danger-button" type="button" data-action="wk-delete-confirm">Delete</button><button class="quiet-button" type="button" data-action="wk-delete-cancel">Keep</button></div>'
+    : '<button type="button" class="text-button" data-action="wk-delete">Delete workout</button>') : ''}
+      </div>
+    </div>`;
+}
+
+// Pick a move from the library to add.
+function addMoveSheet() {
+  const g = state.addMove.group || 'legs';
+  const inList = new Set(state.edit.exercises.map((x) => x.lib));
+  const chips = GROUPS.map((x) => `<button type="button" class="lib-chip lg-${x.id} ${g === x.id ? 'on' : ''}" data-action="wk-add-group" data-group="${x.id}" aria-pressed="${g === x.id}">${x.name}</button>`).join('');
+  const tiles = LIBRARY.filter((e) => e.group === g).map((e) => `<button type="button" class="lib-tile lg-${e.group} ${inList.has(e.id) ? 'in' : ''}" data-action="wk-add" data-id="${e.id}">${miniDemo(e.id)}<span class="lib-name">${escHtml(e.name)}${inList.has(e.id) ? ' ✓' : ''}</span></button>`).join('');
+  return `<div class="sheet-backdrop" data-action="wk-add-close"></div>
+    <div class="sheet wk-sheet" role="dialog" aria-modal="true" aria-label="Add a move">
+      ${sheetHead('Add a move', 'wk-add-close')}
+      <div class="sheet-body"><div class="lib-chips" role="toolbar" aria-label="Group">${chips}</div><div class="lib-grid">${tiles}</div></div>
+    </div>`;
+}
+
+// Moves that could replace one: similar ones first, then everything else.
+function swapList() {
+  const sw = state.swap;
+  return sw.from === 'edit' ? state.edit.exercises : customDef(state.activeSession)?.exercises || [];
+}
+function swapSheet() {
+  const sw = state.swap;
+  const list = swapList();
+  const x = list[sw.index];
+  if (!x) return '';
+  const alt = alternatives(x.lib, list.map((y) => y.lib));
+  const row = (e) => {
+    const ex = exerciseFor(e.id);
+    return `<button type="button" class="wk-pick ${sw.pick === e.id ? 'on' : ''}" data-action="wk-swap-pick" data-id="${e.id}" aria-pressed="${sw.pick === e.id}">${exRow({ ...ex, sets: x.sets })}</button>`;
+  };
+  const inSession = sw.from === 'session';
+  const w = inSession ? workoutById(planner.planner.sessions[state.activeSession.slice(2)]?.strength?.workoutId) : null;
+  return `<div class="sheet-backdrop" data-action="wk-swap-close"></div>
+    <div class="sheet wk-sheet" role="dialog" aria-modal="true" aria-label="Swap ${escHtml(x.name)}">
+      ${sheetHead(`Swap ${x.name}`, 'wk-swap-close')}
+      <div class="sheet-body">
+        <h3 class="sheet-sub">${x.lib ? `Similar · ${escHtml(groupName(libraryEntry(x.lib)?.group))}` : 'Moves'}</h3>
+        <div class="wk-exlist">${(x.lib ? alt.same : alt.other).map(row).join('')}</div>
+        ${x.lib ? `<details class="wk-more"><summary>Other moves</summary><div class="wk-exlist">${alt.other.map(row).join('')}</div></details>` : ''}
+      </div>
+      ${inSession && sw.pick ? `<div class="wk-swap-actions"><button type="button" class="quiet-button" data-action="wk-swap-do">Just today</button>${w ? `<button type="button" class="primary-button" data-action="wk-swap-do" data-always="1">Always</button>` : ''}</div>` : ''}
+    </div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -632,7 +767,7 @@ function libraryDetail(id) {
       <div class="sheet-head"><h2>${escHtml(entry.name)}</h2><div class="sheet-head-actions"><button type="button" class="sheet-close" data-action="close-library-item" aria-label="Close">×</button></div></div>
       <div class="sheet-body">
         <div class="lib-big">${miniDemo(id, 'lib-demo big')}</div>
-        <div class="lib-tags"><span class="lib-tag">${groupName(entry.group)}</span><span class="lib-tag">${kind === 'hold' ? 'Hold' : 'Reps'}${entry.sides ? ' · each side' : ''}</span>${['A', 'B'].filter((x) => exercises[x].some((e) => e.id === id)).map((x) => `<span class="lib-tag on">In Session ${x}</span>`).join('')}</div>
+        <div class="lib-tags"><span class="lib-tag">${groupName(entry.group)}</span><span class="lib-tag">${kind === 'hold' ? 'Hold' : 'Reps'}${entry.sides ? ' · each side' : ''}</span>${planner.workouts().filter((w) => w.exercises.some((x) => x.lib === id)).map((w) => `<span class="lib-tag on">In ${escHtml(w.name)}</span>`).join('')}</div>
         ${own?.cue || entry.cue ? `<p class="exercise-cue">${escHtml(own?.cue || entry.cue)}</p>` : ''}
         ${own?.tip || entry.tip ? `<p class="form-tip">${escHtml(own?.tip || entry.tip)}</p>` : ''}
         ${entry.why ? `<p class="lib-why"><b>For runners:</b> ${escHtml(entry.why)}</p>` : ''}
@@ -662,14 +797,15 @@ function renderLibrary() {
 
 // Personal bests and step-up flags for every exercise with something logged.
 function progressSection() {
-  const rows = ['A', 'B'].flatMap((session) => exercises[session].map((e) => {
-    const history = exerciseHistory(state.setLog, e.id);
+  const rows = loggedExerciseIds(state.setLog).map((id) => {
+    const history = exerciseHistory(state.setLog, id);
     if (!history.length) return '';
+    const name = libraryExercise(id.replace(/~\d+$/, ''))?.name || id.replace(/^x-/, '').replace(/-/g, ' ');
     const last = history[history.length - 1];
-    const ready = e.kind === 'reps' && readyToProgress(history);
-    return `<li><span class="pg-name">${e.name}${ready ? ' <b class="step-chip">Step up</b>' : ''}</span><span class="pg-best">Best ${setText(personalBest(history))}</span><span class="pg-last">Last (week ${last.week}): ${last.sets.map((x) => (x.secs != null ? `${x.secs}s` : `${x.reps}${x.kg ? ` @ ${kgText(x)}` : ''}`)).join(', ')}</span></li>`;
-  })).join('');
-  return rows ? `<h2 class="section-title">Progress</h2><ul class="progress-list">${rows}</ul>` : '';
+    const ready = readyToProgress(history);
+    return `<li><span class="pg-name">${escHtml(name)}${ready ? ' <b class="step-chip">Step up</b>' : ''}</span><span class="pg-best">Best ${setText(personalBest(history))}</span><span class="pg-last">Last: ${last.sets.map((x) => (x.secs != null ? `${x.secs}s` : `${x.reps}${x.kg ? ` @ ${kgText(x)}` : ''}`)).join(', ')}</span></li>`;
+  }).join('');
+  return rows ? `<details class="tip pg-fold"><summary>Progress · personal bests</summary><ul class="progress-list">${rows}</ul></details>` : '';
 }
 
 function renderWarmup() {
@@ -753,7 +889,7 @@ function renderComplete(session) {
     <section class="completion-panel"><div class="completion-mark" aria-hidden="true">✓</div>
       <h2>${escHtml(sessionLabel(session))} complete.</h2>
       <p>Nice work. It's ticked off on your calendar.</p>
-      <div class="completion-actions"><button class="primary-button" type="button" data-action="exit-session">${state.returnTo === 'planner' ? 'Back to this week' : 'Back to home'}</button></div>
+      <div class="completion-actions"><button class="primary-button" type="button" data-action="exit-session">${state.returnTo === 'planner' ? 'Back to this week' : 'Back to Strength'}</button></div>
     </section>
   </div>`;
   }
@@ -838,6 +974,7 @@ ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" t
         <div class="exercise-copy">
           <div class="exercise-count">Exercise ${state.exerciseIndex + 1} of ${list.length}</div>
           <h2 class="exercise-title">${escHtml(exercise.name)}</h2>
+          ${isCustom(session) && !marks.some(Boolean) && !t ? `<button type="button" class="wk-swap-btn" data-action="wk-swap-open" data-index="${state.exerciseIndex}">⇄ Swap move</button>` : ''}
           <div class="exercise-dose">${escHtml(target)} · ${marks.length} set${marks.length === 1 ? '' : 's'}${exercise.custom && exercise.rest != null ? ` · ${exercise.rest}s rest` : ''}</div>
           ${exercise.cue ? `<p class="exercise-cue">${escHtml(exercise.cue)}</p>` : ''}
           ${cue || exercise.tip ? `<p class="form-tip">${escHtml(cue || exercise.tip)}</p>` : ''}
@@ -858,6 +995,7 @@ ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" t
         </div>
       </div>
     </section>
+    ${state.swap ? swapSheet() : ''}
   </div>`;
 }
 
@@ -871,7 +1009,7 @@ function strengthSettings() {
         ${toggle('voice', 'Spoken cues')}
         <div class="reset-row">${state.confirmReset
     ? '<span>Erase all strength progress and history?</span><button class="danger-button" type="button" data-action="reset-confirm">Erase</button><button class="quiet-button" type="button" data-action="reset-cancel">Cancel</button>'
-    : '<span>Start strength over from week 1</span><button class="quiet-button" type="button" data-action="reset">Reset</button>'}</div>
+    : '<span>Erase strength history and personal bests</span><button class="quiet-button" type="button" data-action="reset">Reset</button>'}</div>
       </div>`;
 }
 
@@ -936,7 +1074,7 @@ function drawLibraryDemos(now) {
 function frame(now) {
   if (!state.motionPaused && state.view === 'workout') drawDemo(now);
   if (state.view === 'workout') drawNextDemo(now);
-  if (state.view === 'library' || state.view === 'home') drawLibraryDemos(now);
+  if (state.view === 'library' || state.view === 'home' || state.swap) drawLibraryDemos(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -944,9 +1082,10 @@ requestAnimationFrame(frame);
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-function startSession(plannedId = null, session = state.selectedSession) {
+function startSession(plannedId = null, session = state.selectedSession, returnTo = plannedId ? 'planner' : 'home') {
   state.plannedId = plannedId;
-  state.returnTo = plannedId ? 'planner' : 'home';
+  state.returnTo = returnTo;
+  state.wk = null; state.edit = null; state.swap = null; state.addMove = null;
   state.activeSession = session;
   state.exerciseIndex = firstIncomplete(state.activeSession);
   state.timer = null; state.restFinished = false;
@@ -1037,6 +1176,113 @@ const actions = {
   'library-group': (b) => { state.libGroup = b.dataset.group; render(); },
   'open-library-item': (b) => { state.libItem = b.dataset.id; render(); },
   'close-library-item': () => { state.libItem = null; render(); },
+  // Strength tab: saved workouts, Create / Build for me, swapping moves.
+  'wk-open': (b) => { state.wk = { id: b.dataset.id }; render(); },
+  'wk-starter': (b) => { state.wk = { key: b.dataset.key }; render(); },
+  'wk-close': () => { state.wk = null; render(); },
+  'wk-start': (b) => {
+    const sid = planner.strengthToday(b.dataset.id);
+    if (sid) startSession(sid, `C.${sid}`, 'home');
+  },
+  'wk-start-planned': (b) => {
+    const s = planner.planner.sessions[b.dataset.id];
+    if (!s) return;
+    if (s.strength.custom) startSession(s.id, `C.${s.id}`, 'home');
+    else { planner.actions['pl-start-strength'](b); state.returnTo = 'home'; }
+  },
+  'wk-starter-save': (b) => {
+    const w = fromStarter(state.wk?.key, `w-${Date.now().toString(36)}`);
+    if (!w) return;
+    planner.saveWorkouts([...planner.workouts(), w]);
+    state.wk = b.dataset.start ? null : { id: w.id };
+    if (b.dataset.start) actions['wk-start']({ dataset: { id: w.id } }); else render();
+  },
+  'wk-create': () => {
+    state.wk = null;
+    state.edit = { id: null, name: '', autoName: true, exercises: [], build: JSON.parse(JSON.stringify(planner.buildPrefs() || DEFAULT_BUILD)) };
+    render();
+  },
+  'wk-edit': (b) => {
+    const w = workoutById(b.dataset.id);
+    if (!w) return;
+    state.wk = null;
+    state.edit = { id: w.id, name: w.name, notes: w.notes, from: w.from, exercises: JSON.parse(JSON.stringify(w.exercises)), build: JSON.parse(JSON.stringify(planner.buildPrefs() || DEFAULT_BUILD)) };
+    render();
+  },
+  'wk-edit-close': () => { state.edit = null; state.addMove = null; state.swap = null; render(); },
+  'wk-build-min': (b) => { state.edit.build.minutes = Number(b.dataset.value); planner.setBuildPrefs(state.edit.build); render(); },
+  'wk-build-focus': (b) => {
+    const f = state.edit.build.focus; const v = b.dataset.value;
+    state.edit.build.focus = f.includes(v) ? f.filter((x) => x !== v) : [...f, v];
+    planner.setBuildPrefs(state.edit.build); render();
+  },
+  'wk-build-kit': (b) => {
+    const k = state.edit.build.kit; const v = b.dataset.value;
+    state.edit.build.kit = k.includes(v) ? k.filter((x) => x !== v) : [...k, v];
+    planner.setBuildPrefs(state.edit.build); render();
+  },
+  'wk-build': () => {
+    const e = state.edit;
+    if (!e.build.focus.length) { e.error = 'Pick at least one focus.'; render(); return; }
+    e.error = null;
+    e.exercises = buildWorkout({ ...e.build, rest: state.restSeconds });
+    e.showBuild = false;
+    if (e.autoName || !e.name.trim()) {
+      const names = GROUPS.filter((g) => e.build.focus.includes(g.id)).map((g) => ({ legs: 'Legs', hips: 'Hips', calves: 'Calves', core: 'Core', power: 'Power' }[g.id]));
+      const joined = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}` : names[0] || 'Strength';
+      e.name = joined.charAt(0) + joined.slice(1).toLowerCase();
+      e.autoName = true;
+    }
+    render();
+  },
+  'wk-build-show': () => { state.edit.showBuild = true; render(); },
+  'wk-sets': (b) => {
+    const x = state.edit.exercises[Number(b.dataset.index)];
+    if (x) x.sets = Math.max(1, Math.min(6, x.sets + Number(b.dataset.delta)));
+    render();
+  },
+  'wk-remove': (b) => { state.edit.exercises.splice(Number(b.dataset.index), 1); render(); },
+  'wk-add-open': () => { state.addMove = { group: 'legs' }; render(); },
+  'wk-add-group': (b) => { state.addMove.group = b.dataset.group; render(); },
+  'wk-add': (b) => { const x = exerciseFor(b.dataset.id); if (x) state.edit.exercises.push(x); state.addMove = null; render(); },
+  'wk-add-close': () => { state.addMove = null; render(); },
+  'wk-swap-open': (b) => { state.swap = { from: state.view === 'workout' ? 'session' : 'edit', index: Number(b.dataset.index), pick: null }; render(); },
+  'wk-swap-close': () => { state.swap = null; render(); },
+  'wk-swap-pick': (b) => {
+    const sw = state.swap;
+    if (sw.from === 'edit') { state.edit.exercises = swapExercise(state.edit.exercises, sw.index, b.dataset.id); state.swap = null; }
+    else sw.pick = b.dataset.id;
+    render();
+  },
+  // During a workout: change this session's copy, and with "Always" the saved workout too.
+  'wk-swap-do': (b) => {
+    const sw = state.swap;
+    const sid = state.activeSession?.slice(2);
+    const list = swapList();
+    const old = list[sw.index];
+    if (!sid || !old || !sw.pick) return;
+    planner.setStrengthExercises(sid, swapExercise(list, sw.index, sw.pick));
+    const w = workoutById(planner.planner.sessions[sid]?.strength?.workoutId);
+    if (b.dataset.always && w) {
+      const i = w.exercises.findIndex((y) => y.lib === old.lib && y.name === old.name);
+      if (i !== -1) planner.saveWorkouts(planner.workouts().map((x) => (x.id === w.id ? { ...x, exercises: swapExercise(x.exercises, i, sw.pick), tone: toneFor(swapExercise(x.exercises, i, sw.pick)) } : x)));
+    }
+    state.swap = null; state.draft = null; state.holdDraft = null;
+    animStart = performance.now();
+    render();
+  },
+  'wk-save': (b) => {
+    const e = state.edit;
+    if (!e.exercises.length) { e.error = 'Add at least one move.'; render(); return; }
+    const w = { id: e.id || `w-${Date.now().toString(36)}`, name: e.name.trim() || 'My workout', notes: e.notes || '', exercises: e.exercises, tone: toneFor(e.exercises), ...(e.from ? { from: e.from } : {}) };
+    const list = planner.workouts();
+    planner.saveWorkouts(e.id ? list.map((x) => (x.id === e.id ? w : x)) : [...list, w]);
+    state.edit = null;
+    if (b.dataset.start) actions['wk-start']({ dataset: { id: w.id } }); else { state.wk = { id: w.id }; render(); }
+  },
+  'wk-delete': () => { state.edit.confirmDelete = true; render(); },
+  'wk-delete-cancel': () => { state.edit.confirmDelete = false; render(); },
+  'wk-delete-confirm': () => { planner.saveWorkouts(planner.workouts().filter((x) => x.id !== state.edit.id)); state.edit = null; render(); },
   reset: () => { state.confirmReset = true; render(); },
   'reset-cancel': () => { state.confirmReset = false; render(); },
   'reset-confirm': () => {
@@ -1064,6 +1310,7 @@ document.getElementById('app').addEventListener('submit', (event) => event.preve
 
 document.getElementById('app').addEventListener('input', (event) => {
   if (state.view === 'planner') planner.onInput(event);
+  if (event.target.matches('[data-wk-name]') && state.edit) { state.edit.name = event.target.value; state.edit.autoName = false; }
 });
 
 document.getElementById('app').addEventListener('change', (event) => {
@@ -1096,7 +1343,7 @@ const planner = createPlanner({
   strengthWeek: () => state.week,
   strengthData: () => ({
     log: state.log, setLog: state.setLog, week: state.week,
-    stepUps: [...new Set(['A', 'B'].flatMap((session) => exercises[session].filter((e) => e.kind === 'reps' && readyToProgress(exerciseHistory(state.setLog, e.id))).map((e) => e.name)))],
+    stepUps: [...new Set(loggedExerciseIds(state.setLog).filter((id) => readyToProgress(exerciseHistory(state.setLog, id))).map((id) => libraryExercise(id.replace(/~\d+$/, ''))?.name).filter(Boolean))],
   }),
   strengthStageLabel: (week) => { const st = stage(week); return `${st.label} · ${st.weekIn} of ${st.of}`; },
   sessionName: (letter) => (isCustom(letter) ? sessionLabel(letter) : sessionNames[letter] || ''),
@@ -1156,6 +1403,8 @@ function alignStrengthWeek() {
   planner.retargetStrength(state.week, (letter, pw) => !sessionDone(letter, pw) && sessionCounts(letter, pw).complete > 0);
 }
 alignStrengthWeek();
+// Planned Session A/B entries not yet started become copies of the saved workouts.
+planner.migrateAB((letter, pw) => setTotals(letter, pw).done > 0);
 render();
 if (resume?.y) window.scrollTo(0, resume.y);
 setInterval(tick, 250);

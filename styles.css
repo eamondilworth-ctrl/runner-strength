@@ -1391,3 +1391,68 @@ details.more-options[open] summary { margin-bottom: 6px; }
 .workout-card .wc-result { font-size: 14px; }
 .workout-card .wc-planned { color: rgba(255,255,255,.78); background: rgba(255,255,255,.16); }
 .hold-logger { grid-template-columns: 1fr; }
+
+/* Strength tab: saved workouts, Create / Build for me, swap a move */
+.stile-D { --ka: #e0703a; --kb: #f2a23a; --k: #e0703a; }
+.stile-E { --ka: #d6336c; --kb: #f0584a; --k: #d6336c; }
+.wk-next { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 14px; border-radius: 18px; background: linear-gradient(135deg, var(--ka), var(--kb)); color: #fff; box-shadow: 0 6px 16px rgba(20, 30, 40, .12); }
+.wk-next-fig { flex: none; width: 54px; height: 54px; display: grid; place-items: center; border-radius: 13px; background: rgba(255,255,255,.2); }
+.wk-next-fig .lib-demo { width: 48px; height: 46px; }
+.wk-next-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wk-next-text small { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; opacity: .92; }
+.wk-next-text b { font-size: 19px; letter-spacing: -.02em; }
+.wk-next-text span { font-size: 13px; opacity: .95; }
+.wk-go { flex: none; min-height: 42px; padding: 9px 16px; border: 0; border-radius: 12px; background: #fff; color: var(--k); font-size: 15px; font-weight: 800; cursor: pointer; }
+.wk-next-fig .figure polyline, .wk-next-fig .figure line[data-part], .wk-mini .figure polyline, .wk-mini .figure line[data-part] { stroke: #fff !important; stroke-width: 9; }
+.wk-next-fig .figure .fig-far polyline, .wk-mini .figure .fig-far polyline { stroke: rgba(255,255,255,.55) !important; }
+.wk-next-fig .figure circle[data-part="head"], .wk-mini .figure circle[data-part="head"] { fill: #fff; }
+.wk-next-fig .fig-ground, .wk-next-fig .fig-prop, .wk-mini .fig-ground, .wk-mini .fig-prop { opacity: .35; }
+.wk-list { display: flex; flex-direction: column; gap: 7px; }
+.wk-row { width: 100%; display: flex; align-items: center; gap: 11px; padding: 10px 12px 10px 10px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); text-align: left; cursor: pointer; box-shadow: 0 2px 8px rgba(20, 30, 40, .06); outline: 1px solid var(--line); }
+.wk-bar { flex: none; width: 8px; align-self: stretch; min-height: 38px; border-radius: 6px; background: linear-gradient(180deg, var(--ka), var(--kb)); }
+.wk-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wk-row-text b { font-size: 16px; }
+.wk-row-text span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-badge { margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: var(--sage); color: var(--green); font-size: 11px; font-style: normal; font-weight: 800; vertical-align: 2px; }
+.wk-create { width: 100%; min-height: 46px; margin-top: 8px; border: 1.5px dashed color-mix(in srgb, var(--green) 45%, var(--line)); border-radius: 14px; background: transparent; color: var(--green); font-size: 15px; font-weight: 800; cursor: pointer; }
+.wk-sugs { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.wk-sugs::-webkit-scrollbar { display: none; }
+.wk-sug { flex: none; width: 138px; min-height: 74px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 10px 12px; border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--ka), var(--kb)); color: #fff; text-align: left; cursor: pointer; }
+.wk-sug b { font-size: 15px; line-height: 1.2; }
+.wk-sug span { font-size: 12px; opacity: .92; }
+.wk-exlist { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.wk-ex { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 12px; background: var(--card); outline: 1px solid var(--line); }
+.wk-mini { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(135deg, var(--ka), var(--kb)); }
+.wk-mini .lib-demo { width: 38px; height: 36px; }
+.wk-ex-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.wk-ex-text b { font-size: 15px; color: var(--ink); }
+.wk-ex-text span { font-size: 13px; color: var(--muted); }
+.wk-ex-tools { flex: none; display: flex; align-items: center; gap: 5px; }
+.wk-sets { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.wk-sets button, .wk-tool { min-width: 34px; min-height: 34px; border: 0; background: var(--card); color: var(--green); font-size: 18px; font-weight: 800; cursor: pointer; }
+.wk-sets button + button { border-left: 1px solid var(--line); }
+.wk-tool { border: 1px solid var(--line); border-radius: 10px; }
+.wk-notes { margin: 0 0 8px; font-size: 14px; line-height: 1.45; white-space: pre-line; }
+.wk-sheet .quiet-button.full { width: 100%; margin-top: 8px; }
+.wk-name { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.wk-name input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 16px; font-weight: 600; }
+.wk-build { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: var(--sage); }
+.wk-build-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wk-build-row > span { width: 100%; font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.wk-chip { min-height: 36px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 700; cursor: pointer; }
+.wk-chip.on { border-color: var(--green); background: var(--green); color: var(--on-green); }
+.wk-build .primary-button { min-height: 46px; margin-top: 2px; }
+.wk-build-fold summary { cursor: pointer; font-weight: 800; color: var(--green); padding: 10px 0 6px; }
+.wk-error { margin: 6px 0; color: var(--danger); font-weight: 700; }
+.wk-pick { width: 100%; padding: 0; border: 0; border-radius: 12px; background: none; cursor: pointer; }
+.wk-pick.on .wk-ex { outline: 2.5px solid var(--green); }
+.wk-more summary { cursor: pointer; font-weight: 800; color: var(--green); padding: 6px 0; }
+.wk-swap-actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); display: flex; gap: 8px; margin: 0 -16px; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+.wk-swap-actions button { flex: 1; min-height: 48px; }
+.wk-swap-btn { margin: 4px 0 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--green); font-size: 14px; font-weight: 800; cursor: pointer; }
+.lib-tile.in { opacity: .55; }
+.pg-fold { margin-top: 14px; }
+.wk-build-bar { display: flex; gap: 8px; }
+.wk-build-bar .quiet-button { flex: 1; }
+.wk-build-bar .quiet-button { display: flex; flex-direction: column; justify-content: center; gap: 1px; line-height: 1.2; }
+.wk-build-bar small { font-size: 12px; font-weight: 600; color: var(--muted); }

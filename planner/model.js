@@ -14,6 +14,7 @@ import { addDays, dayIndex, isDate, weekDates, weekStartOf, daysBetween, todayIn
 import {
   DEFAULT_PACES, cloneWorkout, fitToMinutes, intervalsText, makeTemplate, workoutTotals, hasPaceTarget, TEMPLATE_NAMES, applyPacePref,
 } from './runs.js';
+import { seedWorkouts, customCopy, rotation } from '../workouts.js';
 
 export const PLANNER_KEY = 'runner-strength-planner-v1';
 export const STRENGTH_MINUTES = 30; // 25 min session + 5 min warm-up
@@ -39,6 +40,10 @@ export function emptyPlanner() {
     wellness: {},         // 'YYYY-MM-DD' -> { sleep, score, hrv, rhr } from Intervals (Garmin)
     runDays: {},          // 'YYYY-MM-DD' -> { n, km, sec, load }: daily run totals from Intervals, for Overview charts
     intervals: { endpoint: DEFAULT_PROXY },
+    // Saved strength workouts (see workouts.js). New phones start with the
+    // old Sessions A and B; "Build for me" choices are remembered in build.
+    strengthWorkouts: seedWorkouts(),
+    build: null,
   };
 }
 
@@ -54,6 +59,7 @@ export function loadPlanner(raw) {
   if (!p.sessions || typeof p.sessions !== 'object') p.sessions = {};
   if (!p.overrides || typeof p.overrides !== 'object') p.overrides = {};
   if (!Array.isArray(p.favourites)) p.favourites = [];
+  if (!Array.isArray(p.strengthWorkouts)) p.strengthWorkouts = seedWorkouts();
   if (!Array.isArray(p.pendingDeletes)) p.pendingDeletes = [];
   if (!Array.isArray(p.ignoredActivities)) p.ignoredActivities = [];
   if (!p.load || typeof p.load !== 'object') p.load = null; // running load summary from the last pull
@@ -153,7 +159,7 @@ export function addSession(planner, data) {
     id, date: data.date, time: data.time || '', type: data.type, status: 'planned', pinned: Boolean(data.pinned),
     order: Date.now(), createdAt: new Date().toISOString(), note: data.note || '',
     run: data.type === 'run' ? cloneWorkout(data.run) : undefined,
-    strength: data.type === 'strength' ? { session: data.strength.session, programWeek: data.strength.programWeek, ...(data.strength.custom ? { custom: JSON.parse(JSON.stringify(data.strength.custom)) } : {}) } : undefined,
+    strength: data.type === 'strength' ? { session: data.strength.session, programWeek: data.strength.programWeek, ...(data.strength.custom ? { custom: JSON.parse(JSON.stringify(data.strength.custom)) } : {}), ...(data.strength.workoutId ? { workoutId: data.strength.workoutId } : {}) } : undefined,
     result: null, sync: null,
   };
   planner.sessions[id] = session;
@@ -503,7 +509,10 @@ export function suggestWeek(planner, start, opts) {
   }
 
   const keptStrength = kept.filter((s) => s.type === 'strength' && s.status !== 'skipped');
-  const letters = keptStrength.map((s) => s.strength.session);
+  // Saved workouts take turns: the one done or planned longest ago comes next.
+  const lastUsed = lastUsedWorkouts(planner);
+  for (const s of keptStrength) if (s.strength.workoutId) lastUsed[s.strength.workoutId] = '9999';
+  const queue = rotation(planner.strengthWorkouts, lastUsed);
   let strengthPlaced = keptStrength.length;
   const strengthToPlace = Math.max(0, strengthWanted - keptStrength.length);
   for (let n = 0; n < strengthToPlace; n += 1) {
@@ -525,19 +534,27 @@ export function suggestWeek(planner, start, opts) {
       return sc;
     };
     const i = candidates.sort((a, b) => score(b) - score(a) || a - b)[0];
-    const countA = letters.filter((l) => l === 'A').length; const countB = letters.filter((l) => l === 'B').length;
-    const letter = countA > countB ? 'B' : 'A';
-    letters.push(letter);
+    const w = queue.length ? queue[n % queue.length] : null;
     const notes = [day[i].runs ? 'Shares the day with a run.' : 'A day without a run.'];
     if (sp.strengthApart && nearStrength(i)) notes.push('Back-to-back with another strength day: no better day had room.');
     if (sp.noStrengthBeforeLong && i < 6 && day[i + 1].long) notes.push('Day before the long run: no better day had room.');
     if (sp.strengthOffHardDays && day[i].hard) notes.push('Same day as a hard run: no better day had room.');
     used[i] += STRENGTH_MINUTES; day[i].strength += 1; strengthPlaced += 1;
-    proposals.push({ key: uid(), type: 'strength', date: dates[i], strength: { session: letter, programWeek: opts.programWeek }, minutes: STRENGTH_MINUTES, reason: notes.join(' ') });
+    proposals.push({ key: uid(), type: 'strength', date: dates[i], strength: w ? { session: 'C', programWeek: opts.programWeek, custom: customCopy(w), workoutId: w.id } : { session: 'A', programWeek: opts.programWeek }, minutes: STRENGTH_MINUTES, reason: notes.join(' ') });
   }
 
   proposals.sort((a, b) => a.date.localeCompare(b.date));
   return { proposals, conflicts, kept: kept.map((s) => s.id), replace: replaced.map((s) => s.id), focus };
+}
+
+// workoutId -> the latest date a session of that saved workout is on.
+export function lastUsedWorkouts(planner) {
+  const out = {};
+  for (const s of Object.values(planner.sessions || {})) {
+    const id = s?.type === 'strength' && s.status !== 'skipped' ? s.strength?.workoutId : null;
+    if (id && (!out[id] || s.date > out[id])) out[id] = s.date;
+  }
+  return out;
 }
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
