@@ -1,4 +1,4 @@
-import { figureSvg, drawFigure, phase, hasFigure } from './figure.js';
+import { figureSvg, drawFigure, phase, hasFigure, cueAt } from './figure.js';
 import { createPlanner } from './planner/ui.js';
 import { createSync, syncProblem } from './planner/sync.js';
 import { LIBRARY, GROUPS, libraryEntry } from './library.js';
@@ -568,7 +568,7 @@ const workoutById = (id) => planner.workouts().find((w) => w.id === id) || null;
 const firstDemo = (list) => list.map((x) => x.lib).find((id) => id && hasFigure(id));
 const exRow = (x, right = '') => {
   const g = libraryEntry(x.lib)?.group || 'core';
-  return `<div class="wk-ex lg-${g}"><span class="wk-mini">${x.lib && hasFigure(x.lib) ? miniDemo(x.lib) : ''}</span><span class="wk-ex-text"><b>${escHtml(x.name)}</b><span>${escHtml(doseText(x))}</span></span>${right}</div>`;
+  return `<div class="sw-ex lg-${g}"><span class="sw-mini">${x.lib && hasFigure(x.lib) ? miniDemo(x.lib) : ''}</span><span class="sw-ex-text"><b>${escHtml(x.name)}</b><span>${escHtml(doseText(x))}</span></span>${right}</div>`;
 };
 
 // Last day each saved workout was finished.
@@ -592,25 +592,25 @@ function nextCard() {
   const prog = sessionCounts(key, s.strength.programWeek);
   const started = setTotals(key, s.strength.programWeek).done > 0;
   const demo = c ? firstDemo(c.exercises) : list[0]?.id;
-  return `<div class="wk-next stile-${c ? c.tone || 'C' : s.strength.session}">
-    <span class="wk-next-fig">${demo ? miniDemo(demo) : ''}</span>
-    <span class="wk-next-text"><small>${s.date === today ? 'Planned today' : `Next · ${escHtml(dayText(s.date))}`}</small><b>${escHtml(c ? c.name : `Session ${s.strength.session}`)}</b><span>${prog.complete ? `${prog.complete} of ${prog.total} moves done` : c ? movesText(c.exercises) : `${list.length} moves`}</span></span>
-    <button type="button" class="wk-go" data-action="wk-start-planned" data-id="${s.id}">${started ? 'Resume' : 'Start'}</button>
+  return `<div class="sw-next stile-${c ? c.tone || 'C' : s.strength.session}">
+    <span class="sw-next-fig">${demo ? miniDemo(demo) : ''}</span>
+    <span class="sw-next-text"><small>${s.date === today ? 'Planned today' : `Next · ${escHtml(dayText(s.date))}`}</small><b>${escHtml(c ? c.name : `Session ${s.strength.session}`)}</b><span>${prog.complete ? `${prog.complete} of ${prog.total} moves done` : c ? movesText(c.exercises) : `${list.length} moves`}</span></span>
+    <button type="button" class="sw-go" data-action="sw-start-planned" data-id="${s.id}">${started ? 'Resume' : 'Start'}</button>
   </div>`;
 }
 
 function renderHome() {
   const done = lastDone();
   const saved = planner.workouts();
-  const rows = saved.map((w) => `<button type="button" class="wk-row stile-${w.tone || 'C'}" data-action="wk-open" data-id="${escHtml(w.id)}">
-      <span class="wk-bar" aria-hidden="true"></span>
-      <span class="wk-row-text"><b>${escHtml(w.name)}${w.from === 'chatgpt' ? ' <i class="wk-badge">ChatGPT</i>' : ''}</b><span>${escHtml(w.exercises.slice(0, 3).map((x) => x.name).join(', '))}${w.exercises.length > 3 ? ` +${w.exercises.length - 3}` : ''}${done[w.id] ? ` · last done ${escHtml(dayText(done[w.id]))}` : ''}</span></span>
+  const rows = saved.map((w) => `<button type="button" class="sw-row stile-${w.tone || 'C'}" data-action="sw-open" data-id="${escHtml(w.id)}">
+      <span class="sw-bar" aria-hidden="true"></span>
+      <span class="sw-row-text"><b>${escHtml(w.name)}${w.from === 'chatgpt' ? ' <i class="sw-badge">ChatGPT</i>' : ''}</b><span>${escHtml(w.exercises.slice(0, 3).map((x) => x.name).join(', '))}${w.exercises.length > 3 ? ` +${w.exercises.length - 3}` : ''}${done[w.id] ? ` · last done ${escHtml(dayText(done[w.id]))}` : ''}</span></span>
       <span class="lib-chev" aria-hidden="true">›</span>
     </button>`).join('');
   const have = new Set(saved.map((w) => w.from));
   const suggestions = STARTERS.filter((t) => !have.has(t.key)).map((t) => {
     const w = fromStarter(t.key, 'preview');
-    return `<button type="button" class="wk-sug stile-${w.tone}" data-action="wk-starter" data-key="${t.key}"><b>${escHtml(w.name)}</b><span>${w.exercises.length} moves</span><span>about ${estimateMinutes(w.exercises, state.restSeconds)} min</span></button>`;
+    return `<button type="button" class="sw-sug stile-${w.tone}" data-action="sw-starter" data-key="${t.key}"><b>${escHtml(w.name)}</b><span>${w.exercises.length} moves</span><span>about ${estimateMinutes(w.exercises, state.restSeconds)} min</span></button>`;
   }).join('');
   const history = state.log.slice(-5).reverse().map((e) => `<li><span>${formatDate(e.date)}</span><span>${e.name ? escHtml(e.name) : `Session ${e.session}`}</span></li>`).join('');
 
@@ -622,9 +622,9 @@ function renderHome() {
       ${planner.workoutsSwitch('strength')}
       ${nextCard()}
       <h2 class="section-title">My workouts</h2>
-      <div class="wk-list">${rows || '<p class="empty-hint">No saved workouts yet.</p>'}</div>
-      <button type="button" class="wk-create" data-action="wk-create">+ Create workout</button>
-      ${suggestions ? `<h2 class="section-title">Suggested</h2><div class="wk-sugs">${suggestions}</div>` : ''}
+      <div class="sw-list">${rows || '<p class="empty-hint">No saved workouts yet.</p>'}</div>
+      <button type="button" class="sw-create" data-action="sw-create">+ Create workout</button>
+      ${suggestions ? `<h2 class="section-title">Suggested</h2><div class="sw-sugs">${suggestions}</div>` : ''}
       ${libraryCard()}
       ${progressSection()}
       <h2 class="section-title">Recent sessions</h2>
@@ -646,18 +646,18 @@ function workoutSheet() {
   const w = starter || workoutById(state.wk.id);
   if (!w) return '';
   const done = !starter && lastDone()[w.id];
-  return `<div class="sheet-backdrop" data-action="wk-close"></div>
-    <div class="sheet themed wk-sheet stile-${w.tone || 'C'}" role="dialog" aria-modal="true" aria-label="${escHtml(w.name)}">
-      ${sheetHead(w.name, 'wk-close')}
+  return `<div class="sheet-backdrop" data-action="sw-close"></div>
+    <div class="sheet themed sw-sheet stile-${w.tone || 'C'}" role="dialog" aria-modal="true" aria-label="${escHtml(w.name)}">
+      ${sheetHead(w.name, 'sw-close')}
       <div class="sheet-body">
         <p class="sheet-note">${movesText(w.exercises)}${done ? ` · last done ${escHtml(dayText(done))}` : ''}${starter ? ' · suggested' : ''}</p>
-        ${w.notes ? `<p class="wk-notes">${escHtml(w.notes)}</p>` : ''}
-        <div class="wk-exlist">${w.exercises.map((x) => exRow(x)).join('')}</div>
+        ${w.notes ? `<p class="sw-notes">${escHtml(w.notes)}</p>` : ''}
+        <div class="sw-exlist">${w.exercises.map((x) => exRow(x)).join('')}</div>
         ${starter
-    ? `<button type="button" class="primary-button full" data-action="wk-starter-save" data-start="1">Add to my workouts &amp; start</button>
-           <button type="button" class="quiet-button full" data-action="wk-starter-save">Add to my workouts</button>`
-    : `<button type="button" class="primary-button full" data-action="wk-start" data-id="${escHtml(w.id)}">Start now</button>
-           <button type="button" class="quiet-button full" data-action="wk-edit" data-id="${escHtml(w.id)}">Edit or swap moves</button>`}
+    ? `<button type="button" class="primary-button full" data-action="sw-starter-save" data-start="1">Add to my workouts &amp; start</button>
+           <button type="button" class="quiet-button full" data-action="sw-starter-save">Add to my workouts</button>`
+    : `<button type="button" class="primary-button full" data-action="sw-start" data-id="${escHtml(w.id)}">Start now</button>
+           <button type="button" class="quiet-button full" data-action="sw-edit" data-id="${escHtml(w.id)}">Edit or swap moves</button>`}
         <p class="sheet-note">${starter ? 'Saved workouts can be edited, and any move swapped.' : 'Starting puts it on today in your plan. To plan it on another day, use + on Home or the Plan tab.'}</p>
       </div>
     </div>`;
@@ -667,35 +667,35 @@ function workoutSheet() {
 function editSheet() {
   const e = state.edit;
   const b = e.build;
-  const chip = (action, value, on, label) => `<button type="button" class="wk-chip ${on ? 'on' : ''}" data-action="${action}" data-value="${value}" aria-pressed="${on}">${label}</button>`;
-  const builder = `<div class="wk-build">
-      <div class="wk-build-row"><span>How long</span>${BUILD_MINUTES.map((m) => chip('wk-build-min', m, b.minutes === m, `${m} min`)).join('')}</div>
-      <div class="wk-build-row"><span>Focus</span>${GROUPS.map((g) => chip('wk-build-focus', g.id, b.focus.includes(g.id), escHtml(g.id === 'hips' ? 'Hips' : g.id === 'calves' ? 'Calves' : g.id === 'power' ? 'Power' : g.name))).join('')}</div>
-      <div class="wk-build-row"><span>Kit</span>${KITS.map((k) => chip('wk-build-kit', k.id, b.kit.includes(k.id), k.name)).join('')}</div>
-      <button type="button" class="primary-button full" data-action="wk-build">${e.exercises.length ? '🔀 Build again' : 'Build it for me'}</button>
+  const chip = (action, value, on, label) => `<button type="button" class="sw-chip ${on ? 'on' : ''}" data-action="${action}" data-value="${value}" aria-pressed="${on}">${label}</button>`;
+  const builder = `<div class="sw-build">
+      <div class="sw-build-row"><span>How long</span>${BUILD_MINUTES.map((m) => chip('sw-build-min', m, b.minutes === m, `${m} min`)).join('')}</div>
+      <div class="sw-build-row"><span>Focus</span>${GROUPS.map((g) => chip('sw-build-focus', g.id, b.focus.includes(g.id), escHtml(g.id === 'hips' ? 'Hips' : g.id === 'calves' ? 'Calves' : g.id === 'power' ? 'Power' : g.name))).join('')}</div>
+      <div class="sw-build-row"><span>Kit</span>${KITS.map((k) => chip('sw-build-kit', k.id, b.kit.includes(k.id), k.name)).join('')}</div>
+      <button type="button" class="primary-button full" data-action="sw-build">${e.exercises.length ? '🔀 Build again' : 'Build it for me'}</button>
     </div>`;
-  const rows = e.exercises.map((x, i) => exRow(x, `<span class="wk-ex-tools">
-      <span class="wk-sets"><button type="button" data-action="wk-sets" data-index="${i}" data-delta="-1" aria-label="One set fewer">−</button><button type="button" data-action="wk-sets" data-index="${i}" data-delta="1" aria-label="One set more">+</button></span>
-      <button type="button" class="wk-tool" data-action="wk-swap-open" data-index="${i}" aria-label="Swap ${escHtml(x.name)}">⇄</button>
-      <button type="button" class="wk-tool" data-action="wk-remove" data-index="${i}" aria-label="Remove ${escHtml(x.name)}">×</button>
+  const rows = e.exercises.map((x, i) => exRow(x, `<span class="sw-ex-tools">
+      <span class="sw-sets"><button type="button" data-action="sw-sets" data-index="${i}" data-delta="-1" aria-label="One set fewer">−</button><button type="button" data-action="sw-sets" data-index="${i}" data-delta="1" aria-label="One set more">+</button></span>
+      <button type="button" class="sw-tool" data-action="sw-swap-open" data-index="${i}" aria-label="Swap ${escHtml(x.name)}">⇄</button>
+      <button type="button" class="sw-tool" data-action="sw-remove" data-index="${i}" aria-label="Remove ${escHtml(x.name)}">×</button>
     </span>`)).join('');
-  return `<div class="sheet-backdrop" data-action="wk-edit-close"></div>
-    <div class="sheet wk-sheet wk-edit" role="dialog" aria-modal="true" aria-label="${e.id ? 'Edit workout' : 'New workout'}">
-      ${sheetHead(e.id ? 'Edit workout' : 'New workout', 'wk-edit-close')}
+  return `<div class="sheet-backdrop" data-action="sw-edit-close"></div>
+    <div class="sheet sw-sheet sw-edit" role="dialog" aria-modal="true" aria-label="${e.id ? 'Edit workout' : 'New workout'}">
+      ${sheetHead(e.id ? 'Edit workout' : 'New workout', 'sw-edit-close')}
       <div class="sheet-body">
-        <label class="wk-name"><span>Name</span><input type="text" data-wk-name maxlength="60" value="${escHtml(e.name)}" placeholder="e.g. Legs & hips"/></label>
+        <label class="sw-name"><span>Name</span><input type="text" data-sw-name maxlength="60" value="${escHtml(e.name)}" placeholder="e.g. Legs & hips"/></label>
         ${e.exercises.length && !e.showBuild
-    ? `<div class="wk-build-bar"><button type="button" class="quiet-button" data-action="wk-build">🔀 Build again</button><button type="button" class="quiet-button" data-action="wk-build-show"><span>Options ›</span><small>${b.minutes} min · ${escHtml(GROUPS.filter((g) => b.focus.includes(g.id)).map((g) => g.id).join(', '))}</small></button></div>`
+    ? `<div class="sw-build-bar"><button type="button" class="quiet-button" data-action="sw-build">🔀 Build again</button><button type="button" class="quiet-button" data-action="sw-build-show"><span>Options ›</span><small>${b.minutes} min · ${escHtml(GROUPS.filter((g) => b.focus.includes(g.id)).map((g) => g.id).join(', '))}</small></button></div>`
     : `<h3 class="sheet-sub">Build for me</h3>${builder}`}
         <h3 class="sheet-sub">Moves${e.exercises.length ? ` · ${movesText(e.exercises)}` : ''}</h3>
-        <div class="wk-exlist">${rows || '<p class="sheet-note">Build it for you above, or add moves one at a time.</p>'}</div>
-        <button type="button" class="wk-create" data-action="wk-add-open">+ Add a move</button>
-        ${e.error ? `<p class="wk-error">${escHtml(e.error)}</p>` : ''}
-        <button type="button" class="primary-button full" data-action="wk-save">Save</button>
-        <button type="button" class="quiet-button full" data-action="wk-save" data-start="1">Save &amp; start now</button>
+        <div class="sw-exlist">${rows || '<p class="sheet-note">Build it for you above, or add moves one at a time.</p>'}</div>
+        <button type="button" class="sw-create" data-action="sw-add-open">+ Add a move</button>
+        ${e.error ? `<p class="sw-error">${escHtml(e.error)}</p>` : ''}
+        <button type="button" class="primary-button full" data-action="sw-save">Save</button>
+        <button type="button" class="quiet-button full" data-action="sw-save" data-start="1">Save &amp; start now</button>
         ${e.id ? (e.confirmDelete
-    ? '<div class="reset-row"><span>Delete this workout? Sessions already planned or done stay.</span><button class="danger-button" type="button" data-action="wk-delete-confirm">Delete</button><button class="quiet-button" type="button" data-action="wk-delete-cancel">Keep</button></div>'
-    : '<button type="button" class="text-button" data-action="wk-delete">Delete workout</button>') : ''}
+    ? '<div class="reset-row"><span>Delete this workout? Sessions already planned or done stay.</span><button class="danger-button" type="button" data-action="sw-delete-confirm">Delete</button><button class="quiet-button" type="button" data-action="sw-delete-cancel">Keep</button></div>'
+    : '<button type="button" class="text-button" data-action="sw-delete">Delete workout</button>') : ''}
       </div>
     </div>`;
 }
@@ -704,11 +704,11 @@ function editSheet() {
 function addMoveSheet() {
   const g = state.addMove.group || 'legs';
   const inList = new Set(state.edit.exercises.map((x) => x.lib));
-  const chips = GROUPS.map((x) => `<button type="button" class="lib-chip lg-${x.id} ${g === x.id ? 'on' : ''}" data-action="wk-add-group" data-group="${x.id}" aria-pressed="${g === x.id}">${x.name}</button>`).join('');
-  const tiles = LIBRARY.filter((e) => e.group === g).map((e) => `<button type="button" class="lib-tile lg-${e.group} ${inList.has(e.id) ? 'in' : ''}" data-action="wk-add" data-id="${e.id}">${miniDemo(e.id)}<span class="lib-name">${escHtml(e.name)}${inList.has(e.id) ? ' ✓' : ''}</span></button>`).join('');
-  return `<div class="sheet-backdrop" data-action="wk-add-close"></div>
-    <div class="sheet wk-sheet" role="dialog" aria-modal="true" aria-label="Add a move">
-      ${sheetHead('Add a move', 'wk-add-close')}
+  const chips = GROUPS.map((x) => `<button type="button" class="lib-chip lg-${x.id} ${g === x.id ? 'on' : ''}" data-action="sw-add-group" data-group="${x.id}" aria-pressed="${g === x.id}">${x.name}</button>`).join('');
+  const tiles = LIBRARY.filter((e) => e.group === g).map((e) => `<button type="button" class="lib-tile lg-${e.group} ${inList.has(e.id) ? 'in' : ''}" data-action="sw-add" data-id="${e.id}">${miniDemo(e.id)}<span class="lib-name">${escHtml(e.name)}${inList.has(e.id) ? ' ✓' : ''}</span></button>`).join('');
+  return `<div class="sheet-backdrop" data-action="sw-add-close"></div>
+    <div class="sheet sw-sheet" role="dialog" aria-modal="true" aria-label="Add a move">
+      ${sheetHead('Add a move', 'sw-add-close')}
       <div class="sheet-body"><div class="lib-chips" role="toolbar" aria-label="Group">${chips}</div><div class="lib-grid">${tiles}</div></div>
     </div>`;
 }
@@ -726,26 +726,29 @@ function swapSheet() {
   const alt = alternatives(x.lib, list.map((y) => y.lib));
   const row = (e) => {
     const ex = exerciseFor(e.id);
-    return `<button type="button" class="wk-pick ${sw.pick === e.id ? 'on' : ''}" data-action="wk-swap-pick" data-id="${e.id}" aria-pressed="${sw.pick === e.id}">${exRow({ ...ex, sets: x.sets })}</button>`;
+    return `<button type="button" class="sw-pick ${sw.pick === e.id ? 'on' : ''}" data-action="sw-swap-pick" data-id="${e.id}" aria-pressed="${sw.pick === e.id}">${exRow({ ...ex, sets: x.sets })}</button>`;
   };
   const inSession = sw.from === 'session';
   const w = inSession ? workoutById(planner.planner.sessions[state.activeSession.slice(2)]?.strength?.workoutId) : null;
-  return `<div class="sheet-backdrop" data-action="wk-swap-close"></div>
-    <div class="sheet wk-sheet" role="dialog" aria-modal="true" aria-label="Swap ${escHtml(x.name)}">
-      ${sheetHead(`Swap ${x.name}`, 'wk-swap-close')}
+  return `<div class="sheet-backdrop" data-action="sw-swap-close"></div>
+    <div class="sheet sw-sheet" role="dialog" aria-modal="true" aria-label="Swap ${escHtml(x.name)}">
+      ${sheetHead(`Swap ${x.name}`, 'sw-swap-close')}
       <div class="sheet-body">
         <h3 class="sheet-sub">${x.lib ? `Similar · ${escHtml(groupName(libraryEntry(x.lib)?.group))}` : 'Moves'}</h3>
-        <div class="wk-exlist">${(x.lib ? alt.same : alt.other).map(row).join('')}</div>
-        ${x.lib ? `<details class="wk-more"><summary>Other moves</summary><div class="wk-exlist">${alt.other.map(row).join('')}</div></details>` : ''}
+        <div class="sw-exlist">${(x.lib ? alt.same : alt.other).map(row).join('')}</div>
+        ${x.lib ? `<details class="sw-more"><summary>Other moves</summary><div class="sw-exlist">${alt.other.map(row).join('')}</div></details>` : ''}
       </div>
-      ${inSession && sw.pick ? `<div class="wk-swap-actions"><button type="button" class="quiet-button" data-action="wk-swap-do">Just today</button>${w ? `<button type="button" class="primary-button" data-action="wk-swap-do" data-always="1">Always</button>` : ''}</div>` : ''}
+      ${inSession && sw.pick ? `<div class="sw-swap-actions"><button type="button" class="quiet-button" data-action="sw-swap-do">Just today</button>${w ? `<button type="button" class="primary-button" data-action="sw-swap-do" data-always="1">Always</button>` : ''}</div>` : ''}
     </div>`;
 }
 
 // ---------------------------------------------------------------------------
 // Exercise library: every move with a demo, by group. Tap one for its cues.
 // ---------------------------------------------------------------------------
-const miniDemo = (id, cls = 'lib-demo') => `<span class="${cls}" data-ex="${id}">${figureSvg(id)}</span>`;
+// Small tiles show the moving body only; the big pop-up adds the coaching layer.
+const miniDemo = (id, cls = 'lib-demo') => `<span class="${cls}" data-ex="${id}">${figureSvg(id, { coach: cls.includes('big') })}</span>`;
+// Group colour class for a demo (legs blue, hips purple, ...).
+const demoGroup = (id) => { const g = libraryEntry(id)?.group; return g ? `lg-${g}` : ''; };
 const groupName = (g) => GROUPS.find((x) => x.id === g)?.name || '';
 
 function libraryCard() {
@@ -766,7 +769,7 @@ function libraryDetail(id) {
     <div class="sheet themed lib-sheet lg-${entry.group}" role="dialog" aria-modal="true" aria-label="${escHtml(entry.name)}">
       <div class="sheet-head"><h2>${escHtml(entry.name)}</h2><div class="sheet-head-actions"><button type="button" class="sheet-close" data-action="close-library-item" aria-label="Close">×</button></div></div>
       <div class="sheet-body">
-        <div class="lib-big">${miniDemo(id, 'lib-demo big')}</div>
+        <div class="lib-big"><span class="fig-cue" data-cue="${id}"></span>${miniDemo(id, 'lib-demo big')}</div>
         <div class="lib-tags"><span class="lib-tag">${groupName(entry.group)}</span><span class="lib-tag">${kind === 'hold' ? 'Hold' : 'Reps'}${entry.sides ? ' · each side' : ''}</span>${planner.workouts().filter((w) => w.exercises.some((x) => x.lib === id)).map((w) => `<span class="lib-tag on">In ${escHtml(w.name)}</span>`).join('')}</div>
         ${own?.cue || entry.cue ? `<p class="exercise-cue">${escHtml(own?.cue || entry.cue)}</p>` : ''}
         ${own?.tip || entry.tip ? `<p class="form-tip">${escHtml(own?.tip || entry.tip)}</p>` : ''}
@@ -841,7 +844,7 @@ function nextUp(index) {
   const n = Math.max(0, marks.findIndex((c) => !c));
   const fig = figId(e);
   const pic = fig && hasFigure(fig)
-    ? `<div class="next-demo" id="next-demo" data-ex="${fig}">${figureSvg(fig)}</div>`
+    ? `<div class="next-demo ${demoGroup(fig)}" id="next-demo" data-ex="${fig}">${figureSvg(fig)}</div>`
     : e.img ? `<img src="./img/${e.img}-start.webp" alt="" width="96" height="72"/>` : '';
   return `<div class="next-card ${fig && hasFigure(fig) ? 'with-demo' : ''}"><div class="next-text"><span class="next-kicker">Up next</span><strong>${escHtml(e.name)}</strong><span>Set ${n + 1} of ${marks.length} · ${targetText(e, state.week)}</span></div>${pic}</div>`;
 }
@@ -962,8 +965,8 @@ function renderWorkout() {
       <div class="ex-dots">${dots}</div>
       <div class="workout-grid">
         <div class="diagram-column">
-          <div class="demo ${state.motionPaused ? 'paused' : ''}" id="demo">
-            ${figId(exercise) && hasFigure(figId(exercise)) ? figureSvg(figId(exercise)) : `<div class="no-demo"><strong>${escHtml(exercise.name)}</strong><span>No demo for this one. Follow the cue below.</span></div>`}
+          <div class="demo ${demoGroup(figId(exercise))} ${state.motionPaused ? 'paused' : ''}" id="demo">
+            ${figId(exercise) && hasFigure(figId(exercise)) ? `<span class="fig-cue" id="demo-cue"></span>${figureSvg(figId(exercise))}` : `<div class="no-demo"><strong>${escHtml(exercise.name)}</strong><span>No demo for this one. Follow the cue below.</span></div>`}
 ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" type="button" data-action="toggle-motion" aria-label="${state.motionPaused ? 'Play animation' : 'Pause animation'}">${state.motionPaused ? '▶' : '❚❚'}</button>` : ''}
           </div>
           ${exercise.img ? `<div class="pose-pair">
@@ -974,7 +977,7 @@ ${figId(exercise) && hasFigure(figId(exercise)) ? `<button class="demo-toggle" t
         <div class="exercise-copy">
           <div class="exercise-count">Exercise ${state.exerciseIndex + 1} of ${list.length}</div>
           <h2 class="exercise-title">${escHtml(exercise.name)}</h2>
-          ${isCustom(session) && !marks.some(Boolean) && !t ? `<button type="button" class="wk-swap-btn" data-action="wk-swap-open" data-index="${state.exerciseIndex}">⇄ Swap move</button>` : ''}
+          ${isCustom(session) && !marks.some(Boolean) && !t ? `<button type="button" class="sw-swap-btn" data-action="sw-swap-open" data-index="${state.exerciseIndex}">⇄ Swap move</button>` : ''}
           <div class="exercise-dose">${escHtml(target)} · ${marks.length} set${marks.length === 1 ? '' : 's'}${exercise.custom && exercise.rest != null ? ` · ${exercise.rest}s rest` : ''}</div>
           ${exercise.cue ? `<p class="exercise-cue">${escHtml(exercise.cue)}</p>` : ''}
           ${cue || exercise.tip ? `<p class="form-tip">${escHtml(cue || exercise.tip)}</p>` : ''}
@@ -1055,20 +1058,26 @@ function drawDemo(now) {
   const exercise = exerciseList()[state.exerciseIndex];
   if (!exercise || !figId(exercise)) return;
   const seconds = state.motionPaused ? pausedAt : (now - animStart) / 1000;
-  drawFigure(svg, figId(exercise), phase(figId(exercise), seconds));
+  drawFigure(svg, figId(exercise), phase(figId(exercise), seconds), seconds);
+  const cue = document.getElementById('demo-cue');
+  if (cue) { const text = cueAt(figId(exercise), seconds); if (cue.textContent !== text) cue.textContent = text; }
 }
 // The rest screen previews the next exercise's movement (always playing).
 function drawNextDemo(now) {
   const box = document.getElementById('next-demo');
   if (!box) return;
   const id = box.dataset.ex;
-  drawFigure(box.querySelector('svg'), id, phase(id, now / 1000));
+  drawFigure(box.querySelector('svg'), id, phase(id, now / 1000), now / 1000);
 }
 // Library thumbnails (Strength page card, library grid and its pop-up).
 function drawLibraryDemos(now) {
   for (const box of document.querySelectorAll('.lib-demo[data-ex]')) {
     const id = box.dataset.ex;
-    drawFigure(box.firstElementChild, id, phase(id, now / 1000));
+    drawFigure(box.firstElementChild, id, phase(id, now / 1000), now / 1000);
+  }
+  for (const cue of document.querySelectorAll('.fig-cue[data-cue]')) {
+    const text = cueAt(cue.dataset.cue, now / 1000);
+    if (cue.textContent !== text) cue.textContent = text;
   }
 }
 function frame(now) {
@@ -1177,51 +1186,51 @@ const actions = {
   'open-library-item': (b) => { state.libItem = b.dataset.id; render(); },
   'close-library-item': () => { state.libItem = null; render(); },
   // Strength tab: saved workouts, Create / Build for me, swapping moves.
-  'wk-open': (b) => { state.wk = { id: b.dataset.id }; render(); },
-  'wk-starter': (b) => { state.wk = { key: b.dataset.key }; render(); },
-  'wk-close': () => { state.wk = null; render(); },
-  'wk-start': (b) => {
+  'sw-open': (b) => { state.wk = { id: b.dataset.id }; render(); },
+  'sw-starter': (b) => { state.wk = { key: b.dataset.key }; render(); },
+  'sw-close': () => { state.wk = null; render(); },
+  'sw-start': (b) => {
     const sid = planner.strengthToday(b.dataset.id);
     if (sid) startSession(sid, `C.${sid}`, 'home');
   },
-  'wk-start-planned': (b) => {
+  'sw-start-planned': (b) => {
     const s = planner.planner.sessions[b.dataset.id];
     if (!s) return;
     if (s.strength.custom) startSession(s.id, `C.${s.id}`, 'home');
     else { planner.actions['pl-start-strength'](b); state.returnTo = 'home'; }
   },
-  'wk-starter-save': (b) => {
+  'sw-starter-save': (b) => {
     const w = fromStarter(state.wk?.key, `w-${Date.now().toString(36)}`);
     if (!w) return;
     planner.saveWorkouts([...planner.workouts(), w]);
     state.wk = b.dataset.start ? null : { id: w.id };
-    if (b.dataset.start) actions['wk-start']({ dataset: { id: w.id } }); else render();
+    if (b.dataset.start) actions['sw-start']({ dataset: { id: w.id } }); else render();
   },
-  'wk-create': () => {
+  'sw-create': () => {
     state.wk = null;
     state.edit = { id: null, name: '', autoName: true, exercises: [], build: JSON.parse(JSON.stringify(planner.buildPrefs() || DEFAULT_BUILD)) };
     render();
   },
-  'wk-edit': (b) => {
+  'sw-edit': (b) => {
     const w = workoutById(b.dataset.id);
     if (!w) return;
     state.wk = null;
     state.edit = { id: w.id, name: w.name, notes: w.notes, from: w.from, exercises: JSON.parse(JSON.stringify(w.exercises)), build: JSON.parse(JSON.stringify(planner.buildPrefs() || DEFAULT_BUILD)) };
     render();
   },
-  'wk-edit-close': () => { state.edit = null; state.addMove = null; state.swap = null; render(); },
-  'wk-build-min': (b) => { state.edit.build.minutes = Number(b.dataset.value); planner.setBuildPrefs(state.edit.build); render(); },
-  'wk-build-focus': (b) => {
+  'sw-edit-close': () => { state.edit = null; state.addMove = null; state.swap = null; render(); },
+  'sw-build-min': (b) => { state.edit.build.minutes = Number(b.dataset.value); planner.setBuildPrefs(state.edit.build); render(); },
+  'sw-build-focus': (b) => {
     const f = state.edit.build.focus; const v = b.dataset.value;
     state.edit.build.focus = f.includes(v) ? f.filter((x) => x !== v) : [...f, v];
     planner.setBuildPrefs(state.edit.build); render();
   },
-  'wk-build-kit': (b) => {
+  'sw-build-kit': (b) => {
     const k = state.edit.build.kit; const v = b.dataset.value;
     state.edit.build.kit = k.includes(v) ? k.filter((x) => x !== v) : [...k, v];
     planner.setBuildPrefs(state.edit.build); render();
   },
-  'wk-build': () => {
+  'sw-build': () => {
     const e = state.edit;
     if (!e.build.focus.length) { e.error = 'Pick at least one focus.'; render(); return; }
     e.error = null;
@@ -1235,27 +1244,27 @@ const actions = {
     }
     render();
   },
-  'wk-build-show': () => { state.edit.showBuild = true; render(); },
-  'wk-sets': (b) => {
+  'sw-build-show': () => { state.edit.showBuild = true; render(); },
+  'sw-sets': (b) => {
     const x = state.edit.exercises[Number(b.dataset.index)];
     if (x) x.sets = Math.max(1, Math.min(6, x.sets + Number(b.dataset.delta)));
     render();
   },
-  'wk-remove': (b) => { state.edit.exercises.splice(Number(b.dataset.index), 1); render(); },
-  'wk-add-open': () => { state.addMove = { group: 'legs' }; render(); },
-  'wk-add-group': (b) => { state.addMove.group = b.dataset.group; render(); },
-  'wk-add': (b) => { const x = exerciseFor(b.dataset.id); if (x) state.edit.exercises.push(x); state.addMove = null; render(); },
-  'wk-add-close': () => { state.addMove = null; render(); },
-  'wk-swap-open': (b) => { state.swap = { from: state.view === 'workout' ? 'session' : 'edit', index: Number(b.dataset.index), pick: null }; render(); },
-  'wk-swap-close': () => { state.swap = null; render(); },
-  'wk-swap-pick': (b) => {
+  'sw-remove': (b) => { state.edit.exercises.splice(Number(b.dataset.index), 1); render(); },
+  'sw-add-open': () => { state.addMove = { group: 'legs' }; render(); },
+  'sw-add-group': (b) => { state.addMove.group = b.dataset.group; render(); },
+  'sw-add': (b) => { const x = exerciseFor(b.dataset.id); if (x) state.edit.exercises.push(x); state.addMove = null; render(); },
+  'sw-add-close': () => { state.addMove = null; render(); },
+  'sw-swap-open': (b) => { state.swap = { from: state.view === 'workout' ? 'session' : 'edit', index: Number(b.dataset.index), pick: null }; render(); },
+  'sw-swap-close': () => { state.swap = null; render(); },
+  'sw-swap-pick': (b) => {
     const sw = state.swap;
     if (sw.from === 'edit') { state.edit.exercises = swapExercise(state.edit.exercises, sw.index, b.dataset.id); state.swap = null; }
     else sw.pick = b.dataset.id;
     render();
   },
   // During a workout: change this session's copy, and with "Always" the saved workout too.
-  'wk-swap-do': (b) => {
+  'sw-swap-do': (b) => {
     const sw = state.swap;
     const sid = state.activeSession?.slice(2);
     const list = swapList();
@@ -1271,18 +1280,18 @@ const actions = {
     animStart = performance.now();
     render();
   },
-  'wk-save': (b) => {
+  'sw-save': (b) => {
     const e = state.edit;
     if (!e.exercises.length) { e.error = 'Add at least one move.'; render(); return; }
     const w = { id: e.id || `w-${Date.now().toString(36)}`, name: e.name.trim() || 'My workout', notes: e.notes || '', exercises: e.exercises, tone: toneFor(e.exercises), ...(e.from ? { from: e.from } : {}) };
     const list = planner.workouts();
     planner.saveWorkouts(e.id ? list.map((x) => (x.id === e.id ? w : x)) : [...list, w]);
     state.edit = null;
-    if (b.dataset.start) actions['wk-start']({ dataset: { id: w.id } }); else { state.wk = { id: w.id }; render(); }
+    if (b.dataset.start) actions['sw-start']({ dataset: { id: w.id } }); else { state.wk = { id: w.id }; render(); }
   },
-  'wk-delete': () => { state.edit.confirmDelete = true; render(); },
-  'wk-delete-cancel': () => { state.edit.confirmDelete = false; render(); },
-  'wk-delete-confirm': () => { planner.saveWorkouts(planner.workouts().filter((x) => x.id !== state.edit.id)); state.edit = null; render(); },
+  'sw-delete': () => { state.edit.confirmDelete = true; render(); },
+  'sw-delete-cancel': () => { state.edit.confirmDelete = false; render(); },
+  'sw-delete-confirm': () => { planner.saveWorkouts(planner.workouts().filter((x) => x.id !== state.edit.id)); state.edit = null; render(); },
   reset: () => { state.confirmReset = true; render(); },
   'reset-cancel': () => { state.confirmReset = false; render(); },
   'reset-confirm': () => {
@@ -1310,7 +1319,7 @@ document.getElementById('app').addEventListener('submit', (event) => event.preve
 
 document.getElementById('app').addEventListener('input', (event) => {
   if (state.view === 'planner') planner.onInput(event);
-  if (event.target.matches('[data-wk-name]') && state.edit) { state.edit.name = event.target.value; state.edit.autoName = false; }
+  if (event.target.matches('[data-sw-name]') && state.edit) { state.edit.name = event.target.value; state.edit.autoName = false; }
 });
 
 document.getElementById('app').addEventListener('change', (event) => {

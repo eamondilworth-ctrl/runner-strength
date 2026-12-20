@@ -56,7 +56,7 @@ const page = await ctx.newPage();
 const openWorkouts = async (sub) => {
   await page.click('nav.tabs [data-view="workouts"]');
   await page.click(`.workouts-switch [data-view="${sub}"]`);
-  await page.waitForSelector(sub === 'strength' ? '.wk-list' : '.tile');
+  await page.waitForSelector(sub === 'strength' ? '.sw-list' : '.tile');
 };
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -216,7 +216,7 @@ assert.match(await sheet('.str-done').innerText(), /Split squat\s+3 sets/);
 await sheet('.sheet-close').click();
 // Strength tab still works
 await openWorkouts('strength');
-await page.waitForSelector('.wk-list');
+await page.waitForSelector('.sw-list');
 assert.match(await page.locator('.history').innerText(), /Legs & stability/);
 
 // 7. Quick create from Runs: pick distance, add and send in one tap
@@ -555,7 +555,7 @@ assert.match(await page.locator('.hist-total').innerText(), /2 rides · 42\.3 km
 if (process.env.RIDES_SHOT) await page.screenshot({ path: process.env.RIDES_SHOT });
 await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
-assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /CYCLING[\s\S]*Distance[\s\S]*Rides/i);
+assert.match(await page.locator('.stat-table:not(.sw-table)').innerText(), /CYCLING[\s\S]*Distance[\s\S]*Rides/i);
 if (process.env.RIDE_SUMMARY_SHOT) await page.screenshot({ path: process.env.RIDE_SUMMARY_SHOT, fullPage: true });
 if (process.env.RIDE_PLAN_SHOT) { await page.click('nav.tabs [data-view="plan"]'); await page.waitForTimeout(200); await page.screenshot({ path: process.env.RIDE_PLAN_SHOT }); }
 await page.click('nav.tabs [data-view="week"]');
@@ -679,8 +679,8 @@ await page.click('[data-action="pl-undo-done"]');
 
 // 17. Strength rest timer: full screen, +15 s, next exercise, skip
 await openWorkouts('strength');
-await page.locator('[data-action="wk-open"]').nth(1).click();
-await page.click('[data-action="wk-start"]');
+await page.locator('[data-action="sw-open"]').nth(1).click();
+await page.click('[data-action="sw-start"]');
 if (await page.locator('[data-action="begin-workout"]').count()) await page.locator('[data-action="begin-workout"]').first().click();
 await page.click('[data-action="start-set"], [data-action="start-hold"]');
 if (await page.locator('[data-action="finish-set"]').count()) {
@@ -725,9 +725,9 @@ await page.click('[data-action="pl-ov-mode"][data-mode="weeks"]');
 await page.click('nav.tabs [data-view="overview"]');
 await page.click('[data-action="pl-stat-tab"][data-tab="summary"]');
 await page.waitForSelector('.stats-page .stat-table');
-assert.match(await page.locator('.stat-table:not(.wk-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
-assert.match(await page.locator('.wk-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6 h 5 min\s+52\s+51\s+58(\s|$)/);
-assert.equal(await page.locator('.wk-table tbody tr').count(), 7);
+assert.match(await page.locator('.stat-table:not(.sw-table)').innerText(), /This week[\s\S]*Last week[\s\S]*4 weeks[\s\S]*Distance[\s\S]*km[\s\S]*Sessions/);
+assert.match(await page.locator('.sw-table').innerText(), /Sleep\s+HRV\s+RHR\s+BB[\s\S]*Last night\s+6 h 5 min\s+52\s+51\s+58(\s|$)/);
+assert.equal(await page.locator('.sw-table tbody tr').count(), 7);
 await page.click('[data-action="pl-stat-tab"][data-tab="running"]');
 assert.equal(await page.locator('.mini-chart.bars .hit').count(), 8);
 assert.match(await page.locator('.stat-readout').innerText(), /This week · [\d.]+ km/);
@@ -747,11 +747,11 @@ await page.click('[data-action="pl-rec-days"][data-days="84"]');
 assert.equal(await page.locator('.stat-card.hrv .hit').count(), 84);
 assert.match(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/, 'switching range goes back to last night');
 // Last 7 days list under the chart, newest first; tapping a day marks it on the chart
-assert.equal(await page.locator('.wk-list .wk-row').count(), 7);
-assert.match(await page.locator('.wk-list .wk-row').first().innerText(), /Last night[\s\S]*52 ms/);
-await page.locator('.wk-list .wk-row').nth(2).click();
+assert.equal(await page.locator('.sw-list .sw-row').count(), 7);
+assert.match(await page.locator('.sw-list .sw-row').first().innerText(), /Last night[\s\S]*52 ms/);
+await page.locator('.sw-list .sw-row').nth(2).click();
 assert.doesNotMatch(await page.locator('.stat-card.hrv .rc-day').innerText(), /Last night/);
-assert.equal(await page.locator('.wk-list .wk-row.sel').count(), 1);
+assert.equal(await page.locator('.sw-list .sw-row.sel').count(), 1);
 await page.click('[data-action="pl-rec-key"][data-key="sleep"]');
 assert.match(await page.locator('.stat-card.sleep .rc-day').innerText(), /Last night\s+6 h 5 min/);
 assert.match(await page.locator('.rc-sentence').innerText(), /usual range|two weeks/);
@@ -797,7 +797,7 @@ if (process.env.MONTHS_SHOT) await page.screenshot({ path: process.env.MONTHS_SH
 await openWorkouts('strength');
 await page.click('nav.tabs [data-view="week"]');
 await page.click('nav.tabs [data-view="workouts"]');
-await page.waitForSelector('.wk-list');
+await page.waitForSelector('.sw-list');
 
 // Checking for runs when nothing changed doesn't count as a change to back up
 // (it used to upload the backup on every open and reload other devices).
@@ -860,7 +860,7 @@ assert.match(await page.locator('.lib-sheet').innerText(), /lift your toes[\s\S]
 await page.click('.lib-sheet .sheet-close');
 assert.equal(await page.locator('.lib-sheet').count(), 0);
 await page.click('[data-action="close-library"]');
-await page.waitForSelector('.wk-list');
+await page.waitForSelector('.sw-list');
 assert.deepEqual(errors, []);
 
 console.log('e2e: all checks passed');
