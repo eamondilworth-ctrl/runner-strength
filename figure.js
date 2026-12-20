@@ -1,4 +1,4 @@
-// Animated stick-figure demos. Each exercise has a start and finish pose; the
+// Animated body-shape demos. Each exercise has a start and finish pose; the
 // figure moves smoothly between them with simple two-joint inverse kinematics.
 // Coordinates: viewBox 0 0 200 150, y grows downward, figure faces right.
 
@@ -341,17 +341,133 @@ export function solve(pose) {
   return { hip, shoulder, head, legs, arms };
 }
 
-const pt = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+// ---------------------------------------------------------------------------
+// Coach view: what works and what to think about on each move.
+// work: body parts that light up (thigh0/shin0/arm0 = near side, 1 = far side,
+// glute, torso). cue: [moving to finish, moving back]; holds use [hold, reminder].
+// ---------------------------------------------------------------------------
+const COACH = {
+  'split-squat': [['thigh0', 'glute', 'thigh1'], 'Lower slowly', 'Drive up'],
+  'glute-bridge': [['glute', 'thigh0'], 'Lift hips', 'Lower slowly'],
+  'straight-calf': [['shin0'], 'Rise up', 'Lower slowly'],
+  'side-leg-raise': [['glute', 'thigh0'], 'Lift leg', 'Lower slowly'],
+  pushup: [['arm0', 'arm1', 'torso'], 'Lower chest', 'Push up'],
+  'dead-bug': [['torso'], 'Reach long', 'Back in'],
+  'front-plank': [['torso', 'glute'], 'Hold', 'Brace'],
+  'reverse-lunge': [['thigh0', 'glute'], 'Step back', 'Drive up'],
+  'hip-hinge': [['glute', 'thigh0'], 'Hinge', 'Stand tall'],
+  'bent-calf': [['shin0', 'shin1'], 'Rise up', 'Lower slowly'],
+  'step-down': [['thigh0', 'glute'], 'Lower slowly', 'Push up'],
+  'side-plank': [['torso', 'glute'], 'Hold', 'Hips high'],
+  'bird-dog': [['torso', 'glute'], 'Reach long', 'Back in'],
+  squat: [['thigh0', 'thigh1', 'glute'], 'Sit down', 'Stand tall'],
+  'goblet-squat': [['thigh0', 'thigh1', 'glute'], 'Sit down', 'Stand tall'],
+  'bulgarian-split-squat': [['thigh0', 'glute'], 'Lower slowly', 'Drive up'],
+  'step-up': [['thigh0', 'glute'], 'Step up', 'Lower slowly'],
+  'forward-lunge': [['thigh0', 'glute'], 'Step forward', 'Push back'],
+  'lateral-lunge': [['thigh0', 'thigh1', 'glute'], 'Sit to side', 'Push back'],
+  'band-walk': [['glute'], 'Step out', 'Follow'],
+  'wall-sit': [['thigh0', 'thigh1'], 'Hold', 'Thighs level'],
+  'single-leg-squat': [['thigh0', 'glute'], 'Sit back', 'Stand up'],
+  rdl: [['glute', 'thigh0', 'thigh1'], 'Hinge', 'Stand tall'],
+  'kb-swing': [['glute', 'thigh0', 'thigh1'], 'Snap hips', 'Hinge back'],
+  'hip-thrust': [['glute'], 'Drive hips up', 'Lower'],
+  bridge: [['glute'], 'Lift hips', 'Lower'],
+  'hamstring-bridge': [['thigh0', 'thigh1', 'glute'], 'Lift hips', 'Lower'],
+  'nordic-curl': [['thigh0', 'thigh1'], 'Lower slowly', 'Push back up'],
+  'copenhagen-plank': [['thigh0', 'torso'], 'Hold', 'Hips high'],
+  clamshell: [['glute'], 'Open knee', 'Close slowly'],
+  'tibialis-raise': [['shin0', 'shin1'], 'Toes up', 'Lower'],
+  'pogo-hops': [['shin0', 'shin1'], 'Bounce', 'Bounce'],
+  'single-leg-hop': [['shin0'], 'Bounce', 'Bounce'],
+  'jump-squat': [['thigh0', 'thigh1', 'glute'], 'Jump', 'Land soft'],
+  'split-jump': [['thigh0', 'thigh1', 'glute'], 'Jump', 'Land soft'],
+  'box-jump': [['thigh0', 'thigh1', 'glute'], 'Jump', 'Land soft'],
+  'skater-hop': [['glute', 'thigh0'], 'Bound', 'Stick it'],
+  'a-march': [['glute', 'thigh1'], 'Drive knee', 'Switch'],
+  'mountain-climber': [['torso', 'thigh0', 'thigh1'], 'Drive knees', 'Drive knees'],
+  'hollow-hold': [['torso'], 'Hold', 'Low back down'],
+  superman: [['glute', 'torso'], 'Lift', 'Lower'],
+  'farmer-carry': [['torso'], 'Walk tall', 'Walk tall'],
+  'pallof-press': [['torso'], 'Press out', 'Back in'],
+};
+COACH['pushup-a'] = COACH.pushup;
+COACH['pushup-b'] = COACH.pushup;
+export const coachFor = (id) => COACH[id] || null;
+
+// Moves with a clear start -> finish get a ghost of the finish and a path
+// arrow. Holds and alternating moves (walks, marches) would only confuse.
+const SHOWS_PATH = new Set(['squat', 'lift', 'reach', 'swing']);
+
+const f1 = (n) => n.toFixed(1);
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const len = (v) => Math.hypot(v[0], v[1]) || 1e-4;
+const toward = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+// A tapered limb: round ends of width w1 at a and w2 at b.
+function cap(a, b, w1, w2) {
+  if (a === b) b = [a[0] + 0.01, a[1]]; // a dot (head, hand, glute glow)
+  const d = sub(b, a), l = len(d), n = [-d[1] / l, d[0] / l];
+  const r1 = w1 / 2, r2 = w2 / 2;
+  const p = (c, r, side) => `${f1(c[0] + n[0] * r * side)},${f1(c[1] + n[1] * r * side)}`;
+  return `M${p(a, r1, 1)}L${p(b, r2, 1)}A${f1(r2)} ${f1(r2)} 0 0 0 ${p(b, r2, -1)}L${p(a, r1, -1)}A${f1(r1)} ${f1(r1)} 0 0 0 ${p(a, r1, 1)}Z`;
+}
+// Torso: narrower at the hips, fuller at the chest, round shoulders.
+function torsoPath(hip, sh) {
+  const d = sub(sh, hip), l = len(d), u = [d[0] / l, d[1] / l], n = [-u[1], u[0]];
+  const at = (t, off) => `${f1(hip[0] + d[0] * t + n[0] * off)},${f1(hip[1] + d[1] * t + n[1] * off)}`;
+  return `M${at(0, 7.5)}C${at(0.45, 8.5)} ${at(0.8, 11.5)} ${at(1, 9)}Q${at(1.18, 0)} ${at(1, -9)}C${at(0.75, -10.5)} ${at(0.4, -9)} ${at(0, -7.5)}A7.5 7.5 0 0 1 ${at(0, 7.5)}Z`;
+}
+
+// Every shape of the body, back to front. Each entry: [part, class, path from the solved pose].
+function bodyParts(s) {
+  const legs = s.legs.map((leg) => {
+    const dir = sub(leg.toe, leg.ankle), dl = len(dir);
+    const heel = [leg.ankle[0] - (dir[0] / dl) * 3, leg.ankle[1] - (dir[1] / dl) * 3 + 1];
+    return [cap(s.hip, leg.knee, 14, 10.5), cap(leg.knee, leg.ankle, 10.5, 6), cap(heel, leg.toe, 7, 5)];
+  });
+  const arms = s.arms.map((arm) => [cap(s.shoulder, arm.elbow, 8.5, 7), cap(arm.elbow, arm.hand, 7, 5.5) + cap(arm.hand, arm.hand, 7.2, 7.2)]);
+  const neck = toward(s.shoulder, s.head, 0.42);
+  return [
+    ['arm1u', 'fb-f', arms[1][0]], ['arm1f', 'fb-f', arms[1][1]],
+    ['leg1t', 'fb-f', legs[1][0]], ['leg1s', 'fb-f', legs[1][1]], ['leg1f', 'fb-f', legs[1][2]],
+    ['neck', 'fb-n', cap(s.shoulder, neck, 6, 5.5)], ['torso', 'fb-n', torsoPath(s.hip, s.shoulder)],
+    ['leg0t', 'fb-n', legs[0][0]], ['leg0s', 'fb-n', legs[0][1]], ['leg0f', 'fb-n', legs[0][2]],
+    ['head', 'fb-n', cap(s.head, s.head, 16, 16)],
+    ['arm0u', 'fb-n', arms[0][0]], ['arm0f', 'fb-n', arms[0][1]],
+  ];
+}
+
+// Glowing muscles, drawn over the body.
+function workPath(s, part) {
+  if (part === 'glute') return cap(s.hip, s.hip, 17, 17);
+  if (part === 'torso') return cap(s.hip, s.shoulder, 9, 10);
+  const i = Number(part.slice(-1));
+  if (part.startsWith('thigh')) return cap(s.hip, s.legs[i].knee, 9, 7);
+  if (part.startsWith('shin')) return cap(s.legs[i].knee, s.legs[i].ankle, 7, 4);
+  if (part.startsWith('arm')) return cap(s.shoulder, s.arms[i].elbow, 6.5, 5);
+  return '';
+}
+
+// The joint that travels furthest: the path arrow runs beside it.
+function pathArrow(def) {
+  const a = solve(def.start), b = solve(def.finish);
+  const pts = (s) => [s.hip, s.head, ...s.legs.flatMap((l) => [l.knee, l.ankle]), ...s.arms.map((r) => r.hand)];
+  const pa = pts(a), pb = pts(b);
+  let best = 0, bi = 0;
+  pa.forEach((p, i) => { const d = len(sub(pb[i], p)); if (d > best) { best = d; bi = i; } });
+  if (best < 8) return '';
+  const d = sub(pb[bi], pa[bi]), l = len(d), u = [d[0] / l, d[1] / l];
+  const side = -u[1] > 0 ? 1 : -1, n = [-u[1] * side * 15, u[0] * side * 15];
+  const A = [pa[bi][0] + n[0] + u[0] * 3, pa[bi][1] + n[1] + u[1] * 3], B = [pb[bi][0] + n[0] - u[0] * 3, pb[bi][1] + n[1] - u[1] * 3];
+  const head = (p, v) => `M${f1(p[0] - v[0] * 5 + v[1] * 4)},${f1(p[1] - v[1] * 5 - v[0] * 4)}L${f1(p[0])},${f1(p[1])}L${f1(p[0] - v[0] * 5 - v[1] * 4)},${f1(p[1] - v[1] * 5 + v[0] * 4)}`;
+  return `<g class="fb-a"><path d="M${f1(A[0])},${f1(A[1])}L${f1(B[0])},${f1(B[1])}" stroke-dasharray="3 4"/><path d="${head(B, u)}"/><path d="${head(A, [-u[0], -u[1]])}"/></g>`;
+}
 
 // Props: 'wall' | 'counter' | 'box' or { r: [x, y, w, h] } for any block.
+const propRect = (p) => (p === 'wall' ? [140, 20, 8, 114] : p === 'counter' ? [140, 84, 34, 50] : p === 'box' ? [78, 110, 44, 24] : p?.r || null);
 function propsMarkup(props) {
-  return props.map((p) => {
-    if (p === 'wall') return '<rect class="fig-prop" x="140" y="20" width="8" height="114" rx="1.5"/>';
-    if (p === 'counter') return '<rect class="fig-prop" x="140" y="84" width="34" height="50" rx="2"/>';
-    if (p === 'box') return '<rect class="fig-prop" x="78" y="110" width="44" height="24" rx="2"/>';
-    if (p?.r) return `<rect class="fig-prop" x="${p.r[0]}" y="${p.r[1]}" width="${p.r[2]}" height="${p.r[3]}" rx="2"/>`;
-    return '';
-  }).join('');
+  return props.map(propRect).filter(Boolean).map((r) => `<rect class="fig-prop" x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="3"/>`).join('');
 }
 
 // Start -> (mid) -> finish. A mid pose lets jumps leave the ground.
@@ -360,31 +476,45 @@ function poseAt(def, t) {
   return t < 0.5 ? lerp(def.start, def.mid, t * 2) : lerp(def.mid, def.finish, t * 2 - 1);
 }
 
-export function figureSvg(id) {
+// coach: light up the working muscles, show a ghost of the finish and a path arrow.
+export function figureSvg(id, { coach = true } = {}) {
   const def = POSES[id];
   if (!def) return '';
+  const poses = [def.start, def.mid, def.finish].filter(Boolean).map(solve);
   // Fit the view to the figure's highest point across the movement.
-  const ys = [def.start, def.mid, def.finish].filter(Boolean).flatMap((p) => {
-    const s = solve(p);
-    return [s.head[1] - L.head, s.shoulder[1], ...s.arms.map((a) => a.hand[1]), ...s.legs.map((l) => l.knee[1]), ...s.legs.map((l) => l.ankle[1]), ...s.legs.map((l) => l.toe[1])];
-  });
+  const ys = poses.flatMap((s) => [s.head[1] - L.head, s.shoulder[1], ...s.arms.map((a) => a.hand[1]), ...s.legs.map((l) => l.knee[1]), ...s.legs.map((l) => l.ankle[1]), ...s.legs.map((l) => l.toe[1])]);
   const top = Math.min(GROUND - 100, Math.floor(Math.min(...ys) - 18));
   const height = GROUND + 8 - top;
+  // A soft floor shadow under where the feet and hips travel.
+  const xs = poses.flatMap((s) => [s.hip[0], ...s.legs.flatMap((l) => [l.toe[0], l.ankle[0]])]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, rx = (Math.max(...xs) - Math.min(...xs)) / 2 + 14;
+  const info = coach && COACH[id];
+  const path = info && SHOWS_PATH.has(def.tempo);
+  const ghost = path ? `<g class="fb-g">${bodyParts(solve(def.finish)).map(([, , d]) => `<path d="${d}"/>`).join('')}</g>` : '';
   return `<svg class="figure" viewBox="0 ${top} 200 ${height}" role="img" aria-label="Animated demonstration">
-    <line class="fig-ground" x1="6" y1="${GROUND + 1}" x2="194" y2="${GROUND + 1}"/>
+    <ellipse class="fig-shadow" cx="${f1(cx)}" cy="${GROUND + 2}" rx="${f1(rx)}" ry="3.2"/>
     ${propsMarkup(def.props || [])}
+    ${ghost}
     ${def.band ? '<line class="fig-band" data-part="band"/>' : ''}
-    <g class="fig-far"><polyline data-part="leg1"/><polyline data-part="arm1"/></g>
-    <g class="fig-near"><line data-part="torso"/><polyline data-part="leg0"/><circle data-part="head" r="${L.head}"/><polyline data-part="arm0"/></g>
-    ${def.load ? `<g class="fig-load" data-part="load">${def.load === 'kb' ? '<circle cx="0" cy="7" r="6.5"/><path d="M-4 1 A4 4 0 0 1 4 1" fill="none" stroke-width="2.5"/>' : '<rect x="-7" y="-3" width="14" height="6" rx="2"/><rect x="-9" y="-5" width="4" height="10" rx="1.5"/><rect x="5" y="-5" width="4" height="10" rx="1.5"/>'}</g>` : ''}
+    ${bodyParts(solve(def.start)).map(([part, cls]) => `<path class="${cls}" data-part="${part}"/>`).join('')}
+    ${info ? info[0].map((w) => `<path class="fb-w" data-work="${w}"/>`).join('') : ''}
+    ${path ? pathArrow(def) : ''}
+    ${def.load ? `<g class="fig-load" data-part="load">${def.load === 'kb' ? '<path d="M-4.5 3 A4.5 4.5 0 0 1 4.5 3" fill="none" stroke-width="2.6"/><circle cx="0" cy="9" r="7"/>' : '<rect x="-7" y="-2.5" width="14" height="5" rx="2"/><rect x="-10" y="-5" width="5" height="10" rx="1.5"/><rect x="5" y="-5" width="5" height="10" rx="1.5"/>'}</g>` : ''}
   </svg>`;
 }
 
-export function drawFigure(svg, id, t) {
+// seconds (optional) makes holds pulse; otherwise muscles glow as the move goes.
+export function drawFigure(svg, id, t, seconds) {
   const def = POSES[id];
   if (!def || !svg) return;
   const s = solve(poseAt(def, t));
   const q = (part) => svg.querySelector(`[data-part="${part}"]`);
+  for (const [part, , d] of bodyParts(s)) q(part)?.setAttribute('d', d);
+  const works = svg.querySelectorAll('[data-work]');
+  if (works.length) {
+    const glow = def.tempo === 'hold' ? 0.55 + 0.25 * Math.sin((seconds ?? 0) * 3) : 0.35 + 0.55 * t;
+    for (const w of works) { w.setAttribute('d', workPath(s, w.dataset.work)); w.setAttribute('opacity', glow.toFixed(2)); }
+  }
   if (def.load) {
     const h = s.arms[0].hand;
     q('load').setAttribute('transform', `translate(${h[0].toFixed(1)},${h[1].toFixed(1)})`);
@@ -395,11 +525,17 @@ export function drawFigure(svg, id, t) {
     const band = q('band');
     band.setAttribute('x1', a[0]); band.setAttribute('y1', a[1]); band.setAttribute('x2', b[0]); band.setAttribute('y2', b[1]);
   }
-  q('torso').setAttribute('x1', s.hip[0]); q('torso').setAttribute('y1', s.hip[1]);
-  q('torso').setAttribute('x2', s.shoulder[0]); q('torso').setAttribute('y2', s.shoulder[1]);
-  q('head').setAttribute('cx', s.head[0]); q('head').setAttribute('cy', s.head[1]);
-  s.legs.forEach((leg, i) => q(`leg${i}`).setAttribute('points', [s.hip, leg.knee, leg.ankle, leg.toe].map(pt).join(' ')));
-  s.arms.forEach((arm, i) => q(`arm${i}`).setAttribute('points', [s.shoulder, arm.elbow, arm.hand].map(pt).join(' ')));
+}
+
+// The cue for this moment of the rep: what to do next, in two or three words.
+export function cueAt(id, seconds) {
+  const info = COACH[id], def = POSES[id];
+  if (!info || !def) return '';
+  if (def.tempo === 'hold') return Math.floor(seconds / 3) % 2 ? info[2] : info[1];
+  const a = phaseAt(def.tempo, seconds), b = phaseAt(def.tempo, seconds + 0.05);
+  if (a >= 0.999) return info[2];
+  if (a <= 0.001) return info[1];
+  return b >= a ? info[1] : info[2];
 }
 
 export function phase(id, seconds) {
