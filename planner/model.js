@@ -335,8 +335,49 @@ export function sendItem(planner, s, force = false) {
 
 export function markAttempt(planner, id) {
   const s = planner.sessions[id];
-  if (s) s.sync = { ...(s.sync || {}), attempted: true };
+  if (!s) return;
+  const { removed, ...sync } = s.sync || {};
+  s.sync = { ...sync, attempted: true };
+  // Wanted on Intervals again: a removal still waiting must not delete it later.
+  planner.pendingDeletes = planner.pendingDeletes.filter((d) => d.externalId !== externalId(s));
 }
+
+// ---------------------------------------------------------------------------
+// Keeping Intervals (and so the Garmin calendar) in step after moves and skips
+// ---------------------------------------------------------------------------
+const sentDay = (s) => String(s.sync?.sent?.start_date_local || '').slice(0, 10) || null;
+
+// Is there an Intervals entry that no longer belongs there? A run moved onto a
+// past day, or skipped, would otherwise stay on the watch calendar on its old
+// day. A missed run still on the day it was sent for is left as history, and
+// so are old entries of done and skipped runs.
+export function isStale(planner, s, today) {
+  if (s.type !== 'run' || s.sync?.conflict || !(s.sync?.sentHash || s.sync?.attempted)) return false;
+  const day = sentDay(s);
+  if (s.status === 'skipped') return (day || s.date) >= today;
+  if (!day || day === s.date) return false;
+  return s.status === 'planned' ? s.date < today : day >= today;
+}
+export const staleRuns = (planner, today) => Object.values(planner.sessions).filter((s) => isStale(planner, s, today));
+
+// Queue those entries for removal. sync.removed remembers that the run was on
+// Intervals, so moving it back to a coming day sends it again.
+export function queueStale(planner, today) {
+  const list = staleRuns(planner, today);
+  for (const s of list) {
+    planner.pendingDeletes.push({ externalId: externalId(s), eventId: s.sync.eventId || null, name: s.run.name, date: sentDay(s) || s.date });
+    s.sync = { removed: true };
+  }
+  return list;
+}
+
+// Coming runs whose move never reached Intervals (failed, or never sent), in any week.
+export const movedUnsent = (planner, today) => Object.values(planner.sessions).filter((s) => s.type === 'run' && s.status === 'planned' && s.date >= today
+  && sentDay(s) && sentDay(s) !== s.date && ['update', 'failed'].includes(syncStatus(planner, s)));
+
+// Runs edited in Intervals that the app won't touch until you choose.
+export const conflictRuns = (planner, today) => Object.values(planner.sessions).filter((s) => s.type === 'run' && s.status !== 'completed'
+  && syncStatus(planner, s) === 'conflict' && (s.date >= today || (sentDay(s) || '') >= today));
 
 export function recordSent(planner, id, payload, result) {
   const s = planner.sessions[id];

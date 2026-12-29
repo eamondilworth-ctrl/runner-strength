@@ -1418,7 +1418,12 @@ render();
 if (resume?.y) window.scrollTo(0, resume.y);
 setInterval(tick, 250);
 // Sync first, then look for completed runs so both devices agree on what's linked.
-const refresh = () => Promise.resolve(sync.syncNow()).catch(() => {}).then(() => planner.pullActivities());
+// Then take moved or skipped runs off Intervals, but only from an up-to-date plan.
+const refresh = async () => {
+  const synced = await Promise.resolve(sync.syncNow()).catch(() => 'error');
+  await planner.pullActivities();
+  if (['pushed', 'unchanged'].includes(synced)) await planner.tidyIntervals();
+};
 refresh();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
