@@ -9,7 +9,7 @@ import {
   addSession, updateSession, moveSession, completeStrengthOn, duplicateSession, removeSession, setStatus, shortenRun, sessionMinutes,
   sessionTitle, strengthKey, weekTotals, monthTotals, monthSessions, syncStatus, SYNC_LABELS, recordFailed, runsToSend, sendItem, markAttempt, applyResults,
   DEFAULT_PROXY, suggestWeek, acceptSuggestion, suggestRules, FOCUS_NAMES, DEFAULT_SPACING, SPACING_NAMES, STRENGTH_MINUTES,
-  retargetStrength, lastUsedWorkouts,
+  retargetStrength, lastUsedWorkouts, isStale, staleRuns, queueStale, movedUnsent, conflictRuns,
 } from './model.js';
 import { customCopy, toneFor } from '../workouts.js';
 import {
@@ -178,7 +178,7 @@ export function createPlanner(ctx) {
     if (s.status !== 'planned') return '';
     if (s.type === 'strength') return `<button type="button" class="wc-go" data-action="pl-start-strength" data-id="${s.id}">Start</button>`;
     const st = syncStatus(planner, s);
-    if (ui.sending.has(s.id) || st === 'sent' || st === 'conflict') return '';
+    if (ui.sending.has(s.id) || st === 'sent' || st === 'conflict' || s.date < today()) return '';
     return `<button type="button" class="wc-go" data-action="pl-send-one" data-id="${s.id}">${st === 'update' ? 'Update' : 'Send'}</button>`;
   }
 
@@ -295,7 +295,12 @@ export function createPlanner(ctx) {
     const heading = sel === today() ? "Today's workouts" : `${DAY_NAMES[dayIndex(sel)]}'s workouts`;
 
 
-    const pending = planner.pendingDeletes.length
+    const late = configured() && !ui.deleting ? [...staleRuns(planner, today()), ...movedUnsent(planner, today()).filter((s) => !toSend.includes(s) && !ui.sending.has(s.id))] : [];
+    const clashes = conflictRuns(planner, today());
+    const upToDate = !toSend.length && !planner.pendingDeletes.length && !late.length && !clashes.length;
+    const behind = `${late.length ? `<div class="notice warn"><span>${late.length === 1 ? `${esc(late[0].run.name)} hasn't` : `${late.length} moved or skipped runs haven't`} been updated in Intervals yet.</span><button type="button" class="quiet-button small" data-action="pl-tidy">Update now</button></div>` : ''}
+        ${clashes.length ? `<div class="notice warn"><span>${esc(clashes[0].run.name)} was changed in Intervals, so the app left it alone there.</span><button type="button" class="quiet-button small" data-action="pl-open" data-id="${clashes[0].id}">Open</button></div>` : ''}`;
+    const pending = planner.pendingDeletes.length && !ui.deleting
       ? `<div class="notice warn"><span>${planner.pendingDeletes.length} removed run${planner.pendingDeletes.length === 1 ? ' is' : 's are'} still on Intervals.</span><button type="button" class="quiet-button small" data-action="pl-retry-deletes">Remove now</button></div>` : '';
 
     return `<div class="app-shell planner">
@@ -320,6 +325,7 @@ export function createPlanner(ctx) {
         ${sel <= today() ? nightLine(sel) : ''}
         ${toSend.length || planner.pendingDeletes.length ? `<div class="week-status"><button type="button" class="send-chip" data-action="pl-send-week">Send this week's runs (${toSend.length})</button></div>
         ${pending}` : ''}
+        ${behind}
 
       <div class="home-overview below">
         <div class="overview">
@@ -332,7 +338,7 @@ export function createPlanner(ctx) {
         </div>
       </div>
         ${backupWarning()}
-        ${toSend.length || planner.pendingDeletes.length ? '' : `<div class="week-status bottom"><span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span></div>`}
+        ${!upToDate ? '' : `<div class="week-status bottom"><span class="up-to-date">✓ Runs up to date${configured() ? ' in Intervals' : ''}</span></div>`}
       </section>
       ${doneToast()}
       ${renderSheet()}
@@ -1835,6 +1841,7 @@ export function createPlanner(ctx) {
   // -------------------------------------------------------------------------
   async function sendSessions(list, force = false) {
     if (!list.length) return { sent: 0, failed: 0, conflict: 0, errors: [] };
+    await ui.deleting; // never race a removal of the same run
     const items = list.map((s) => ({ id: s.id, item: sendItem(planner, s, force) }));
     // Mark the attempt before sending so a timed-out request is reconciled
     // (or removed) by its external_id later and never orphaned.
@@ -1879,9 +1886,16 @@ export function createPlanner(ctx) {
   }
 
   async function processDeletes() {
-    if (!planner.pendingDeletes.length) return { ok: true, count: 0 };
+    while (ui.deleting) await ui.deleting;
+    ui.deleting = removePending();
+    try { return await ui.deleting; } finally { ui.deleting = null; }
+  }
+  async function removePending() {
+    // A swipe delete that can still be undone waits for its Undo to run out.
+    const due = planner.pendingDeletes.filter((d) => !ui.undo?.pending.includes(d));
+    if (!due.length) return { ok: true, count: 0 };
     const seen = new Map();
-    for (const d of planner.pendingDeletes) seen.set(d.externalId, { external_id: d.externalId, id: d.eventId || undefined });
+    for (const d of due) seen.set(d.externalId, { external_id: d.externalId, id: d.eventId || undefined });
     try {
       const res = await deleteEvents(planner.intervals.endpoint, [...seen.values()]);
       const done = new Set((res?.results || []).filter((r) => r.status === 'deleted').map((r) => r.external_id));
@@ -1892,14 +1906,51 @@ export function createPlanner(ctx) {
     } catch (err) { return { ok: false, error: err.message }; }
   }
 
+  // Bring Intervals in step with every move and skip: take away entries that no
+  // longer belong and re-send moves that never got there. Runs on open, so
+  // leftovers from earlier are cleaned up too.
+  async function tidyIntervals({ report = false } = {}) {
+    if (!configured() || ui.tidying) return;
+    ui.tidying = true;
+    try {
+      const gone = queueStale(planner, today());
+      const moved = movedUnsent(planner, today()).filter((s) => !ui.sending.has(s.id));
+      if (!gone.length && !moved.length && !planner.pendingDeletes.length) return;
+      save();
+      const del = await processDeletes();
+      const r = await sendSessions(moved);
+      const bad = !del.ok || r.failed || r.conflict;
+      const names = gone.map((s) => s.run.name).join(', ');
+      const parts = [];
+      if (gone.length && del.ok) parts.push(`${names} removed from Intervals.`);
+      if (moved.length) parts.push(sendMessage(r));
+      if (!del.ok) parts.push(`${names || 'A removed run'} is still on Intervals (${del.error}).`);
+      if (parts.length && (report || (!bad && !ui.notice))) notify(parts.join(' '), bad ? 'warn' : 'ok');
+    } finally { ui.tidying = false; ctx.render(); }
+  }
+
   // Runs go to Intervals as soon as they're added or changed, when signed in.
   async function autoSend(id) {
     const s = id && planner.sessions[id];
-    if (!s || s.type !== 'run' || s.status !== 'planned' || !configured() || s.date < today()) return;
-    if (syncStatus(planner, s) === 'sent' || syncStatus(planner, s) === 'conflict') return;
+    if (!s || s.type !== 'run' || !configured()) return;
+    if (isStale(planner, s, today())) { await removeStale(); return; }
+    if (s.status !== 'planned' || s.date < today() || syncStatus(planner, s) === 'sent') return;
+    if (syncStatus(planner, s) === 'conflict') { notify(`${s.run.name} was changed in Intervals, so it wasn't updated there. Open it to choose.`, 'warn'); ctx.render(); return; }
     const r = await sendSessions([s]);
     notify(sendMessage(r, s.run.name), r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
   }
+
+  // Take runs moved to a past day or skipped off Intervals. what: the start of the message.
+  async function removeStale(what = '') {
+    const names = queueStale(planner, today()).map((s) => s.run.name).join(', ');
+    save();
+    const r = await processDeletes();
+    notify(`${what}${r.ok ? `${names} removed from Intervals.` : `${names} is still on Intervals (${r.error}). Use “Remove now” on Home to retry.`}`, r.ok ? 'ok' : 'warn');
+    ctx.render();
+    return r;
+  }
+  // Was this run on Intervals, so that a move has to be passed on?
+  const onIntervals = (s) => s.type === 'run' && Boolean(s.sync?.sentHash || (s.sync?.removed && s.status === 'planned' && s.date >= today()));
 
   const sendMessage = (r, name) => {
     const parts = [];
@@ -2160,7 +2211,7 @@ export function createPlanner(ctx) {
     'pl-move-to': (b) => {
       const s = moveSession(planner, b.dataset.id, b.dataset.date);
       ui.selectedDate = s.date; if (!weekDates(ui.weekStart).includes(s.date)) ui.weekStart = weekStartOf(s.date);
-      const sent = s.type === 'run' && s.sync?.sentHash;
+      const sent = onIntervals(s);
       ui.sheet = null; notify(`Moved to ${formatDay(s.date, { weekday: 'long', day: 'numeric', month: 'short' })}.${sent && !configured() ? ' Send again to update Intervals.' : sent ? ' Updating Intervals…' : ''}`);
       commit();
       if (sent) autoSend(s.id);
@@ -2190,6 +2241,7 @@ export function createPlanner(ctx) {
       updateSession(planner, s.id, { run: cloneWorkout(run) });
       backToSession(s.id); commit();
     },
+    'pl-tidy': () => tidyIntervals({ report: true }),
     'pl-pull-runs': () => { pullActivities({ force: true }); ctx.render(); },
     'pl-pin': (b) => { const s = planner.sessions[b.dataset.id]; updateSession(planner, s.id, { pinned: !s.pinned }); ui.menu = false; commit(); },
     'pl-link-to': async (b) => {
@@ -2221,8 +2273,10 @@ export function createPlanner(ctx) {
       autoSend(s.id);
     },
     'pl-status': (b) => {
-      setStatus(planner, b.dataset.id, b.dataset.status);
+      const s = setStatus(planner, b.dataset.id, b.dataset.status);
       ui.menu = false; commit();
+      // Skipped: off Intervals and the watch. Back to planned: sent again if it was taken off.
+      if (s && (s.status === 'skipped' || (s.status === 'planned' && s.sync?.removed))) autoSend(s.id);
     },
     'pl-feedback-save': (b) => {
       const val = (k) => document.querySelector(`[data-fb="${k}"]`)?.value ?? '';
@@ -2342,6 +2396,7 @@ export function createPlanner(ctx) {
       if (configured()) {
         for (let i = 0; ui.pulling && i < 100; i++) await new Promise((r) => setTimeout(r, 200));
         pull = await pullActivities({ force: true, report: false });
+        if (['pushed', 'unchanged'].includes(backup)) await tidyIntervals();
       }
       // Keep the spin visible for a moment so a quick sync still reads as done.
       const wait = 700 - (Date.now() - started);
@@ -2627,17 +2682,23 @@ export function createPlanner(ctx) {
     moveSession(planner, s.id, date);
     moveSession(planner, other.id, from);
     ui.selectedDate = date; if (!weekDates(ui.weekStart).includes(date)) ui.weekStart = weekStartOf(date);
-    const sent = [s, other].filter((x) => x.type === 'run' && x.sync?.sentHash);
+    const sent = [s, other].filter(onIntervals);
     const day = (d) => formatDay(d, { weekday: 'short', day: 'numeric' });
     const swapped = `Swapped: ${sessionTitle(s)} → ${day(date)}, ${sessionTitle(other)} → ${day(from)}.`;
     ui.sheet = null;
     notify(`${swapped}${sent.length && !configured() ? ' Send again to update Intervals.' : sent.length ? ' Updating Intervals…' : ''}`);
     commit();
     const toSend = sent.filter((x) => x.status === 'planned' && x.date >= today() && !['sent', 'conflict'].includes(syncStatus(planner, x)));
-    if (!configured() || !toSend.length) return;
-    sendSessions(toSend).then((r) => {
-      notify(`${swapped} ${r.failed || r.conflict ? sendMessage(r) : 'Intervals updated.'}`, r.failed || r.conflict ? 'warn' : 'ok'); ctx.render();
-    });
+    if (!configured() || !sent.length) return;
+    const clash = sent.find((x) => syncStatus(planner, x) === 'conflict');
+    (async () => {
+      const del = sent.some((x) => isStale(planner, x, today())) ? await removeStale(`${swapped} `) : { ok: true };
+      const r = await sendSessions(toSend);
+      const bad = r.failed || r.conflict || clash || !del.ok;
+      const parts = [r.failed || r.conflict ? sendMessage(r) : '', clash ? `${clash.run.name} was changed in Intervals, so it wasn't updated there. Open it to choose.` : '',
+        del.ok ? '' : `A run is still on Intervals (${del.error}).`].filter(Boolean);
+      notify(`${swapped} ${bad ? parts.join(' ') : 'Intervals updated.'}`, bad ? 'warn' : 'ok'); ctx.render();
+    })();
   }
   function attachDrag(root) {
     attachTrace(root);
@@ -2822,7 +2883,7 @@ export function createPlanner(ctx) {
   }
 
   return {
-    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, workoutsSwitch,
+    render, actions, onInput, onChange, attachDrag, strengthFinished, tabs, cog, pullActivities, tidyIntervals, workoutsSwitch,
     // Point planned A/B sessions at the current program week (see retargetStrength).
     retargetStrength(week, keep) { const n = retargetStrength(planner, week, today(), keep); if (n) save(); return n; },
     setStrengthWeek(id, week) { const s = planner.sessions[id]; if (s?.strength) { updateSession(planner, id, { strength: { programWeek: week } }); save(); } },
