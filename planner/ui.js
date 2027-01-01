@@ -2308,7 +2308,7 @@ export function createPlanner(ctx) {
       const act = s?.result?.activity;
       if (!act) return;
       const pts = ui.streams.get(act.id);
-      const text = runReport({ session: s, act, points: Array.isArray(pts) ? pts : null, extra: ui.streamExtra.get(act.id) || {}, planner, today: today() });
+      const text = runReport({ session: s, act, points: Array.isArray(pts) ? pts : null, extra: ui.streamExtra.get(act.id) || {}, planner });
       // iPhone share sheet (Claude, ChatGPT, Mail, Notes, Copy…); copy to clipboard where there's none.
       if (navigator.share) {
         try { await navigator.share({ title: `Run ${act.date}`, text }); return; } catch (err) { if (err?.name === 'AbortError') return; }

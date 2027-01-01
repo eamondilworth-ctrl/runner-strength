@@ -636,7 +636,7 @@ await page.evaluate(() => { window.__shared = null; navigator.share = async (d) 
 await sheet('[data-action="pl-export-run"]').click();
 await page.waitForFunction(() => window.__shared);
 const exported = await page.evaluate(() => window.__shared.text);
-for (const want of ['ACTUAL', '- Distance: 6.42 km', 'WATCH LAPS', 'PER KM', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
+for (const want of ['ACTUAL', '- Distance: 6.42 km', 'WATCH LAPS', 'PER KM', 'Power W', 'TIME IN HR ZONES', 'two short paragraphs']) assert.ok(exported.includes(want), `export has ${want}`);
 assert.equal(exported.includes('HR DRIFT'), ['easy', 'long', 'recovery', 'unplanned'].includes(linkedKind), 'export drift matches the charts');
 if (process.env.EXPORT_TEXT) (await import('node:fs')).writeFileSync(process.env.EXPORT_TEXT, exported);
 // unlinking puts the plan back and keeps the run as an unplanned run; removing that forgets it for good
