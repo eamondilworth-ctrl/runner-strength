@@ -66,14 +66,15 @@ test('HR drift only for steady runs; GAP equals pace on the flat', () => {
   assert.ok(flat.every((r) => r.gap == null), 'flat km: GAP is not shown as different');
 });
 
-test('only this run: no other workouts, load, recovery or goal race', () => {
+test('only this run: no other workouts, weekly load, recovery or goal race', () => {
   const x = sample();
   x.planner.goal = { distance: 'Half marathon', date: '2027-05-02' };
   x.planner.wellness = { '2026-12-06': { sleepSecs: 27000, hrv: 60, restingHR: 48 } };
   x.session.run.notes = `Hold the reps at 10k effort.\n\nThis sets up Sunday's long run. ${'More on the block. '.repeat(50)}`;
   const text = runReport(x);
-  for (const no of ['PREVIOUS', 'Easy run', 'LOAD', 'Training load', 'Fitness', 'NEXT PLANNED', 'GOAL RACE', 'RECOVERY GOING IN', 'HRV', 'Strength', 'This sets up']) assert.ok(!text.includes(no), no);
+  for (const no of ['PREVIOUS', 'Easy run', 'LOAD', '4-week', 'Fitness', 'NEXT PLANNED', 'GOAL RACE', 'RECOVERY GOING IN', 'HRV', 'Strength', 'This sets up']) assert.ok(!text.includes(no), no);
   assert.ok(text.includes('- Goal: Hold the reps at 10k effort.'));
+  assert.ok(text.includes('- Training load (this run only): 61'));
   assert.match(text, /this run on its own/);
 });
 

@@ -1,7 +1,7 @@
 // Plain-text summary of one completed run, for sharing to any chat app or email
 // (Claude, ChatGPT, Mail…).
 // No AI calls happen in the app: this only builds text from data already pulled
-// from Intervals.icu. It is about this one run only: no other workouts, load, recovery
+// from Intervals.icu. It is about this one run only: no other workouts, weekly load, recovery
 // or upcoming runs, because chat apps then talk about the week instead of the run.
 // Kept to short lines and simple tables so it pastes well on iPhone.
 
@@ -125,6 +125,7 @@ export function runReport({ session: s, act, points = null, extra = {}, planner 
     ['Avg power', power ? `${power} W` : null],
     ['Elevation gain', act.elev != null ? `${act.elev} m` : null],
     ['Avg cadence', act.cadence ? `${act.cadence} spm` : null],
+    ['Training load (this run only)', act.load != null ? String(act.load) : null],
   ].filter(([, v]) => v);
   L.push(...stats.map(([k, v]) => `- ${k}: ${v}`));
   if (fb.effort || fb.feel || fb.note) {
